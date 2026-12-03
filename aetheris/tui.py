@@ -1,5 +1,6 @@
 import contextlib
 import os
+import re
 import sys
 import subprocess
 import textwrap
@@ -1118,13 +1119,31 @@ def hearing_ctrl_c():
 
 
 def ask_the_driver(title: str, details, choices, prompt: str,
-                   free_text: bool = False) -> str | None:
+                   free_text: bool = False, secret: bool = False) -> str | None:
     with config.speaking():
-        return _ask_the_driver(title, details, choices, prompt, free_text)
+        return _ask_the_driver(title, details, choices, prompt, free_text, secret)
+
+
+# What a cursor or function key leaves in a line read with echo off: CSI and
+# SS3 sequences, and any other control character. No key or token contains one.
+_KEY_NOISE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1bO.|[\x00-\x1f\x7f]")
+
+
+def _read_secret(prompt: str) -> str:
+    """A line typed with echo off, so a key is never on the screen.
+
+    Not on the screen means not in the scrollback, not in `screen`'s rows that
+    Ctrl+O and the wheel draw again, and not over the shoulder. There is no
+    line editing with echo off, so the arrow keys' escape sequences are taken
+    back out rather than ending up inside the key.
+    """
+    import getpass
+    print(f"  {S.MUTED}Typing is not shown: paste the key and press Enter.{S.R}")
+    return _KEY_NOISE.sub("", getpass.getpass(prompt))
 
 
 def _ask_the_driver(title: str, details, choices, prompt: str,
-                    free_text: bool = False) -> str | None:
+                    free_text: bool = False, secret: bool = False) -> str | None:
     """One question, put to whoever is actually driving this turn.
 
     Every blocking question in the harness ends up here, which is the point:
@@ -1156,14 +1175,14 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
               f"takes an answer of its own.{S.R}")
     try:
         with hearing_ctrl_c():
-            answer = input(prompt)
+            answer = _read_secret(prompt) if secret else input(prompt)
     except EOFError:
         print()
         return None
     # `input` writes its prompt and the terminal echoes the answer, neither
     # through `sys.stdout`: the row they left is told to `screen` by hand.
     from aetheris import screen
-    screen.typed(prompt, answer)
+    screen.typed(prompt, "" if secret else answer)
     return answer.strip()
 
 

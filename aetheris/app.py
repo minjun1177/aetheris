@@ -774,6 +774,11 @@ def _ask_mcp_keys(server, names: list) -> bool:
     All or none: a blank answer stores nothing, so a half-typed login never
     replaces the keys that worked.
     """
+    if remote.driven():
+        # `connect._ask` would refuse too, but with advice about /connect.
+        print(f"  {S.WARN}⚠ An API key is only ever typed at the keyboard.{S.MUTED} "
+              f"Run /mcp login {server.name} from the terminal.{S.R}\n")
+        return False
     print(f"\n  {S.INFO}'{server.name}' asks for {len(names)} key(s).{S.R} "
           f"{S.MUTED}Kept in {mcp_oauth.TOKEN_PATH} (owner-only, never readable "
           f"by a tool, hidden from tool output).{S.R}\n")

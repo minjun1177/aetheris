@@ -148,7 +148,7 @@ goes, and type it in once with `/mcp login <name>`:
 
 Until it is given, the server shows as failed with
 `needs attacca_token - run /mcp login attacca`. The key is asked at the
-keyboard only (never over the remote link), stored with the OAuth tokens in
+keyboard only (never over the remote link) and not shown as you type, stored with the OAuth tokens in
 `~/.aetheris/mcp-oauth.json` against the server's name and the file that
 defines it, hidden from tool output, and filled in only when connecting, so it
 never appears in `/mcp`. `/mcp logout <name>` forgets it. A server with

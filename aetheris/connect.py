@@ -46,10 +46,11 @@ def _ask(prompt: str, title: str = "", options=(), keyboard_only: bool = False) 
     the remote exists to prevent. So this goes through the same place every
     other blocking question does.
 
-    `keyboard_only` is the exception, and it is exactly one prompt: an API key.
-    The remote is plain HTTP, so a key typed there crosses the network in the
-    clear, and a provider key is not the person's to leak twice. That one is
-    asked at the keyboard or not at all.
+    `keyboard_only` is the exception, and it is for API keys only: a
+    provider's, and an MCP server's at `/mcp login`. The remote is plain HTTP,
+    so a key typed there crosses the network in the clear, and a provider key
+    is not the person's to leak twice. Those are asked at the keyboard or not
+    at all, and read with echo off.
     """
     from aetheris import remote
     from aetheris.tui import ask_the_driver
@@ -62,7 +63,7 @@ def _ask(prompt: str, title: str = "", options=(), keyboard_only: bool = False) 
         return ""
     try:
         answer = ask_the_driver(title or "Aetheris", (), options, prompt,
-                                free_text=True)
+                                free_text=True, secret=keyboard_only)
     except KeyboardInterrupt:
         # Said, not just a blank line: every caller reads "" as giving up, and
         # without this the menu simply vanished as if the key had not worked.

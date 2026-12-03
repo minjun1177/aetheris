@@ -108,8 +108,14 @@ def _expand(value, lookup=os.environ.get, pattern=_ENV_PATTERN):
 
 
 def user_config_names(spec) -> list[str]:
-    """The ${user_config.NAME} names a server entry asks for, first use first."""
-    return list(dict.fromkeys(_USER_PATTERN.findall(json.dumps(spec))))
+    """The ${user_config.NAME} names a server entry asks for, first use first.
+
+    Found by the same walk that fills them in, so a name is asked for exactly
+    where it will be used - not, say, in a key of `headers`, which is never filled.
+    """
+    found = []
+    _expand(spec, lambda name, as_is: found.append(name) or as_is, _USER_PATTERN)
+    return list(dict.fromkeys(found))
 
 
 # ---------------------------------------------------------------------------
