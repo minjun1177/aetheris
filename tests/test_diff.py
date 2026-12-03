@@ -84,11 +84,16 @@ check("and not the person's commit", "mine.txt" not in listing)
 
 print("\n--- one commit, and the net change ---")
 one = shown("2")
-check("/diff 2 is that commit's patch", "+two" in one and "new.py" not in one, one)
+check("/diff 2 is that commit's patch", "2 + two" in one and "new.py" not in one, one)
+raw = io.StringIO()
+with contextlib.redirect_stdout(raw):
+    app._show_diff("2")
+check("drawn as an edit's diff is: what changed, and the added row in green",
+      "base.txt · 1 addition" in one and config.S.ADD_BG in raw.getvalue())
 check("/diff 9 is refused with the range", "1-2" in shown("9"))
 net = shown("all")
 check("/diff all covers every file the AI touched",
-      "new.py" in net and "+two" in net and "+print('a')" in net, net)
+      "new.py" in net and "2 + two" in net and "1 + print('a')" in net, net)
 check("and only those", "mine.txt" not in net)
 
 print("\n--- a moved file is a delete and an add, both shown ---")

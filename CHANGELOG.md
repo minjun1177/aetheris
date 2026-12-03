@@ -86,6 +86,7 @@ own, and out to a package of its own only when someone needs it there.
   edited line are marked more strongly, and a line above says how much changed.
   The approval box's `from:` / `to:` / `preview:` rows are gone, and the call
   line counts a file tool's text instead of printing it again.
+  `/diff 2` and `/diff all` draw their patches the same way.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
   does, but it never counts towards quitting. Ctrl+O and Esc during a reply
   work on Windows too.

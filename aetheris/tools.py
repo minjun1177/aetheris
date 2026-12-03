@@ -1516,6 +1516,94 @@ def _show_diff(filepath: str, before: str, after: str, hunks: list) -> None:
         shown += len(rows)
 
 
+_HUNK_HEAD = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def _patch_changes(before: list, after: list, digits: int, width: int) -> list:
+    """A run of removed lines then added lines, drawn as `_hunk_lines` draws one."""
+    rows = []
+    old = [text for _, text in before]
+    new = [text for _, text in after]
+    for k in range(min(len(old), len(new))):
+        marked = _changed_words(old[k], new[k])
+        if marked:
+            old[k], new[k] = marked
+    for (number, _), text in zip(before, old):
+        rows += _diff_row(number, "-", text, digits, S.DEL_BG, width)
+    for (number, _), text in zip(after, new):
+        rows += _diff_row(number, "+", text, digits, S.ADD_BG, width)
+    return rows
+
+
+def _show_patch(patch: str) -> None:
+    """A git patch (`/diff`) drawn the way `_show_diff` draws an edit."""
+    width = max(40, config.tw() - 4)
+    files, current = [], None
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            current = {"path": line.split(" b/", 1)[-1], "lines": [], "added": 0,
+                       "removed": 0, "note": ""}
+            files.append(current)
+        elif current is None:
+            continue
+        elif line.startswith("+++ "):
+            if line[4:] != "/dev/null":
+                current["path"] = line[4:].removeprefix("b/")
+        elif line.startswith(("--- ", "index ", "similarity ", "old mode", "new mode")):
+            continue
+        elif line.startswith(("new file", "deleted file", "rename ", "Binary files")):
+            current["note"] = current["note"] or line
+        else:
+            current["lines"].append(line)
+            if line.startswith("+"):
+                current["added"] += 1
+            elif line.startswith("-"):
+                current["removed"] += 1
+    if not files:
+        print(f"  {S.GRAY}{patch.strip()}{S.R}")
+        return
+    for entry in files:
+        parts = [f"{n} {word}{'s' if n != 1 else ''}" for n, word in
+                 ((entry["added"], "addition"), (entry["removed"], "removal")) if n]
+        how = " and ".join(parts) or entry["note"] or "no change"
+        print(f"\n  {S.MUTED}⎿{S.R}  {S.BOLD}{entry['path']}{S.R} {S.MUTED}·{S.R} {how}")
+        starts = [max(int(m.group(1)), int(m.group(2)))
+                  for m in map(_HUNK_HEAD.match, entry["lines"]) if m]
+        digits = len(str(max(starts or [1]) + len(entry["lines"])))
+        old_at = new_at = 0
+        removed, added, hunks = [], [], 0
+
+        def flush():
+            if removed or added:
+                print("\n".join(_patch_changes(removed, added, digits, width)))
+            removed.clear()
+            added.clear()
+
+        for line in entry["lines"]:
+            head = _HUNK_HEAD.match(line)
+            if head:
+                flush()
+                if hunks:
+                    print(f"  {S.MUTED}⋮{S.R}")
+                hunks += 1
+                old_at, new_at = int(head.group(1)), int(head.group(2))
+            elif line.startswith("-"):
+                removed.append((old_at, line[1:]))
+                old_at += 1
+            elif line.startswith("+"):
+                added.append((new_at, line[1:]))
+                new_at += 1
+            elif line.startswith("\\"):
+                flush()
+                print(f"  {S.MUTED}{line}{S.R}")
+            else:
+                flush()
+                print("\n".join(_diff_row(new_at, " ", line[1:], digits, "", width)))
+                old_at += 1
+                new_at += 1
+        flush()
+
+
 def _keep_hunks(before: str, after: str, hunks: list, keep: list) -> str:
     """`before` with only the hunks whose flag in `keep` is True applied."""
     a, b = before.split("\n"), after.split("\n")

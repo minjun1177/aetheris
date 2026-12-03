@@ -3192,18 +3192,8 @@ _session_start_head = None
 
 
 def _print_patch(patch: str) -> None:
-    """A patch in the colours every diff viewer uses."""
-    for line in patch.splitlines():
-        if line.startswith(("+++", "---", "diff --git", "index ")):
-            print(f"  {S.BOLD}{S.WHITE}{line}{S.R}")
-        elif line.startswith("+"):
-            print(f"  {S.OK}{line}{S.R}")
-        elif line.startswith("-"):
-            print(f"  {S.ERR}{line}{S.R}")
-        elif line.startswith("@@"):
-            print(f"  {S.INFO}{line}{S.R}")
-        else:
-            print(f"  {S.GRAY}{line}{S.R}")
+    """A patch drawn as an edit's diff is: numbered rows on red and green."""
+    tools._show_patch(patch)
 
 
 def _show_diff(argument: str) -> None:
