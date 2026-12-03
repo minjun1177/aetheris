@@ -3213,16 +3213,17 @@ def _name_the_failure(function_name: str, arguments: dict, result):
 
 
 def _names_the_key_file(arguments: dict) -> str:
-    """The argument that resolves to `providers.json`, or "" when none does.
+    """The argument that resolves to `providers.json` or the MCP token file, or "".
 
     Every string argument, not the ones a tool is known to treat as a path:
     an MCP server's `read_file` calls it `path`, a copy calls it `src` and
     `dst`. Resolved through symlinks, so a link made with `run_cmd` first and
     read second is the same file.
     """
-    from aetheris import providers
+    from aetheris import mcp_oauth, providers
     try:
-        protected = os.path.realpath(providers.CONFIG_PATH)
+        protected = {os.path.realpath(providers.CONFIG_PATH),
+                     os.path.realpath(mcp_oauth.TOKEN_PATH)}
     except (OSError, ValueError):
         return ""
 
@@ -3233,7 +3234,7 @@ def _names_the_key_file(arguments: dict) -> str:
             if not text or "\n" in text or len(text) > 4096:
                 return ""
             try:
-                if os.path.realpath(os.path.expanduser(text)) == protected:
+                if os.path.realpath(os.path.expanduser(text)) in protected:
                     return text
             except (OSError, ValueError):
                 pass

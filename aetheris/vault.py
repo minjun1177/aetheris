@@ -222,7 +222,12 @@ def own() -> dict:
         from aetheris import providers
         found = providers.credentials()
     except Exception:
-        return {}
+        found = {}
+    try:
+        from aetheris import mcp_oauth
+        found = {**found, **mcp_oauth.credentials()}
+    except Exception:
+        pass
     return {label: value for label, value in found.items() if len(value) >= MIN_LENGTH}
 
 

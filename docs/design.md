@@ -28,6 +28,7 @@ The codebase is organized cleanly around the following components:
 - **`checkpoint.py`**: File snapshots before each write where there is no repository, so `/undo` works without git.
 - **`diagnostics.py`**: Lint the one file a tool just wrote and hand the problems back with its result - cheaper and closer to the line than auto-verify.
 - **`notebook.py`**: `read_notebook` and `edit_notebook` - a `.ipynb` shown and changed one cell at a time, so the model never writes notebook JSON by hand.
+- **`mcp_oauth.py`**: `/mcp login` - OAuth for remote MCP servers: metadata discovery, client registration, PKCE through the browser, and stored tokens refreshed on expiry.
 - **`atomic.py`**: Writing a file so a crash cannot leave half of it behind. Used for sessions, memory, permission rules and the saved API keys.
 - **`terms.py`**: What the harness does to the machine it runs on, shown once before it does it.
 - **`vault.py`**: The `.env` values the model is never told, and the placeholder the harness expands on its way to a tool - and the harness's own keys, hidden from every tool result and never filled back in.
@@ -41,6 +42,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_diagnostics.py`**: A broken file written through dispatch comes back with the linter output; a clean one, or one with no linter, does not.
 - **`tests/test_hunks.py`**: The diff shown at the approval prompt, split into hunks, and a change written with only the hunks the person kept.
 - **`tests/test_notebook.py`**: Reading, replacing, inserting and deleting notebook cells through dispatch, stale outputs cleared, `/undo`, and the outside-the-project guard.
+- **`tests/test_mcp_oauth.py`**: The whole MCP OAuth flow against servers run in-process - 401, discovery, registration, PKCE, callback, token, refresh - and that the tokens stay hidden.
 - **`tests/test_native_tools.py`**: Each provider's tool-call wire format, and that both protocols end up in the same place.
 - **`tests/test_docs.py`**: Fails when README.md, `docs/` or ARCHITECTURE.md names something that is gone, or misses something that is new - and when README.md grows past a page.
 - **`tests/test_compat.py`**: The public surface written down - fails when a slash command, a `/set` setting, a tool name or a file on disk is renamed or dropped.

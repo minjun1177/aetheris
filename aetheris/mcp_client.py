@@ -68,6 +68,14 @@ PARAM_DESC_MAX_LENGTH = 260
 INSTRUCTIONS_MAX_LENGTH = 1200
 
 
+class MCPAuthRequired(Exception):
+    """A 401 that no stored token could answer: `/mcp login` is needed."""
+
+    def __init__(self, www_authenticate: str = ""):
+        super().__init__("the server needs an OAuth login")
+        self.www_authenticate = www_authenticate
+
+
 class MCPError(Exception):
     """A server was unreachable, spoke badly, or answered with a JSON-RPC error."""
 
@@ -281,6 +289,11 @@ class HTTPTransport:
             "Accept-Encoding": "identity",
         }
         headers.update(self.headers)
+        if not any(k.lower() == "authorization" for k in self.headers):
+            from aetheris import mcp_oauth
+            token = mcp_oauth.access_token(self.url)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
         if self.protocol_version:
@@ -290,7 +303,7 @@ class HTTPTransport:
     def alive(self) -> bool:
         return self._session is not None
 
-    def send(self, message: dict) -> None:
+    def send(self, message: dict, _retried: bool = False) -> None:
         if self._session is None:
             raise MCPError("transport is closed")
         timeout = _cfg("MCP_HTTP_TIMEOUT")
@@ -308,6 +321,16 @@ class HTTPTransport:
         session_id = response.headers.get("Mcp-Session-Id") or response.headers.get("mcp-session-id")
         if session_id:
             self.session_id = session_id
+
+        if response.status_code == 401 and not any(
+                k.lower() == "authorization" for k in self.headers):
+            challenge = response.headers.get("WWW-Authenticate", "")
+            response.close()
+            from aetheris import mcp_oauth
+            # An expired or revoked token: one refresh, one retry, then a login.
+            if not _retried and mcp_oauth.has_login(self.url) and mcp_oauth.refresh(self.url):
+                return self.send(message, _retried=True)
+            raise MCPAuthRequired(challenge)
 
         if response.status_code >= 400:
             body = (response.text or "").strip()[:ERROR_DETAIL_CHARS]
@@ -488,6 +511,7 @@ class MCPServer:
         self.transport = None
         self.state = "idle"                 # idle | connected | failed | disabled
         self.error = ""
+        self.www_authenticate = ""          # the last 401's challenge, for /mcp login
         self.info: dict = {}
         self.capabilities: dict = {}
         self.instructions = ""
@@ -633,6 +657,12 @@ class MCPServer:
             self.refresh()
             self.state = "connected"
             return True
+        except MCPAuthRequired as e:
+            self.state = "failed"
+            self.www_authenticate = e.www_authenticate
+            self.error = f"needs a login - run /mcp login {self.name}"
+            self.close()
+            return False
         except Exception as e:
             self.state = "failed"
             self.error = str(e)

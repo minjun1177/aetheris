@@ -1,0 +1,175 @@
+"""MCP OAuth, end to end, against an authorization server and an MCP server
+run in this process.
+
+The "browser" is a thread that follows the authorization URL, so the whole
+flow runs for real: 401, metadata discovery, dynamic registration, PKCE,
+the loopback callback, the token exchange, the authorised connection - and a
+refresh when the access token is refused.
+"""
+import base64
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="oauth-home-")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from aetheris import config
+config.MCP_ENABLED = False
+config.SAVE_CHAT_HISTORY = False
+
+import requests  # noqa: E402
+
+from aetheris import mcp_client, mcp_oauth, tools, vault  # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+state = {"codes": {}, "valid": set(), "seen": []}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, status, body, headers=()):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path)
+        if path.path == "/.well-known/oauth-protected-resource/mcp":
+            return self._json(200, {"resource": f"{BASE}/mcp", "authorization_servers": [BASE]})
+        if path.path == "/.well-known/oauth-authorization-server":
+            return self._json(200, {"issuer": BASE, "authorization_endpoint": f"{BASE}/authorize",
+                                    "token_endpoint": f"{BASE}/token",
+                                    "registration_endpoint": f"{BASE}/register",
+                                    "code_challenge_methods_supported": ["S256"]})
+        if path.path == "/authorize":
+            q = dict(urllib.parse.parse_qsl(path.query))
+            state["seen"].append(("authorize", q))
+            code = "code-1"
+            state["codes"][code] = q
+            self.send_response(302)
+            self.send_header("Location", f"{q['redirect_uri']}?code={code}&state={q['state']}")
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/register":
+            state["seen"].append(("register", json.loads(body)))
+            return self._json(201, {"client_id": "client-xyz"})
+        if path == "/token":
+            form = dict(urllib.parse.parse_qsl(body.decode()))
+            state["seen"].append(("token", form))
+            if form["grant_type"] == "authorization_code":
+                asked = state["codes"].pop(form["code"], None)
+                digest = base64.urlsafe_b64encode(
+                    hashlib.sha256(form["code_verifier"].encode()).digest()).decode().rstrip("=")
+                if not asked or digest != asked["code_challenge"]:
+                    return self._json(400, {"error": "invalid_grant"})
+                state["valid"].add("access-1")
+                return self._json(200, {"access_token": "access-1", "refresh_token": "refresh-1",
+                                        "expires_in": 3600})
+            if form["grant_type"] == "refresh_token" and form["refresh_token"] == "refresh-1":
+                state["valid"].add("access-2")
+                return self._json(200, {"access_token": "access-2", "expires_in": 3600})
+            return self._json(400, {"error": "invalid_grant"})
+        if path == "/mcp":
+            token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+            if token not in state["valid"]:
+                return self._json(401, {"error": "unauthorized"}, headers=[(
+                    "WWW-Authenticate",
+                    f'Bearer resource_metadata="{BASE}/.well-known/oauth-protected-resource/mcp"')])
+            message = json.loads(body)
+            if "id" not in message:
+                self.send_response(202)
+                self.end_headers()
+                return
+            result = ({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                       "serverInfo": {"name": "fake"}}
+                      if message["method"] == "initialize" else {"tools": []})
+            return self._json(200, {"jsonrpc": "2.0", "id": message["id"], "result": result})
+        self.send_response(404)
+        self.end_headers()
+
+
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+BASE = f"http://127.0.0.1:{httpd.server_address[1]}"
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+
+def browser(url):
+    threading.Thread(target=lambda: requests.get(url, timeout=10), daemon=True).start()
+
+
+print("--- a server that needs a login says so ---")
+server = mcp_client.MCPServer("secured", {"url": f"{BASE}/mcp"})
+check("connecting without a token fails", not server.connect())
+check("and the error names the command", "/mcp login secured" in server.error, server.error)
+check("keeping the challenge for the login", "resource_metadata" in server.www_authenticate)
+
+print("\n--- the login ---")
+mcp_oauth.login(f"{BASE}/mcp", {}, server.www_authenticate, open_browser=browser, say=lambda t: None)
+kinds = [k for k, _ in state["seen"]]
+check("it registered, authorised and exchanged a code", kinds == ["register", "authorize", "token"], kinds)
+authorize = dict(state["seen"])["authorize"]
+check("with PKCE S256", authorize.get("code_challenge_method") == "S256")
+check("and the resource on both requests",
+      authorize.get("resource") == f"{BASE}/mcp" and dict(state["seen"])["token"].get("resource") == f"{BASE}/mcp")
+check("the token is stored", mcp_oauth.access_token(f"{BASE}/mcp") == "access-1")
+check("owner-only", os.stat(mcp_oauth.TOKEN_PATH).st_mode & 0o077 == 0 or os.name == "nt")
+
+check("now the server connects", server.connect(), server.error)
+
+print("\n--- a refused token is refreshed once ---")
+state["valid"].discard("access-1")
+server.close()
+check("it reconnects on a refreshed token", server.connect(), server.error)
+check("which is stored", mcp_oauth.access_token(f"{BASE}/mcp") == "access-2")
+server.close()
+
+print("\n--- the tokens are the harness's own secrets ---")
+check("hidden from tool output", "access-2" not in vault.redact("token is access-2 here"))
+config.AUTO_ALLOW = True
+refused = tools.dispatch_tool("read_file", {"filepath": mcp_oauth.TOKEN_PATH})
+check("and no tool may read the file", "refused" in refused, refused[:120])
+
+print("\n--- discovery order and refusals ---")
+check("path-inserted well-known first",
+      mcp_oauth.resource_metadata_urls("https://x.io/a/mcp", {})[0]
+      == "https://x.io/.well-known/oauth-protected-resource/a/mcp")
+check("issuer with a path, in the spec's order",
+      mcp_oauth.server_metadata_urls("https://a.io/t1") == [
+          "https://a.io/.well-known/oauth-authorization-server/t1",
+          "https://a.io/.well-known/openid-configuration/t1",
+          "https://a.io/t1/.well-known/openid-configuration"])
+check("plain http to another host is not a login endpoint", not mcp_oauth._secure("http://evil.io/authorize"))
+check("logout forgets it", mcp_oauth.forget(f"{BASE}/mcp") and not mcp_oauth.has_login(f"{BASE}/mcp"))
+
+httpd.shutdown()
+print()
+if failures:
+    print(f"{len(failures)} FAILURE(S): {failures}")
+    sys.exit(1)
+print("mcp oauth checks passed")

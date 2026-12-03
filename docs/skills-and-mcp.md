@@ -130,9 +130,21 @@ session. See [Tool Permissions](permissions.md) for the details.
 | `timeout` | Seconds to wait for a tool call from this server. |
 | `autoApprove` | Tool names on this server that may run without an approval prompt. |
 | `trust` | `true` auto-approves every tool on this server. |
+| `oauth` | For an HTTP server that needs a login: `client_id` (and `client_secret`) if you registered a client yourself, `scope`, and `redirect_port` when the client allows only one. All optional. |
 
 `${VAR}` and `${env:VAR}` anywhere in a server entry are replaced with the
 matching environment variable, so tokens stay out of the file.
+
+**Servers that need a login.** An HTTP server that answers 401 shows as
+failed with `needs a login - run /mcp login <name>`. `/mcp login <name>`
+finds its authorization server from its published metadata, registers a
+client there if no `oauth.client_id` is given, and opens the login page in
+your browser (the address is printed too); the page comes back to a one-shot
+listener on 127.0.0.1. PKCE is required - a server that does not offer it is
+refused. Tokens are kept in `~/.aetheris/mcp-oauth.json` (owner-only, never
+readable by a tool, hidden from tool output) and refreshed when they expire.
+`/mcp logout <name>` forgets them. A server with its own `Authorization`
+header is left alone.
 
 ### How it behaves
 

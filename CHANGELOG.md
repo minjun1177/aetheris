@@ -55,6 +55,13 @@ own, and out to a package of its own only when someone needs it there.
 - **`/sessions` searches the conversation too.** Words that match no title
   are looked for in what the person and the model said, and each hit shows the
   passage it matched. `/load` and `--resume` still match ids and titles only.
+- **MCP servers that need OAuth.** An HTTP server answering 401 now says
+  `needs a login - run /mcp login <name>`. `/mcp login` runs the MCP
+  authorization flow (protected resource and authorization server discovery,
+  dynamic registration or a configured `oauth.client_id`, PKCE in the
+  browser, `resource` on every request); tokens are stored owner-only in
+  `~/.aetheris/mcp-oauth.json`, hidden like the provider keys, and refreshed
+  when they expire or are refused. `/mcp logout` forgets them.
 
 ## 1.3.1 - 2026-11-20
 

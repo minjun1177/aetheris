@@ -129,6 +129,7 @@ skills, and they win.
 | Path | Holds |
 | :--- | :--- |
 | `~/.aetheris/providers.json` | The connected provider and any API keys typed at `/connect` - unless a keyring holds them (*Where keys are kept*). Owner-only on POSIX, and no tool may touch it |
+| `~/.aetheris/mcp-oauth.json` | Logins to MCP servers that need OAuth (`/mcp login`). Owner-only on POSIX, and no tool may touch it |
 | `~/.aetheris/sessions/*.json` | Conversation transcripts, named after the session title, each recording the directory it was last worked in so `-c` can find it |
 | `~/.aetheris/memory.json` | The long-term key-value memory |
 | `~/.aetheris/history` | Input history for the prompt |

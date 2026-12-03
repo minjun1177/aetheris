@@ -24,6 +24,7 @@ from aetheris import checkpoint
 from aetheris import hooks
 from aetheris import skills
 from aetheris import mcp_client
+from aetheris import mcp_oauth
 from aetheris import permissions
 from aetheris import providers
 from aetheris import keystore
@@ -3009,6 +3010,33 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                     for line in _wrapped(server.error):
                         print(f"  {S.MUTED}  {line}{S.R}")
                     print()
+    elif sub in ("login", "logout"):
+        server = mcp_client.get_server(args[0]) if args else None
+        url = str((server.spec or {}).get("url") or "") if server else ""
+        if not url:
+            print(f"  {S.ERR}✗ Usage: /mcp {sub} <name of an http MCP server>{S.R}\n")
+        elif sub == "logout":
+            gone = mcp_oauth.forget(url)
+            print(f"  {S.OK}✓ Forgot the login for '{server.name}'.{S.R}\n" if gone
+                  else f"  {S.MUTED}'{server.name}' had no stored login.{S.R}\n")
+        else:
+            try:
+                mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
+                                server.www_authenticate,
+                                say=lambda text: print(f"  {S.INFO}{text}{S.R}"))
+            except (mcp_oauth.OAuthError, OSError) as error:
+                print(f"  {S.ERR}✗ Login to '{server.name}' failed: {error}{S.R}\n")
+            except KeyboardInterrupt:
+                print(f"\n  {S.MUTED}Login cancelled.{S.R}\n")
+            else:
+                server = mcp_client.reconnect(server.name)[0]
+                _refresh_system_prompt(chat.messages)
+                if server.state == "connected":
+                    print(f"  {S.OK}✓ Logged in; '{server.name}' connected: "
+                          f"{len(server.tools)} tool(s).{S.R}\n")
+                else:
+                    print(f"  {S.WARN}⚠ Logged in, but '{server.name}' is {server.state}: "
+                          f"{server.error}{S.R}\n")
     elif sub == "resources":
         print()
         print(mcp_client.list_resources_text(args[0] if args else ""))
@@ -3047,7 +3075,7 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 on_note=f"{mcp_client.status_summary()}. /mcp lists them.",
                 off_note="No server's tools reach the model, and none is running.")
     else:
-        print(f"  {S.ERR}✗ Usage: /mcp [tools|prompts|all|resources|reload|connect <name>|prompt <server> <name>|on|off]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /mcp [tools|prompts|all|resources|reload|connect <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
 
     if not injected:
         return _HANDLED
