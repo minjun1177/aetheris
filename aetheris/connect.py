@@ -50,7 +50,7 @@ def _ask(prompt: str, title: str = "", options=(), keyboard_only: bool = False) 
     provider's, and an MCP server's at `/mcp login`. The remote is plain HTTP,
     so a key typed there crosses the network in the clear, and a provider key
     is not the person's to leak twice. Those are asked at the keyboard or not
-    at all, and read with echo off.
+    at all, and shown as `****` as they are typed.
     """
     from aetheris import remote
     from aetheris.tui import ask_the_driver

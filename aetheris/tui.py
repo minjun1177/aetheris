@@ -1204,7 +1204,6 @@ def _read_secret(prompt: str) -> str:
     the stars go straight to the terminal, past the recorder and the remote's
     mirror, the way `input`'s echo does.
     """
-    print(f"  {S.MUTED}Shown as *: paste the key and press Enter.{S.R}")
     if not sys.stdin.isatty():
         # A pipe - a script or a test - has no keys to hide.
         sys.stdout.write(prompt)

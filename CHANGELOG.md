@@ -70,6 +70,8 @@ own, and out to a package of its own only when someone needs it there.
   `.mcp.json` reusing the name does not get it, hidden from tool output, and
   filled in only when connecting. A server still missing one says
   `needs NAME - run /mcp login <name>`; `/mcp logout` forgets the keys.
+  A name ending in `url`, `host`, `endpoint`, `base`, `region`, `user`, `id`
+  and the like is a plain value: typed in the clear and not hidden.
 - **API keys are typed as `****`.** A provider key at `/connect` and an MCP
   key at `/mcp login` no longer appear on the screen, in the scrollback or in
   the rows Ctrl+O draws again. Backspace works, and the arrow and function

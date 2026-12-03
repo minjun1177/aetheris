@@ -774,18 +774,19 @@ def _ask_mcp_keys(server, names: list) -> bool:
     All or none: a blank answer stores nothing, so a half-typed login never
     replaces the keys that worked.
     """
-    if remote.driven():
+    if remote.driven() and any(mcp_oauth.is_secret(name) for name in names):
         # `connect._ask` would refuse too, but with advice about /connect.
         print(f"  {S.WARN}⚠ An API key is only ever typed at the keyboard.{S.MUTED} "
               f"Run /mcp login {server.name} from the terminal.{S.R}\n")
         return False
-    print(f"\n  {S.INFO}'{server.name}' asks for {len(names)} key(s).{S.R} "
-          f"{S.MUTED}Kept in {mcp_oauth.TOKEN_PATH} (owner-only, never readable "
-          f"by a tool, hidden from tool output).{S.R}\n")
+    print(f"\n  {S.INFO}'{server.name}' asks for {len(names)} value(s).{S.R} "
+          f"{S.MUTED}Kept in {mcp_oauth.TOKEN_PATH}, owner-only and never readable "
+          f"by a tool.{S.R}\n")
     values = {}
     for name in names:
         value = connect._ask(f"  {S.INFO}{name}{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
-                             title=f"{server.name}: {name}", keyboard_only=True)
+                             title=f"{server.name}: {name}",
+                             keyboard_only=mcp_oauth.is_secret(name))
         if not value:
             if not isinstance(value, connect.Cancelled):
                 print(f"  {S.GRAY}Cancelled.{S.R}\n")

@@ -80,7 +80,7 @@ def credentials() -> dict:
     keyed = data.get(USER_CONFIG)
     for server, values in (keyed.items() if isinstance(keyed, dict) else ()):
         for name, value in (values.items() if isinstance(values, dict) else ()):
-            if isinstance(value, str):
+            if isinstance(value, str) and is_secret(name):
                 found[f"MCP user_config.{name} for {server}"] = value
     return found
 
@@ -91,6 +91,18 @@ def credentials() -> dict:
 
 # A top-level key no canonical URL can equal: those all carry "://".
 USER_CONFIG = "user_config"
+
+# Names whose values say where or who, not what proves it: `server_url`,
+# `api_base`, `region`, `client_id`. Every other name is taken for a secret,
+# so a key with an unexpected name is still masked and hidden.
+_PLAIN_NAME = re.compile(r"(^|_)(url|uri|host|hostname|endpoint|domain|base|region|port|"
+                         r"user|username|email|org|organization|project|workspace|"
+                         r"team|tenant|account|id)$", re.I)
+
+
+def is_secret(name: str) -> bool:
+    """Whether a ${user_config.NAME} value is typed as **** and hidden from tool output."""
+    return not _PLAIN_NAME.search(name)
 
 
 def _user_entry(server: str, where: str) -> str:

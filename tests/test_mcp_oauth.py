@@ -183,6 +183,15 @@ check("with it, it connects", keyed.connect(), keyed.error)
 keyed.close()
 check("the key never sits in the spec", "typed-key" not in json.dumps(keyed.spec))
 check("it is hidden from tool output", "typed-key" not in vault.redact("key typed-key here"))
+check("a name that says where, not what proves it, is not a secret",
+      [n for n in ("server_url", "api_base", "client_id", "region", "URL", "api_token", "key",
+                   "secret", "urlkey") if mcp_oauth.is_secret(n)]
+      == ["api_token", "key", "secret", "urlkey"])
+mcp_oauth.set_user_config("keyed", keyed.config_file, {"server_url": "https://plain.example/mcp"})
+check("so its value is left visible in tool output",
+      "https://plain.example/mcp" in vault.redact("at https://plain.example/mcp now"))
+check("and storing it kept the key beside it",
+      mcp_oauth.user_config("keyed", keyed.config_file).get("api_token") == "typed-key")
 same_name = mcp_client.MCPServer("keyed", spec)
 same_name.config_file = "/repo/.mcp.json"
 check("another file's server of the same name is not given it", not same_name.connect())
