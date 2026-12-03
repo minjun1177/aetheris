@@ -26,6 +26,7 @@ from aetheris import hooks
 from aetheris import permissions
 from aetheris import shell_session
 from aetheris import todos
+from aetheris import toolspin
 from aetheris import toolspec
 from aetheris import vault
 from aetheris import verify
@@ -3480,7 +3481,8 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
         # what was displayed, is what goes on being displayed, and is what the
         # conversation keeps - so the expansion lives in a copy and dies with
         # this call. See vault.py.
-        result = _run_tool(function_name, vault.fill_in(function_name, arguments))
+        with toolspin.running(function_name, arguments):
+            result = _run_tool(function_name, vault.fill_in(function_name, arguments))
     except KeyboardInterrupt:
         # The person stopping a tool is not a tool that went wrong. It belongs
         # to the turn loop, which knows how to end.

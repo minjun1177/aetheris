@@ -62,6 +62,11 @@ own, and out to a package of its own only when someone needs it there.
   browser, `resource` on every request); tokens are stored owner-only in
   `~/.aetheris/mcp-oauth.json`, hidden like the provider keys, and refreshed
   when they expire or are refused. `/mcp logout` forgets them.
+- **A spinner while a tool runs.** A tool that takes longer than 0.3 s shows
+  a line with an animation for its kind of work - searching, reading, writing,
+  running - and what it is working on. The first thing the tool prints takes
+  it away, so approval prompts and command output are never drawn over. The
+  thinking spinner is unchanged.
 
 ## 1.3.1 - 2026-11-20
 
