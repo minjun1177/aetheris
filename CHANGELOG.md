@@ -70,10 +70,15 @@ own, and out to a package of its own only when someone needs it there.
   `.mcp.json` reusing the name does not get it, hidden from tool output, and
   filled in only when connecting. A server still missing one says
   `needs NAME - run /mcp login <name>`; `/mcp logout` forgets the keys.
-- **API keys are typed with echo off.** A provider key at `/connect` and an
-  MCP key at `/mcp login` no longer appear on the screen, in the scrollback or
-  in the rows Ctrl+O draws again, and the arrow keys' escape sequences
-  (`^[[D`) no longer end up inside the key.
+- **API keys are typed as `****`.** A provider key at `/connect` and an MCP
+  key at `/mcp login` no longer appear on the screen, in the scrollback or in
+  the rows Ctrl+O draws again. Backspace works, and the arrow and function
+  keys - escape sequences on a terminal, prefixed scan codes on Windows - no
+  longer end up inside the key as `^[[D`.
+- **A question with fixed answers is asked again** until it gets one. An
+  approval's `[y/n/a]`, the tool-call limit's `[y/n]` and the rest no longer
+  read a typo or a stray Enter as no. The trust prompt is `[y/n]` for the same
+  reason: a blank answer asks again instead of declining.
 - **A spinner while a tool runs.** A tool that takes longer than 0.3 s shows
   a line with an animation for its kind of work - searching, reading, writing,
   running - and what it is working on. The first thing the tool prints takes

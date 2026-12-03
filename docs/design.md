@@ -44,6 +44,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_hunks.py`**: The diff shown at the approval prompt, split into hunks, and a change written with only the hunks the person kept.
 - **`tests/test_notebook.py`**: Reading, replacing, inserting and deleting notebook cells through dispatch, stale outputs cleared, `/undo`, and the outside-the-project guard.
 - **`tests/test_mcp_oauth.py`**: The whole MCP OAuth flow against servers run in-process - 401, discovery, registration, PKCE, callback, token, refresh - and that the tokens stay hidden.
+- **`tests/test_secret_input.py`**: API keys typed as `****` - arrow, Delete and paste-marker sequences from a terminal or Windows `getwch` kept out of the key, and once through a real pseudo-terminal - and fixed-answer questions asked again until the answer is one of the choices.
 - **`tests/test_stream_spin.py`**: While a reply streams, the spinner names the tool call being written (text or native), says Retrying while a refused request waits, and Ctrl+O shows or hides the thinking at once - what was thought so far included - while other keys typed are kept for the next prompt; that a lone Esc stops the turn only where Ctrl+C would, and that the Windows console is polled for the same keys.
 - **`tests/test_toolspin.py`**: The tool spinner draws only for a slow tool, clears its line before the tool prints, and stays out of pipes, questions and other threads.
 - **`tests/test_native_tools.py`**: Each provider's tool-call wire format, and that both protocols end up in the same place.

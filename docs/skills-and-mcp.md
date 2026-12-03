@@ -101,7 +101,7 @@ project entry wins over a personal one with the same name. Copy
 
 A project's `.mcp.json` is used only once you have trusted it: at startup its
 servers and the commands they run are shown, and you are asked
-`Trust this file? [y/N]`. A yes is remembered (against the file's contents, so
+`Trust this file? [y/n]`. A yes is remembered (against the file's contents, so
 an edit is asked about again); a no means none of its servers start this
 session. See [Tool Permissions](permissions.md) for the details.
 
@@ -148,7 +148,7 @@ goes, and type it in once with `/mcp login <name>`:
 
 Until it is given, the server shows as failed with
 `needs attacca_token - run /mcp login attacca`. The key is asked at the
-keyboard only (never over the remote link) and not shown as you type, stored with the OAuth tokens in
+keyboard only (never over the remote link) and shown as `****` as you type, stored with the OAuth tokens in
 `~/.aetheris/mcp-oauth.json` against the server's name and the file that
 defines it, hidden from tool output, and filled in only when connecting, so it
 never appears in `/mcp`. `/mcp logout <name>` forgets it. A server with

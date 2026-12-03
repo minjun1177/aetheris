@@ -701,7 +701,7 @@ def _settle_trust(ask: bool = True) -> None:
             answer = tui.ask_the_driver(
                 f"Trust {os.path.basename(path)}?", [("file", path)],
                 [("y", "Trust"), ("n", "Do not trust")],
-                f"  {S.WARN}Trust this file? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}N{S.MUTED}]"
+                f"  {S.WARN}Trust this file? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]"
                 f" {S.WARN}›{S.R} ")
         except KeyboardInterrupt:
             print()

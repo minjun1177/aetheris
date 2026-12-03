@@ -175,9 +175,6 @@ keyed.config_file = "/home/u/.aetheris/mcp.json"
 check("names what it asks for", mcp_client.user_config_names(keyed.spec) == ["api_token"])
 check("but not a name in a key, which is never filled in",
       mcp_client.user_config_names({"headers": {"${user_config.k}": "v"}}) == [])
-from aetheris import tui  # noqa: E402
-check("arrow keys typed with echo off are taken out of the key",
-      tui._KEY_NOISE.sub("", "sk-1\x1b[D\x1b[C23\x1bOA\x7f") == "sk-123")
 check("without the key it does not connect", not keyed.connect())
 check("and says which key and which command", keyed.error == "needs api_token - run /mcp login keyed",
       keyed.error)

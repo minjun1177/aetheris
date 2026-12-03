@@ -1124,22 +1124,116 @@ def ask_the_driver(title: str, details, choices, prompt: str,
         return _ask_the_driver(title, details, choices, prompt, free_text, secret)
 
 
-# What a cursor or function key leaves in a line read with echo off: CSI and
-# SS3 sequences, and any other control character. No key or token contains one.
-_KEY_NOISE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1bO.|[\x00-\x1f\x7f]")
+def _skip_sequence(next_key) -> str | None:
+    """Read past the rest of an escape sequence; return a key that was not one.
+
+    After ESC: `[` starts a CSI sequence (arrows, Delete, bracketed-paste
+    markers), which runs to a final byte in @..~; `O` starts an SS3 one (arrows
+    and F1-F4 on some terminals), one character long. Anything else means Esc
+    was pressed on its own, and the key after it is an ordinary one.
+    """
+    key = next_key()
+    if key == "[":
+        while key and not ("@" <= key <= "~" and key != "["):
+            key = next_key()
+        return None
+    if key == "O":
+        next_key()
+        return None
+    return key
+
+
+def _collect_secret(next_key, out, windows: bool = False) -> str:
+    """Read keys up to Enter, showing a `*` for each one kept.
+
+    `next_key` gives one character at a time, "" at end of input. Backspace
+    takes one back; cursor and function keys are dropped - an ESC sequence
+    on a terminal, a NUL or 0xE0 prefix and its scan code from Windows'
+    `getwch` - so none of them ends up inside the key.
+    """
+    typed = []
+    while True:
+        key = next_key()
+        if key == "\x1b":
+            key = _skip_sequence(next_key)
+            if key is None:
+                continue
+        elif windows and key in ("\x00", "\xe0"):
+            next_key()
+            continue
+        if key in ("", "\x04") and not typed:
+            raise EOFError
+        if key in ("", "\r", "\n"):
+            break
+        if key == "\x03":
+            raise KeyboardInterrupt
+        if key in ("\x7f", "\x08"):
+            if typed:
+                typed.pop()
+                out.write("\b \b")
+        elif key >= " ":
+            typed.append(key)
+            out.write("*")
+        out.flush()
+    out.write("\n")
+    out.flush()
+    return "".join(typed)
+
+
+def _tty_keys(fd: int):
+    """One character at a time from a terminal in cbreak mode."""
+    import codecs
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def next_key() -> str:
+        while True:
+            data = os.read(fd, 1)
+            if not data:
+                return ""
+            text = decoder.decode(data)
+            if text:
+                return text
+    return next_key
 
 
 def _read_secret(prompt: str) -> str:
-    """A line typed with echo off, so a key is never on the screen.
+    """A line typed as `****`, so a key is never on the screen.
 
     Not on the screen means not in the scrollback, not in `screen`'s rows that
-    Ctrl+O and the wheel draw again, and not over the shoulder. There is no
-    line editing with echo off, so the arrow keys' escape sequences are taken
-    back out rather than ending up inside the key.
+    Ctrl+O and the wheel draw again, and not over the shoulder. The prompt and
+    the stars go straight to the terminal, past the recorder and the remote's
+    mirror, the way `input`'s echo does.
     """
-    import getpass
-    print(f"  {S.MUTED}Typing is not shown: paste the key and press Enter.{S.R}")
-    return _KEY_NOISE.sub("", getpass.getpass(prompt))
+    print(f"  {S.MUTED}Shown as *: paste the key and press Enter.{S.R}")
+    if not sys.stdin.isatty():
+        # A pipe - a script or a test - has no keys to hide.
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
+        line = sys.stdin.readline()
+        if not line:
+            raise EOFError
+        return line.rstrip("\r\n")
+    out = sys.__stdout__
+    if os.name == "nt":
+        import msvcrt
+        out.write(prompt)
+        out.flush()
+        return _collect_secret(msvcrt.getwch, out, windows=True)
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    try:
+        # No echo and no line buffering; Ctrl+C still raises, as at `input`.
+        # Set before the prompt is shown, and without the default flush: a key
+        # pasted the moment the prompt appears would otherwise be echoed in
+        # the clear and then thrown away.
+        tty.setcbreak(fd, termios.TCSANOW)
+        out.write(prompt)
+        out.flush()
+        return _collect_secret(_tty_keys(fd), out)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
 def _ask_the_driver(title: str, details, choices, prompt: str,
@@ -1158,6 +1252,9 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     question expire. Every caller reads that as a no. Ctrl+C is *not* that -
     it is the person interrupting the program rather than answering it, so it
     is raised on through and each caller goes on treating it as it did.
+
+    A question with fixed `choices` and no `free_text` is asked again until
+    the answer is one of them: a slip of the finger is not a no.
     """
     from aetheris import remote
     if remote.driven():
@@ -1173,17 +1270,23 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     if _set_aside_type_ahead():
         print(f"  {S.MUTED}◆ what you were typing was set aside - this question "
               f"takes an answer of its own.{S.R}")
-    try:
-        with hearing_ctrl_c():
-            answer = _read_secret(prompt) if secret else input(prompt)
-    except EOFError:
-        print()
-        return None
-    # `input` writes its prompt and the terminal echoes the answer, neither
-    # through `sys.stdout`: the row they left is told to `screen` by hand.
+    keys = [] if free_text else [c[0].lower() for c in choices
+                                 if isinstance(c, (tuple, list)) and c]
     from aetheris import screen
-    screen.typed(prompt, "" if secret else answer)
-    return answer.strip()
+    while True:
+        try:
+            with hearing_ctrl_c():
+                answer = _read_secret(prompt) if secret else input(prompt)
+        except EOFError:
+            print()
+            return None
+        # `input` writes its prompt and the terminal echoes the answer, neither
+        # through `sys.stdout`: the row they left is told to `screen` by hand.
+        screen.typed(prompt, "*" * len(answer) if secret else answer)
+        if not keys or answer.strip().lower() in keys:
+            return answer.strip()
+        spoken = ", ".join(keys[:-1]) + f" or {keys[-1]}" if len(keys) > 1 else keys[0]
+        print(f"  {S.ERR}Answer {spoken}.{S.R}")
 
 
 def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: str = "",

@@ -27,7 +27,7 @@ cloned is somebody else's instructions: its `.mcp.json` starts commands with
 your environment variables filled in, and its `.permissions.json` can allow
 `run_cmd` outright. So at startup (and on `/mcp reload` or `/perms reload`)
 each one is shown - the commands it would start, the calls it would allow - and
-you are asked `Trust this file? [y/N]`.
+you are asked `Trust this file? [y/n]`.
 
 | Answer | What happens |
 |:---|:---|
