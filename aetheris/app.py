@@ -53,6 +53,7 @@ from aetheris.tui import (_welcome, _show_help, _show_skills, _show_mcp, _show_p
                                 display_usage_graph, _hr, complete_command)
 from aetheris.renderer import _render_full
 from aetheris.session import (save_session, load_session, list_sessions, find_sessions,
+                     search_sessions,
                      latest_in_dir, rename_session, generate_session_title, clean_title,
                      memory_prompt_section, delete_session, retitle_saved)
 from aetheris.context import (manage_context, _estimate_tokens,
@@ -495,7 +496,7 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
     a number from it, or a few letters of a title - which narrows the list and
     asks again when they fit more than one.
     """
-    rows = find_sessions(query) if query else list_sessions()
+    rows = search_sessions(query) if query else list_sessions()
     if query and len(rows) == 1:
         return rows[0][0]
     while True:
@@ -516,7 +517,7 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
                   f"letters of a title find them{S.R}")
         print()
         answer = connect._ask(
-            f"  {S.INFO}{verb}{S.R} {S.MUTED}(1~{len(shown)}, or part of a title; "
+            f"  {S.INFO}{verb}{S.R} {S.MUTED}(1~{len(shown)}, or words from a title or the chat; "
             f"Enter to stay){S.R} {S.INFO}›{S.R} ",
             title="Saved sessions",
             options=[(str(n), title or sid) for n, (sid, title, _) in enumerate(shown, 1)])
@@ -526,7 +527,7 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
             return ""
         if answer.isdigit() and 1 <= int(answer) <= len(shown):
             return shown[int(answer) - 1][0]
-        matches = find_sessions(answer)
+        matches = search_sessions(answer)
         if len(matches) == 1:
             return matches[0][0]
         rows, query = matches, answer

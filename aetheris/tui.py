@@ -184,7 +184,7 @@ COMMANDS = (
                         "default leaves it to the model"),
 
     # -- conversations -----------------------------------------------------
-    ("/sessions [title]", "Saved conversations, newest first - pick one to open it"),
+    ("/sessions [words]", "Saved conversations, newest first - by title or by what was said"),
     ("/sessions delete [title]", "Pick a saved conversation and delete its file, after a yes"),
     ("/sessions rename [title]", "Pick a saved conversation and give it a new title"),
     ("/load <id|title>", "Open a saved conversation directly, by id or by title"),
@@ -347,7 +347,7 @@ _CHOICES = {"[on/off]": ("on", "off"), "[all]": ("all",)}
 # start again or leave. Forty rows at once was the list nobody read to the
 # end, and the useful six were somewhere in it. Picked out of `COMMANDS` by
 # their row, so the words are the table's and cannot drift from it.
-COMMON = ("/connect", "/sessions [title]", "/set <NAME> <value>", "/undo", "/clear",
+COMMON = ("/connect", "/sessions [words]", "/set <NAME> <value>", "/undo", "/clear",
           "/exit")
 
 

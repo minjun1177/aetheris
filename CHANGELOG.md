@@ -52,6 +52,9 @@ own, and out to a package of its own only when someone needs it there.
   deletes one cell, and the harness writes the JSON. Replacing a code cell
   clears its stale outputs. Both use the same guards, approval, `/undo` and
   auto-commit as the file tools.
+- **`/sessions` searches the conversation too.** Words that match no title
+  are looked for in what the person and the model said, and each hit shows the
+  passage it matched. `/load` and `--resume` still match ids and titles only.
 
 ## 1.3.1 - 2026-11-20
 

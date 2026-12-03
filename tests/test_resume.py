@@ -116,6 +116,22 @@ try:
     check("by part of one", first in [e[0] for e in session.find_sessions("첫 번째")])
     check("and nothing matches nothing", session.find_sessions("no-such-session") == [])
 
+    print("\n--- /sessions also searches what was said ---")
+    atomic.write_json(os.path.join(config.SESSION_DIR, "talked.json"), {
+        "version": 3, "title": "unrelated title", "model": "m", "token_history": [],
+        "updated_at": "2099-01-02T00:00:00", "messages": [
+            {"role": "user", "content": "[Tool Result for 'read_file']: zebrafish in a file"},
+            {"role": "user", "content": [{"type": "text", "text": "How do I parse a Zebrafish log?"}]},
+        ]})
+    hits = session.search_sessions("zebrafish")
+    check("a word only the conversation holds finds it", [h[0] for h in hits] == ["talked"], hits)
+    check("with the passage it was found in", hits and "user:" in hits[0][2]
+          and "Zebrafish log" in hits[0][2], hits)
+    check("title matches still come first",
+          session.search_sessions("첫 번째")[0][0] == first)
+    check("--resume does not search content", session.find_sessions("zebrafish") == [])
+    check("tool results are not searched", session.search_sessions("in a file") == [])
+
     print("\n--- both flags are accepted in every spelling ---")
     for spelling in ("-resume", "--resume", "-r"):
         args = app._parse_args([spelling, "x"])

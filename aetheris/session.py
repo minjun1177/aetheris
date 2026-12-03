@@ -497,3 +497,47 @@ def find_sessions(query: str) -> list[tuple[str, str, str]]:
     if exact:
         return exact
     return [e for e in sessions if q in e[0].lower() or q in e[1].lower()]
+
+
+def _message_text(message) -> str:
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content", "")
+    if isinstance(content, list):
+        return " ".join(part.get("text", "") for part in content
+                        if isinstance(part, dict) and isinstance(part.get("text"), str))
+    return content if isinstance(content, str) else ""
+
+
+def search_sessions(query: str) -> list[tuple[str, str, str]]:
+    """`find_sessions`, then sessions whose conversation mentions `query`.
+
+    A content hit's third field is the passage it was found in rather than the
+    session's stats, so the list shows why it matched. Only what the person and
+    the model said is searched - tool results are mostly file bodies and
+    command output, which would match nearly anything.
+    """
+    found = find_sessions(query)
+    q = (query or "").strip().lower()
+    if not q:
+        return found
+    seen = {entry[0] for entry in found}
+    for record in _session_records():
+        if record["id"] in seen:
+            continue
+        data = load_session(record["id"])
+        messages = data.get("messages", []) if isinstance(data, dict) else data or []
+        for message in messages:
+            text = _message_text(message)
+            if (message.get("role") not in ("user", "assistant")
+                    or text.startswith("[Tool Result")):
+                continue
+            at = text.lower().find(q)
+            if at < 0:
+                continue
+            start = max(0, at - 30)
+            snippet = " ".join(text[start:at + len(q) + 50].split())
+            found.append((record["id"], record["title"],
+                          f"{message['role']}: {'…' if start else ''}{snippet}…"))
+            break
+    return found
