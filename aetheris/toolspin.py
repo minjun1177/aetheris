@@ -15,6 +15,7 @@ Two rules keep it from ever getting in the way:
   drawn over, and never has a frame left in it.
 """
 
+import re
 import shutil
 import sys
 import threading
@@ -51,8 +52,57 @@ _DETAIL_KEYS = ("filepath", "path", "dirpath", "query", "url", "command", "patte
                 "symbol", "edits", "src")
 
 
+# A command's own words say more than "Running": a test run and a build are
+# the two that take long enough to be watched.
+_TESTS = re.compile(r"\b(pytest|unittest|tox|nox|jest|vitest|mocha|rspec|ctest|phpunit"
+                    r"|(npm|pnpm|yarn|bun|cargo|go|dotnet|mvn|gradle|make)\s+(run\s+)?test\w*)\b"
+                    r"|\btests?/|\btest_\w+\.py")
+_BUILDS = re.compile(r"\b(make|cmake|ninja|gcc|g\+\+|clang\+*|rustc|javac|tsc|webpack|vite\s+build"
+                     r"|(cargo|go|dotnet|swift|zig)\s+build|(npm|pnpm|yarn|bun)\s+(run\s+)?build"
+                     r"|mvn|gradle|py_compile|compileall)\b")
+
+
 def kind_of(tool: str) -> str:
     return _KIND_OF.get(tool, "other")
+
+
+def word_for(tool: str, arguments=None) -> tuple[str, tuple]:
+    """The word and frames for `tool` called with `arguments`."""
+    word, frames = KINDS[kind_of(tool)]
+    command = arguments.get("command") if isinstance(arguments, dict) else None
+    if kind_of(tool) == "run" and isinstance(command, str):
+        if _TESTS.search(command):
+            word = "Running tests"
+        elif _BUILDS.search(command):
+            word = "Compiling"
+    return word, frames
+
+
+_NAME = re.compile(r'"(?:name|tool_name|toolName|function_name|functionName)"\s*:\s*"([\w.-]+)"')
+
+
+def partial_call(text: str, name: str = "") -> tuple[str, tuple, str]:
+    """(word, frames, detail) for a tool call still being streamed.
+
+    `text` is the call as far as it has arrived - the text after `<tool_call>`,
+    or a native call's argument JSON - so nothing in it can be parsed yet;
+    the name and the first detail are read out of it as they appear.
+    """
+    if not name:
+        found = _NAME.search(text)
+        name = found.group(1) if found else ""
+    arguments = {}
+    for key in _DETAIL_KEYS:
+        found = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)', text)
+        if found:
+            arguments[key] = found.group(1).replace("\\n", "\n")
+            break
+    word, frames = word_for(name, arguments) if name else KINDS["other"]
+    detail = _detail(arguments)
+    size = len(text)
+    if size >= 1000:
+        detail = f"{detail} · {size / 1000:.1f}k chars".lstrip(" ·")
+    return word, frames, detail
 
 
 def _detail(arguments) -> str:
@@ -130,7 +180,7 @@ def running(tool: str, arguments=None):
             or not getattr(stream, "isatty", lambda: False)()):
         yield
         return
-    word, frames = KINDS[kind_of(tool)]
+    word, frames = word_for(tool, arguments)
     spinner = _Spinner(stream, word, frames, _detail(arguments))
     thread = threading.Thread(target=spinner.run, daemon=True)
     sys.stdout = _Guard(spinner)

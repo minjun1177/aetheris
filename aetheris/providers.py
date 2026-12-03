@@ -82,6 +82,11 @@ class _PartialCalls:
         if key in self.calls and fragment:
             self.calls[key]["json"] += fragment
 
+    def progress(self, key) -> dict:
+        """The call so far, so the spinner can say what is being written."""
+        entry = self.calls.get(key) or {}
+        return {"call_progress": (entry.get("name", ""), entry.get("json", ""))}
+
     def take(self, key):
         entry = self.calls.pop(key, None)
         return _decode_call(entry) if entry else None
@@ -1213,6 +1218,7 @@ class AnthropicProvider(Provider):
                         yield {"thinking": delta.get("thinking", "")}
                     elif delta.get("type") == "input_json_delta":
                         pending.feed(event.get("index"), delta.get("partial_json", ""))
+                        yield pending.progress(event.get("index"))
                     elif delta.get("text"):
                         yield {"text": delta["text"]}
                 elif kind == "content_block_stop":
@@ -1346,6 +1352,7 @@ class OpenAIProvider(Provider):
                         function = call.get("function") or {}
                         pending.start(key, function.get("name", ""), call.get("id", ""))
                         pending.feed(key, function.get("arguments", ""))
+                        yield pending.progress(key)
             # OpenAI marks the end with finish_reason rather than a per-call
             # stop event, so the calls are read out once the stream is over.
             yield from pending.drain()

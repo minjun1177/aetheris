@@ -67,6 +67,15 @@ own, and out to a package of its own only when someone needs it there.
   running - and what it is working on. The first thing the tool prints takes
   it away, so approval prompts and command output are never drawn over. The
   thinking spinner is unchanged.
+- **The spinner says what the model is writing.** Once a tool call starts to
+  stream - as `<tool_call>` text or a native call - the thinking spinner
+  turns into the tool's (`Writing app.py · 2.7k chars`) instead of saying
+  "thinking" or nothing. A command that runs tests says Running tests, a
+  build says Compiling, and a refused request says Retrying while it waits.
+- **Ctrl+O works while a reply streams.** It shows the thinking from that
+  moment, with what was thought so far, and hides it again. Keys typed during
+  a reply are no longer echoed into the answer; they are put back on the next
+  prompt.
 
 ## 1.3.1 - 2026-11-20
 

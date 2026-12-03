@@ -1699,7 +1699,7 @@ async def _typed_or_remote(session_pt, message) -> str:
     `RESIZED` sends the main loop off to draw the screen again at the new size.
     """
     global _kept_typing
-    kept, _kept_typing = _kept_typing, ""
+    kept, _kept_typing = _kept_typing + tui.take_typed_ahead(), ""
     typed = asyncio.ensure_future(_prompt(session_pt, message, kept))
     called = (asyncio.ensure_future(_attacca_call()) if _attacca_listening()
               else None)

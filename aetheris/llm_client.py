@@ -29,6 +29,8 @@ from aetheris import screen
 from aetheris import todos
 from aetheris import transcript
 from aetheris import toolspec
+from aetheris import toolspin
+from aetheris import tui
 from aetheris import verify
 
 
@@ -68,6 +70,11 @@ class StreamFilter:
     @property
     def thinking(self) -> bool:
         return self._state == "think"
+
+    @property
+    def tool_text(self) -> str:
+        """The tool call as far as it has arrived; it is never drained."""
+        return self._buffer if self._state == "tool" else ""
 
     def _markers(self) -> tuple[str, ...]:
         if self._state == "think":
@@ -150,6 +157,10 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     dispatch, display, history, session files - sees no difference.
     """
 
+    # What the spinner says: thinking, until a tool call starts to arrive and
+    # it can say which (`toolspin.partial_call`), or a retry is waited out.
+    spin = {"word": "", "frames": (), "detail": ""}
+
     async def spinner():
         """· ✢ ✳ ✶ ✻ ✽"""
         frames = [
@@ -166,7 +177,18 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             # frame would be a line of its own, hundreds of them per answer.
             if not getattr(sys.stdout, "isatty", lambda: False)():
                 return
+            at = 0
             while True:
+                if spin["word"]:
+                    at += 1
+                    frame = spin["frames"][at % len(spin["frames"])]
+                    room = max(0, config.tw() - len(frame) - len(spin["word"]) - 8)
+                    detail = spin["detail"][:room]
+                    sys.stdout.write(f"\r  {S.ACCENT}{frame}{S.R} {spin['word']}  "
+                                     f"{S.GRAY}{detail}{S.R}\033[K")
+                    sys.stdout.flush()
+                    await asyncio.sleep(toolspin.INTERVAL)
+                    continue
                 frame = next(cycle)
                 sys.stdout.write(f'\r  {frame} {S.GRAY}thinking…{S.R}  ')
                 sys.stdout.flush()
@@ -176,6 +198,19 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             sys.stdout.flush()
 
     spin_task = asyncio.create_task(spinner())
+
+    def stop_spin() -> None:
+        if not spin_task.done():
+            spin_task.cancel()
+            sys.stdout.write('\r\033[K')
+            sys.stdout.flush()
+
+    def spin_again(word: str = "", frames: tuple = (), detail: str = "") -> None:
+        """Say something else on the spinner, starting it again if it was gone."""
+        nonlocal spin_task
+        spin.update(word=word, frames=frames, detail=detail)
+        if spin_task.done():
+            spin_task = asyncio.create_task(spinner())
     
     full_text = ""
     thinking_text = ""
@@ -280,6 +315,27 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             sys.stdout.write('\r\033[K')
             print(transcript.thought_note(think_seconds))
 
+    def toggle_thinking() -> None:
+        """Ctrl+O while the reply streams: its thinking shown live, or hidden again."""
+        nonlocal printing, thought_open
+        config.SHOW_THINKING = not config.SHOW_THINKING
+        sys.stdout.write('\r\033[K')
+        if not config.SHOW_THINKING:
+            close_thought()
+            print(f"  {S.MUTED}✻ thinking hidden · Ctrl+O shows it{S.R}")
+            if not said_text:
+                spin_again()          # "thinking…" again until there is an answer
+            return
+        if think_began is not None and not think_noted and thinking_text:
+            # In the middle of a thought: what it has thought so far, then live.
+            printing = True
+            stop_spin()
+            thought_open = True
+            print(f"  {S.MUTED}╭─ thinking{S.R}")
+            emit_thought(thinking_text)
+        else:
+            print(f"  {S.MUTED}✻ thinking shown · Ctrl+O hides it{S.R}")
+
     prompt_tokens = 0
     completion_tokens = 0
     cached_tokens = 0
@@ -289,7 +345,9 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     start_time = None
     chunk_count = 0
 
+    stop_keys = lambda: None
     try:
+        stop_keys = tui.watch_keys(toggle_thinking)
         # Only mentioned when there is something to send: `tools=None` tells a
         # provider nothing, and not every provider has to know the word.
         def open_reply():
@@ -302,12 +360,15 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             with config.speaking():
                 print(f"  {S.WARN}⚠ {why[:120]} - trying again in {seconds:.0f}s "
                       f"({attempt}/{config.PROVIDER_RETRIES}){S.R}")
+            spin_again("Retrying", toolspin.KINDS["other"][1],
+                       f"{attempt}/{config.PROVIDER_RETRIES}")
 
         reply = providers.stream_with_retry(open_reply, retrying)
 
         async for chunk in reply:
             if start_time is None:
                 start_time = time.time()
+                spin["word"] = ""          # no longer "retrying"
 
             chunk_count += 1
 
@@ -344,26 +405,19 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
                         think_began = time.time()
                     if not config.SHOW_THINKING:
                         continue
-                    if not printing:
-                        printing = True
-                        if not spin_task.done():
-                            spin_task.cancel()
-                            sys.stdout.write('\r\033[K')
-                            sys.stdout.flush()
+                    printing = True
+                    stop_spin()
                     if not thought_open:
                         thought_open = True
+                        sys.stdout.write('\r\033[K')
                         print(f"  {S.MUTED}╭─ thinking{S.R}")
                     emit_thought(text)
                     continue
 
                 close_thought()
                 end_of_thought()
-                if not printing:
-                    printing = True
-                    if not spin_task.done():
-                        spin_task.cancel()
-                        sys.stdout.write('\r\033[K')
-                        sys.stdout.flush()
+                printing = True
+                stop_spin()
                 said_text += text
                 if not config.SUBAGENT_DEPTH:
                     # The answer as the person would see it - tool-call tags and
@@ -374,13 +428,19 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             if stream.saw_tool_call and not line_buffer.strip():
                 line_buffer = ""     # drop the blank line the model left before the tag
 
-            if printing and not stream.saw_tool_call:
+            # A call on its way: say which, rather than "thinking" or nothing.
+            progress = chunk.get('call_progress')
+            if progress or stream.saw_tool_call:
+                name, so_far = progress or ("", stream.tool_text)
+                spin_again(*toolspin.partial_call(so_far, name))
+            elif printing and spin_task.done():
                 elapsed = time.time() - start_time
                 if elapsed > 0.1:
                     tps = chunk_count / elapsed
                     sys.stdout.write(f"\r\033[K  {S.MUTED}TPS: {tps:.1f}{S.R}")
                     sys.stdout.flush()
 
+        stop_spin()
         # A tail that never grew into a tag is just text after all.
         for kind, text in stream.close():
             if kind == "think":
@@ -405,6 +465,7 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
         flush_table()
 
     finally:
+        stop_keys()
         if not spin_task.done():
             spin_task.cancel()
             try: await spin_task

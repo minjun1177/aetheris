@@ -832,6 +832,79 @@ def _show_settings(only: str = "") -> None:
     print()
 
 
+# What was typed while a reply streamed (`watch_keys`): the next prompt opens
+# with it, as it did when the terminal held it.
+typed_ahead = ""
+
+_ESCAPES = None
+
+
+def _typed(text: str, on_ctrl_o) -> None:
+    global typed_ahead, _ESCAPES
+    import re
+    if _ESCAPES is None:
+        _ESCAPES = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?")
+    for char in _ESCAPES.sub("", text):
+        if char == "\x0f":
+            on_ctrl_o()
+        elif char in ("\x7f", "\x08"):
+            typed_ahead = typed_ahead[:-1]
+        elif char >= " " or char == "\t":
+            typed_ahead += char
+        # Enter included: what was typed is put back, not sent unseen.
+
+
+def watch_keys(on_ctrl_o):
+    """Read the keyboard while a reply streams; returns the call that stops it.
+
+    Nothing read the keys during a reply, so Ctrl+O did nothing until the
+    prompt came back and everything typed was echoed into the answer. Here the
+    echo is off, Ctrl+O is acted on at once, and the rest is kept for the next
+    prompt. Ctrl+C is left to the terminal, so it still interrupts.
+    """
+    import threading
+    try:
+        if (config.CURRENT_OS == "Windows" or config.SUBAGENT_DEPTH
+                or threading.current_thread() is not threading.main_thread()
+                or not sys.stdin or not sys.stdin.isatty()):
+            return lambda: None
+        import asyncio
+        import codecs
+        import termios
+        loop = asyncio.get_running_loop()
+        fd = sys.stdin.fileno()
+        before = termios.tcgetattr(fd)
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~(termios.ICANON | termios.ECHO)
+        quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+        termios.tcsetattr(fd, termios.TCSANOW, quiet)
+    except Exception:
+        return lambda: None   # no terminal to read is not a failure
+    decoder = codecs.getincrementaldecoder("utf-8")("ignore")
+
+    def readable():
+        try:
+            data = os.read(fd, 1024)
+        except OSError:
+            return
+        _typed(decoder.decode(data), on_ctrl_o)
+
+    loop.add_reader(fd, readable)
+
+    def stop():
+        try:
+            loop.remove_reader(fd)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, before)
+    return stop
+
+
+def take_typed_ahead() -> str:
+    global typed_ahead
+    text, typed_ahead = typed_ahead, ""
+    return text
+
+
 def _set_aside_type_ahead() -> bool:
     """Empty the keyboard buffer before a question. True if it held something.
 
