@@ -121,6 +121,7 @@ class Ledger:
         self._sgr = ""            # the colour in force
         self._opened = ""         # ... as it was when this row began
         self._pending = ""        # an escape cut in two by the end of a write
+        self.count = 0            # rows ever ended: a place that survives `maxlen`
 
     # -- writing ------------------------------------------------------------
 
@@ -184,6 +185,7 @@ class Ledger:
             self.on_change()
         glue = None if self._soft else self.glue
         self.rows.append(Row(self._opened + self._raw, self.kind, self._soft, glue))
+        self.count += 1
         self._raw, self._used, self._opened = "", 0, self._sgr
 
     # -- reading ------------------------------------------------------------
@@ -348,6 +350,28 @@ def restore(rows: list, out) -> None:
     out.write("\033[2J\033[3J\033[H\033[0m"
               + "".join(row.raw + "\033[0m\n" for row in rows))
     out.flush()
+
+
+def written() -> int:
+    """Rows printed so far: mark a place with it, for `replace` to find."""
+    return ledger.count
+
+
+def replace(start: int, count: int, rows: list, out) -> bool:
+    """Put `rows` where the `count` rows printed from `start` on are, and redraw.
+
+    For a block already printed and since followed by more: a thought folded
+    to one line, or opened again, in the middle of a reply. False when those
+    rows are no longer on record - the screen was cleared since.
+    """
+    with ledger.lock:
+        current = list(ledger.rows)
+        at = len(current) - (ledger.count - start)
+        if at < 0 or at + count > len(current):
+            return False
+        ledger.count += len(rows) - count
+    restore(current[:at] + list(rows) + current[at + count:], out)
+    return True
 
 
 def frame(rows_above: int, chosen: dict | None = None, scroll: int = 0) -> str:

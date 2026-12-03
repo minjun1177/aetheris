@@ -102,22 +102,50 @@ finally:
 check("Retrying while it waits", "Retrying" in shown and "fine" in answer, shown[-200:])
 
 print("\n--- Ctrl+O while it streams ---")
-pressed = []
+from aetheris import screen           # noqa: E402
+pressed, on_screen = [], []
 saved_watch = tui.watch_keys
 tui.watch_keys = lambda on_ctrl_o, on_escape=None: (pressed.append(on_ctrl_o), lambda: None)[1]
+
+
+def press():
+    pressed[-1]()
+    on_screen.append("\n".join(row.plain for row in screen.snapshot()))
+
+
 config.SHOW_THINKING = False
+def run_recorded(steps):
+    # Through the ledger, as the real screen is, so folding can find the rows.
+    saved, provider = providers._active, Scripted(steps)
+    providers._active = provider
+    real = sys.stdout
+    sys.stdout = screen.Recorder(Terminal())
+    try:
+        return asyncio.run(llm_client.stream_reply([{"role": "user", "content": "hi"}]))
+    finally:
+        sys.stdout = real
+        providers._active = saved
+
+
 try:
-    answer, shown = run([{"thinking": "first I look at the file\nthen "},
-                         lambda: pressed[0](),
-                         {"thinking": "I change it\n"},
-                         {"text": "Done.\n"},
-                         lambda: pressed[0]()])
+    run_recorded([{"thinking": "first I look at the file\nthen "},
+                  press,
+                  {"thinking": "I change it\n"},
+                  {"text": "Done.\n"},
+                  press, press, press, press])
 finally:
     tui.watch_keys = saved_watch
-check("the thought so far is shown at once", "╭─ thinking" in shown
-      and "first I look at the file" in shown, shown[:300])
-check("and the rest of it live", "then I change it" in shown, shown[:300])
-check("pressed again it is hidden", "thinking hidden" in shown and not config.SHOW_THINKING)
+opened, folded, again, folded_again, last = on_screen
+check("the thought so far is shown at once", "╭─ thinking" in opened
+      and "first I look at the file" in opened, opened[-200:])
+check("pressed again it folds to one line", "first I look" not in folded
+      and "✻ thought" in folded and "Done." in folded, folded[-200:])
+check("and opens again where it was, above the answer",
+      again.index("then I change it") < again.index("Done."), again[-200:])
+check("pressing it over and over adds nothing", folded == folded_again and again == last
+      and folded.count("✻") == 1, folded[-200:])
+check("the setting follows the last press", config.SHOW_THINKING)
+config.SHOW_THINKING = False
 
 tui.typed_ahead = ""
 toggles = []

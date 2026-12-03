@@ -288,6 +288,17 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
             else:
                 think_buffer += char
 
+    # Where this reply's thought is on screen - its rows, from `screen.written`
+    # - and whether open, so Ctrl+O can fold it to its one line and back.
+    shown = {}
+
+    def open_thought() -> None:
+        nonlocal thought_open
+        thought_open = True
+        sys.stdout.write('\r\033[K')
+        shown.update(at=screen.written(), rows=0, open=True)
+        print(f"  {S.MUTED}╭─ thinking{S.R}")
+
     def close_thought() -> None:
         nonlocal think_buffer, thought_open
         if not thought_open:
@@ -297,6 +308,18 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
         think_buffer = ""
         print(f"  {S.MUTED}╰─{S.R}")
         thought_open = False
+        shown["rows"] = screen.written() - shown["at"]
+
+    def thought_rows() -> list:
+        """The thought as `show_thought` would have printed it, as rows."""
+        rows = [screen.Row(f"  {S.MUTED}╭─ thinking{S.R}", "", False, None)]
+        for line in thinking_text.strip("\n").split("\n"):
+            took = []
+            cut = config.wrap_cells(line, config.tw() - 5, by_word=True, joins=took)
+            for index, row in enumerate(cut):
+                rows.append(screen.Row(f"  {S.MUTED}│ {row}{S.R}", "thinking", False,
+                                       took[index - 1] if index else None))
+        return rows + [screen.Row(f"  {S.MUTED}╰─{S.R}", "", False, None)]
 
     # When the reasoning began, and how long it took once the reply moved on.
     # Hidden reasoning still leaves a line behind - how long, and that Ctrl+O
@@ -313,28 +336,47 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
         think_seconds = time.time() - think_began
         if not config.SHOW_THINKING and thinking_text.strip():
             sys.stdout.write('\r\033[K')
+            shown.update(at=screen.written(), open=False)
             print(transcript.thought_note(think_seconds))
+            shown["rows"] = screen.written() - shown["at"]
 
     def toggle_thinking() -> None:
-        """Ctrl+O while the reply streams: its thinking shown live, or hidden again."""
-        nonlocal printing, thought_open
-        config.SHOW_THINKING = not config.SHOW_THINKING
-        sys.stdout.write('\r\033[K')
-        if not config.SHOW_THINKING:
-            close_thought()
-            print(f"  {S.MUTED}✻ thinking hidden · Ctrl+O shows it{S.R}")
-            if not said_text:
-                spin_again()          # "thinking…" again until there is an answer
+        """Ctrl+O while the reply streams: this reply's thought opened, or folded.
+
+        Folding takes its rows off the screen again - one line saying it was
+        there is left - rather than printing a line about it, which left both
+        on screen and a new line for every press.
+        """
+        nonlocal printing, thought_open, think_buffer
+        out = screen.beneath(sys.stdout)
+        if think_began is not None and not think_noted:
+            # Thinking right now: open shows what it has thought so far, then
+            # the rest live; folded, the rest goes on unseen.
+            config.SHOW_THINKING = not thought_open
+            if config.SHOW_THINKING:
+                printing = True
+                stop_spin()
+                open_thought()
+                emit_thought(thinking_text)
+            else:
+                sys.stdout.write('\r\033[K')
+                if screen.written() > shown["at"]:
+                    screen.replace(shown["at"], screen.written() - shown["at"], [], out)
+                thought_open, think_buffer = False, ""
+                shown.clear()
+                if not said_text:
+                    spin_again()      # "thinking…" again until there is an answer
             return
-        if think_began is not None and not think_noted and thinking_text:
-            # In the middle of a thought: what it has thought so far, then live.
-            printing = True
-            stop_spin()
-            thought_open = True
-            print(f"  {S.MUTED}╭─ thinking{S.R}")
-            emit_thought(thinking_text)
-        else:
-            print(f"  {S.MUTED}✻ thinking shown · Ctrl+O hides it{S.R}")
+        if not shown.get("rows"):
+            # No thought in this reply to fold or open; the next one follows.
+            config.SHOW_THINKING = not config.SHOW_THINKING
+            return
+        config.SHOW_THINKING = not shown["open"]
+        rows = (thought_rows() if config.SHOW_THINKING
+                else [screen.Row(transcript.thought_note(think_seconds), "", False, None)])
+        sys.stdout.write('\r\033[K')
+        if screen.replace(shown["at"], shown["rows"], rows, out):
+            shown.update(rows=len(rows), open=config.SHOW_THINKING)
 
     prompt_tokens = 0
     completion_tokens = 0
@@ -416,9 +458,7 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
                     printing = True
                     stop_spin()
                     if not thought_open:
-                        thought_open = True
-                        sys.stdout.write('\r\033[K')
-                        print(f"  {S.MUTED}╭─ thinking{S.R}")
+                        open_thought()
                     emit_thought(text)
                     continue
 

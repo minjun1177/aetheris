@@ -72,8 +72,10 @@ own, and out to a package of its own only when someone needs it there.
   turns into the tool's (`Writing app.py · 2.7k chars`) instead of saying
   "thinking" or nothing. A command that runs tests says Running tests, a
   build says Compiling, and a refused request says Retrying while it waits.
-- **Ctrl+O works while a reply streams.** It shows the thinking from that
-  moment, with what was thought so far, and hides it again. Keys typed during
+- **Ctrl+O works while a reply streams.** It opens the reply's thinking where
+  it is, with what was thought so far, and folds it back to one line in
+  place - the screen is redrawn without it rather than a line printed about
+  it. Keys typed during
   a reply are no longer echoed into the answer; they are put back on the next
   prompt.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
