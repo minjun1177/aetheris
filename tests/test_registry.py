@@ -9,6 +9,8 @@ import json
 import os
 import sys
 
+import tempfile  # noqa: E402
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="registry-home-")  # write tools take checkpoints there
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config
 config.MCP_ENABLED = False

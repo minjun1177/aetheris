@@ -46,7 +46,7 @@ Inside, these six cover most sessions - `/help` shows them, `/help all` shows th
 | `/connect` | Pick a provider and model (Ollama, Anthropic, OpenAI, Gemini, Attacca) |
 | `/sessions` | Open a saved conversation |
 | `/set NAME value` | Change a setting, e.g. `/set DEEPTHINK on`, `/set AUTO_ALLOW off` |
-| `/undo` | Take back the last file change the AI committed |
+| `/undo` | Take back the last file change the AI made |
 | `/clear` | Start a fresh conversation |
 | `/exit` | Leave |
 

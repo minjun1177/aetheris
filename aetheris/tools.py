@@ -17,6 +17,7 @@ from aetheris.skills import handle_use_skill
 from aetheris import mcp_client
 from aetheris import netguard
 from aetheris import channel
+from aetheris import checkpoint
 from aetheris import images
 from aetheris import events
 from aetheris import git_ops
@@ -3350,8 +3351,12 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     # What the files hold before the write, where that is not HEAD's version -
     # so `/undo` can put back the person's uncommitted work rather than the
     # last commit (git_ops.remember_before).
-    if git_ops.enabled():
+    snapshot = ""
+    if git_ops.enabled() and git_ops.repo_root():
         git_ops.remember_before(_target_paths(function_name, arguments))
+    else:
+        # No AI commits to take back here, so `/undo` needs a copy of its own.
+        snapshot = checkpoint.save(_target_paths(function_name, arguments), function_name)
     try:
         # The handler is the only thing that sees a real secret. `arguments` is
         # what was displayed, is what goes on being displayed, and is what the
@@ -3378,6 +3383,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
                   "parameters and call it again.")
     finally:
         config.POLICY_AUTO_ALLOW = False
+        checkpoint.seal(snapshot)
     written = _paths_written(function_name, arguments, result)
     _commit_if_changed(function_name, arguments, result)
     channel.note_write(written)

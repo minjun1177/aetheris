@@ -25,6 +25,7 @@ The codebase is organized cleanly around the following components:
 - **`shell_session.py`**: Live commands - output draining, waiting-for-input detection, and the session registry.
 - **`deepthink.py`**: The six-stage chain - the stage instructions, what each stage may do, when the chain stops early, and when it starts over.
 - **`git_ops.py`**: A commit per AI edit, and the undo that makes it worth having.
+- **`checkpoint.py`**: File snapshots before each write where there is no repository, so `/undo` works without git.
 - **`atomic.py`**: Writing a file so a crash cannot leave half of it behind. Used for sessions, memory, permission rules and the saved API keys.
 - **`terms.py`**: What the harness does to the machine it runs on, shown once before it does it.
 - **`vault.py`**: The `.env` values the model is never told, and the placeholder the harness expands on its way to a tool - and the harness's own keys, hidden from every tool result and never filled back in.
@@ -34,6 +35,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_durability.py`**: Atomic writes (including killing a writer mid-write) and the token estimate.
 - **`tests/test_deepthink.py`**: Stage sequencing, both early stops, the repeat pass and its ceiling, and that the planning stages really cannot edit.
 - **`tests/test_git_ops.py`**: Auto-commit and undo against real repositories - including that undo refuses when it would destroy something.
+- **`tests/test_checkpoint.py`**: `/undo` outside git - snapshots under `~/.aetheris/checkpoints`, and the refusal to overwrite a file changed since.
 - **`tests/test_native_tools.py`**: Each provider's tool-call wire format, and that both protocols end up in the same place.
 - **`tests/test_docs.py`**: Fails when README.md, `docs/` or ARCHITECTURE.md names something that is gone, or misses something that is new - and when README.md grows past a page.
 - **`tests/test_compat.py`**: The public surface written down - fails when a slash command, a `/set` setting, a tool name or a file on disk is renamed or dropped.

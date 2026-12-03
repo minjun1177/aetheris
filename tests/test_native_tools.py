@@ -14,6 +14,8 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import tempfile  # noqa: E402
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="native-home-")  # write tools take checkpoints there
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config
 config.MCP_ENABLED = False

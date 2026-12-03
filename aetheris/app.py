@@ -20,6 +20,7 @@ from aetheris import images
 from aetheris import notes
 from aetheris import deepthink
 from aetheris import git_ops
+from aetheris import checkpoint
 from aetheris import hooks
 from aetheris import skills
 from aetheris import mcp_client
@@ -3227,7 +3228,10 @@ async def _cmd_diff(chat, user_input: str, cmd: str):
 
 
 async def _cmd_undo(chat, user_input: str, cmd: str):
-    ok, message = git_ops.undo_last()
+    if git_ops.enabled() and git_ops.repo_root():
+        ok, message = git_ops.undo_last()
+    else:
+        ok, message = checkpoint.undo_last()
     colour = S.OK if ok else S.WARN
     print(f"  {colour}{'✓' if ok else '⚠'} {message}{S.R}\n")
     return _HANDLED

@@ -230,7 +230,7 @@ COMMANDS = (
     ("/tdd off", "Lift that lock again"),
 
     # -- taking it back ----------------------------------------------------
-    ("/undo", "Take back the last file change the AI committed"),
+    ("/undo", "Take back the last file change the AI made"),
     ("/diff [n|all]", "What the AI committed this session, file by file - one "
                       "commit's patch, or the net change to every file it touched"),
 

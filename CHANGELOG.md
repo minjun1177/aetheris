@@ -32,6 +32,13 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
+## Unreleased
+
+- **`/undo` works without git.** Outside a repository, or with `/autocommit`
+  off, each write tool's files are copied to `~/.aetheris/checkpoints/` just
+  before it runs, and `/undo` puts the newest checkpoint back. As with the git
+  path, a file that changed after the tool wrote it is not overwritten.
+
 ## 1.3.1 - 2026-11-20
 
 - **`/update` works on Windows.** pip could not replace `Scripts\aetheris.exe`

@@ -55,8 +55,11 @@ commit's message). `/undo` restores exactly that: your uncommitted work comes
 back uncommitted, an untracked file comes back untracked. File names in any
 script, Korean included, are undone as themselves.
 
-Outside a git repository, and on a machine with no git installed, nothing is
-committed and nothing breaks. Set `GIT_AUTO_COMMIT = False` in `config.py` to
+Outside a git repository, on a machine with no git installed, or with
+`/autocommit` off, nothing is committed. `/undo` still works there: each write
+tool's files are copied to `~/.aetheris/checkpoints/<project>/` just before it
+runs (the newest 50 are kept), and `/undo` puts the newest back - with the same
+refusal when a file has changed since. Set `GIT_AUTO_COMMIT = False` in `config.py` to
 default it off.
 
 ---
