@@ -1,0 +1,75 @@
+"""Linter diagnostics for one file, right after a tool wrote it.
+
+Auto-verify (verify.py) runs the whole suite once the turn's calls are done.
+That is the real check, but it is slow and it says "test_x failed" - three
+steps away from the line that caused it. A linter on the one file just written
+costs a fraction of a second and names the line, so the model can fix an
+undefined name or a syntax error in the very next call, before it builds on it.
+
+Only a linter that is installed is run; Python files fall back to a syntax
+check with the running interpreter, which is always there. Nothing here
+raises - a linter that will not start is a project without one.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+from aetheris import config
+
+# A syntax check that leaves no `__pycache__` behind in the person's project.
+_SYNTAX = "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')"
+
+# Per suffix, the first command whose program is installed wins. `{path}` is
+# the file. Exit code 0 means clean for all of them.
+LINTERS = {
+    ".py": (
+        ("ruff", "check", "--output-format=concise", "--no-fix", "--quiet", "{path}"),
+        ("pyright", "{path}"),
+        (sys.executable, "-c", _SYNTAX, "{path}"),
+    ),
+}
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def _command(path: str) -> list | None:
+    for argv in LINTERS.get(os.path.splitext(path)[1].lower(), ()):
+        if shutil.which(argv[0]):
+            return [a.replace("{path}", path) for a in argv]
+    return None
+
+
+def check(paths: list) -> str:
+    """Diagnostics for `paths`, as text for the model; "" when all are clean."""
+    if not config.LINT_ON_EDIT:
+        return ""
+    found = []
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        argv = _command(path)
+        if argv is None:
+            continue
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True,
+                                  errors="replace", stdin=subprocess.DEVNULL,
+                                  timeout=max(1, int(config.LINT_TIMEOUT)),
+                                  cwd=os.path.dirname(os.path.abspath(path)) or None)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if done.returncode == 0:
+            continue
+        text = _ANSI.sub("", (done.stdout + done.stderr)).strip()
+        if text:
+            found.append(f"{os.path.basename(argv[0])} on {path}:\n{text}")
+    if not found:
+        return ""
+    text = "\n\n".join(found)
+    limit = max(200, int(config.LINT_OUTPUT_CHARS))
+    if len(text) > limit:
+        text = text[:limit] + "\n...[more diagnostics cut]"
+    return ("[Diagnostics] The file was written, and a linter reports problems "
+            "in it. Fix them before going on:\n" + text)

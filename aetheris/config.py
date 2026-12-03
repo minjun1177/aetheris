@@ -451,6 +451,12 @@ AUTO_VERIFY = True
 VERIFY_TIMEOUT = 90         # seconds one check gets before it is killed and disabled
 VERIFY_OUTPUT_CHARS = 2000  # of a failure, the tail - which is where it is written down
 
+# Lint the one file a tool just wrote (ruff, else pyright, else a syntax check)
+# and hand the problems back with the tool's result. See diagnostics.py.
+LINT_ON_EDIT = True
+LINT_TIMEOUT = 15           # seconds one linter run gets
+LINT_OUTPUT_CHARS = 1500    # of the diagnostics, what the model is shown
+
 # Hooks: the person's own commands, run before a tool call, after one, and when
 # a turn ends - from ~/.aetheris/hooks.json and a trusted .hooks.json. See hooks.py.
 HOOKS_ENABLED = True

@@ -18,6 +18,7 @@ from aetheris import mcp_client
 from aetheris import netguard
 from aetheris import channel
 from aetheris import checkpoint
+from aetheris import diagnostics
 from aetheris import images
 from aetheris import events
 from aetheris import git_ops
@@ -3398,6 +3399,11 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     if said and isinstance(result, str):
         print(f"  {S.WARN}⚠ a post_tool hook failed{S.R}")
         result = f"{result}\n{said}"
+    # After the hooks, so a formatter's fixes are not reported as problems.
+    linted = diagnostics.check(written)
+    if linted and isinstance(result, str):
+        print(f"  {S.WARN}⚠ the linter found problems{S.R}")
+        result = f"{result}\n{linted}"
     # Last, so nothing downstream of here can carry a value back: whatever the
     # tool read, ran or printed, what reaches the model - and through it the
     # provider, and the session file on disk - names the secret instead of

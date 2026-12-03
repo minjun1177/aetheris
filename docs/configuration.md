@@ -61,6 +61,9 @@ The settings worth knowing:
 | `AUTO_VERIFY` | `True` | Run the project's own check after a turn changes a file |
 | `VERIFY_TIMEOUT` | 90 | Seconds one check gets before it is killed and turned off |
 | `VERIFY_OUTPUT_CHARS` | 2000 | Of a failing check, how much of the tail the model is shown |
+| `LINT_ON_EDIT` | `True` | Lint each `.py` file a tool writes (ruff, else pyright, else a syntax check) and return the problems with the result |
+| `LINT_TIMEOUT` | 15 | Seconds one linter run gets |
+| `LINT_OUTPUT_CHARS` | 1500 | How much of the diagnostics the model is shown |
 | `HOOKS_ENABLED` | `True` | Run the hooks in `~/.aetheris/hooks.json` and a trusted `.hooks.json` |
 | `HOOK_TIMEOUT` | 30 | Seconds one hook gets before it counts as failed |
 | `HOOK_OUTPUT_CHARS` | 2000 | How much of what a hook printed is kept |

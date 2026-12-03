@@ -38,6 +38,10 @@ own, and out to a package of its own only when someone needs it there.
   off, each write tool's files are copied to `~/.aetheris/checkpoints/` just
   before it runs, and `/undo` puts the newest checkpoint back. As with the git
   path, a file that changed after the tool wrote it is not overwritten.
+- **Lint on edit.** A `.py` file a tool writes is checked right away - ruff if
+  installed, else pyright, else a syntax check - and the problems come back
+  with the tool's result, so the model fixes the line before building on it.
+  `LINT_ON_EDIT`, `LINT_TIMEOUT` and `LINT_OUTPUT_CHARS` control it.
 
 ## 1.3.1 - 2026-11-20
 
