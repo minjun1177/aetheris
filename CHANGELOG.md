@@ -47,6 +47,11 @@ own, and out to a package of its own only when someone needs it there.
   than one hunk, `h` asks about each one in turn; only the kept hunks are
   written, and the model is told which were dropped. `multi_edit` stays one
   change, approved or refused as a whole.
+- **Jupyter notebooks.** `read_notebook` shows a `.ipynb` as numbered cells
+  with plain source and text outputs; `edit_notebook` replaces, inserts or
+  deletes one cell, and the harness writes the JSON. Replacing a code cell
+  clears its stale outputs. Both use the same guards, approval, `/undo` and
+  auto-commit as the file tools.
 
 ## 1.3.1 - 2026-11-20
 

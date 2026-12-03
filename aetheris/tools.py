@@ -3032,6 +3032,7 @@ _WRITES_FILES = {
     "delete_file": ("filepath",),
     "copy_file": ("dst",),
     "move_file": ("src", "dst"),
+    "edit_notebook": ("filepath",),
 }
 
 
@@ -3538,6 +3539,7 @@ def _handlers() -> dict:
         from aetheris.session import (handle_write_memory, handle_get_memory_list,
                              handle_read_memory, handle_delete_memory,
                              handle_edit_memory)
+        from aetheris.notebook import handle_read_notebook, handle_edit_notebook
         from aetheris.notes import (handle_write_note, handle_read_note,
                                           handle_list_notes, handle_edit_note,
                                           handle_delete_note)
@@ -3552,6 +3554,8 @@ def _handlers() -> dict:
             "multi_edit": handle_multi_edit,
             "list_dir": handle_list_dir,
             "read_file": handle_read_file,
+            "read_notebook": handle_read_notebook,
+            "edit_notebook": handle_edit_notebook,
             "write_file": handle_write_file,
             "edit_file": handle_edit_file,
             "delete_file": handle_delete_file,

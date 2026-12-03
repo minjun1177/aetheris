@@ -195,6 +195,25 @@ TOOLS = (
         ),
     ),
     Tool(
+        name='read_notebook',
+        description='Read a Jupyter notebook (.ipynb) as its cells: each cell numbered from 0 with its type, its source as plain code, and the text of its outputs. Use this instead of read_file for a notebook.',
+        params=(
+            Param(name='filepath', description='The absolute path to the .ipynb file.'),
+        ),
+    ),
+    Tool(
+        name='edit_notebook',
+        description='Change one cell of a Jupyter notebook (.ipynb) - never write the notebook JSON yourself. The new cell source is NOT a JSON parameter: put it in a <content> block after the JSON object, as plain code (see DO rule 3). Replacing a code cell clears its old outputs.',
+        native_description="Change one cell of a Jupyter notebook (.ipynb) - never write the notebook JSON yourself. Pass the new cell source in 'content' as plain code. Replacing a code cell clears its old outputs.",
+        params=(
+            Param(name='filepath', description='The absolute path to the .ipynb file. This one DOES go in the JSON.', native_description='The absolute path to the .ipynb file.'),
+            Param(name='cell', description='The cell number read_notebook showed, counting from 0. With mode insert, the new cell goes in at this number.'),
+            Param(name='content', description='The whole new source of the cell, in a <content> raw block. Leave it out for mode delete.', block=True, optional=True, native_description='The whole new source of the cell, as plain code. Leave it out for mode delete.'),
+            Param(name='mode', description="(Optional) 'replace' (the default), 'insert' a new cell, or 'delete' the cell.", default='replace', optional=True),
+            Param(name='cell_type', description="(Optional) 'code', 'markdown' or 'raw': the type of an inserted cell (default code), or a new type for a replaced one.", optional=True),
+        ),
+    ),
+    Tool(
         name='delete_file',
         description='Delete a specific file.',
         params=(

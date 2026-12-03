@@ -4,7 +4,7 @@
 
 ## Tool Capabilities
 
-The client equips the model with 46 tools. They are listed in one table in
+The client equips the model with 48 tools. They are listed in one table in
 `toolspec.py`, from which both the system prompt and the dispatcher are
 generated - so this list cannot quietly drift from what actually runs.
 
@@ -275,6 +275,8 @@ that says what went wrong.
   ```
 
   SEARCH takes whatever `edit_file`'s `old_content` would (anchors or exact text) and may be empty when every REPLACE row carries its own anchor. Edits are applied bottom-up within each file, so every anchor is the one `read_file` gave even after an earlier block changes the line count. Permission rules and `/tdd` locks for `edit_file` apply to each file in it.
+- `read_notebook`: A Jupyter notebook (`.ipynb`) as its cells - numbered from 0, each with its type, its source as plain code, and the text of its outputs.
+- `edit_notebook`: Replace, insert or delete one notebook cell, with the new source in a `<content>` raw block. The harness writes the JSON; replacing a code cell clears its stale outputs. Approved with a diff of the cell, and undone like any other edit.
 - `delete_file`: Remove a file from disk.
 - `copy_file`: Copy a file to a new location.
 - `move_file`: Move or rename a file in one step. A file git tracks moves with `git mv`, so the rename is one commit, `/undo` takes it back whole, and the history follows the file. Never overwrites an existing file.

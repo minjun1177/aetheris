@@ -44,7 +44,7 @@ ABOUT = {
 
 # The tools accept-edits waves through: the ones that put a file in place.
 # `delete_file` is not one of them - taking a file away is not an edit.
-ACCEPTED_EDITS = frozenset({"write_file", "edit_file", "multi_edit",
+ACCEPTED_EDITS = frozenset({"write_file", "edit_file", "multi_edit", "edit_notebook",
                             "create_dir", "copy_file", "move_file"})
 
 
