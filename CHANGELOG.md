@@ -81,6 +81,11 @@ own, and out to a package of its own only when someone needs it there.
 - **Edits show their diff under `/automode` too.** The diff was only drawn
   above an approval prompt, so with auto-allow on - where nobody is asked - a
   write, edit or `multi_edit` changed files without showing what changed.
+- **The diff is the change, drawn like one.** Each changed line has its number
+  and a red or green background across the row, the changed words inside an
+  edited line are marked more strongly, and a line above says how much changed.
+  The approval box's `from:` / `to:` / `preview:` rows are gone, and the call
+  line counts a file tool's text instead of printing it again.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
   does, but it never counts towards quitting. Ctrl+O and Esc during a reply
   work on Windows too.

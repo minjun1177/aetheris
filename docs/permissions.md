@@ -125,7 +125,13 @@ lists the active rules, `/perms allow <rule>` and `/perms deny <rule>` add one
 by hand, and `/perms reload` re-reads the files.
 
 A file write or edit shows its change as a diff above the prompt - and with
-`/automode` on, where there is no prompt, the diff is still shown. When the
+`/automode` on, where there is no prompt, the diff is still shown. It reads
+"Updating app.py with 2 additions and 1 removal", then each changed line with
+its number: removed rows on red, added rows on green, and the words that
+changed inside an edited line marked more strongly. The box under it no longer
+repeats the text as `from:` / `to:`; a remote approver gets the same diff as
+text, and the call above it counts a file tool's text (`content: 12 lines`)
+instead of printing it. When the
 diff has more than one hunk, `h` is offered as well: each hunk is then asked
 about in turn, only the kept ones are written, and the model is told which
 were dropped so it does not quietly put them back.

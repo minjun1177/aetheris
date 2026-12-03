@@ -473,7 +473,7 @@ finally:
     tools._approval_prompt = real_prompt
 check("an anchored edit is still put to the user", len(approvals) == 1)
 check("and shows the real lines, not the anchor",
-      approvals[0].get("from") == "    print(answer)", str(approvals[0]))
+      "3 -     print(answer)" in approvals[0].get("diff", ""), str(approvals[0]))
 check("saying which lines they are", approvals[0].get("replacing") == "line 3",
       str(approvals[0]))
 check("declining refuses it", denied.startswith("[System]"), denied)
@@ -487,7 +487,8 @@ finally:
     tools._approval_prompt = real_prompt
 check("a one-row edit is put to the user too", len(approvals) == 1)
 check("showing the line before and after",
-      approvals[0].get("line 3") == "    print(answer)  →      pass", str(approvals[0]))
+      "3 -     print(answer)" in approvals[0].get("diff", "")
+      and "3 +     pass" in approvals[0].get("diff", ""), str(approvals[0]))
 check("declining refuses it", denied.startswith("[System]") and read(path) == SAMPLE)
 
 print("\n--- line 0 is not a line, and saying so is not optional ---")

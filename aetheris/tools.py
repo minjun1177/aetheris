@@ -972,11 +972,6 @@ def _edit_by_patch(filepath: str, file_content: str, patch: list,
                     f"again and take the anchors from the new listing.")
 
     details = [("path", filepath)]
-    for number, _, text in patch[:8]:
-        details.append((f"line {number}",
-                        f"{_preview(lines[number - 1], 60)}  →  {_preview(text, 60)}"))
-    if len(patch) > 8:
-        details.append(("", f"...and {len(patch) - 8} more"))
     for number, _, text in patch:
         lines[number - 1] = text
     text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
@@ -1053,7 +1048,6 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
                     new_content: str) -> str:
     """Replace lines `start`..`end` outright. Every anchor has been verified."""
     lines = file_content.split("\n")
-    replaced = "\n".join(lines[start - 1:end])
     count = end - start + 1
     where = f"line {start}" if count == 1 else f"lines {start}-{end} ({count} lines)"
 
@@ -1062,9 +1056,7 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
     # a snippet with nothing.
     replacement = new_content.split("\n") if new_content else []
 
-    details = [("path", filepath), ("replacing", where),
-               ("from", _preview(replaced)),
-               ("to", _preview(new_content) if replacement else "(the lines are removed)")]
+    details = [("path", filepath), ("replacing", where)]
     lines[start - 1:end] = replacement
     text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
                                    details, rule=f"edit_file({filepath})")
@@ -1278,13 +1270,12 @@ def handle_write_file(filepath: str, content: str) -> str:
                 "Send write_file again with the file body in a <content> block right "
                 "after the JSON object.")
 
-    preview = content if len(content) <= 200 else content[:200] + "...[truncated]"
     try:
         before = _read_text(filepath)[0] if os.path.isfile(filepath) else ""
     except Exception:
         before = ""
     content, partly = _approve_change("Write File", filepath, before, content,
-                                      [("path", filepath), ("preview", preview)],
+                                      [("path", filepath)],
                                       rule=f"write_file({filepath})")
     if content is None:
         return "[System] User denied file write."
@@ -1350,12 +1341,10 @@ def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
                 f"put the line's hashline anchor (e.g. 50:1fa, from read_file) in "
                 f"old_content instead - a line number is never ambiguous.")
 
-    old_preview = _preview(old_content)
-    new_preview = _preview(new_content)
     new_file_content = file_content.replace(old_content, new_content, 1)
     text, partly = _approve_change(
         "Edit File", filepath, file_content, new_file_content,
-        [("path", filepath), ("from", old_preview), ("to", new_preview)],
+        [("path", filepath)],
         rule=f"edit_file({filepath})")
     if text is None:
         return "[System] User denied file edit."
@@ -1414,28 +1403,115 @@ def _hunks(before: str, after: str) -> list:
             if any(tag != "equal" for tag, *_ in group)]
 
 
-def _hunk_lines(before: list, after: list, group: list) -> list:
-    """One hunk as coloured diff rows."""
-    rows = []
-    for tag, i1, i2, j1, j2 in group:
+_WORDS = re.compile(r"\w+|\s+|[^\w\s]")
+
+
+def _changed_words(old: str, new: str) -> tuple:
+    """`old` and `new` with the characters that differ marked, or None.
+
+    Only for a line that was edited rather than replaced: past a point the
+    marks cover most of the row and say nothing the row colour does not.
+    """
+    import difflib
+    # By word, not by character: a character diff marks the stray letters two
+    # different words happen to share, and reads as noise.
+    a, b = _WORDS.findall(old), _WORDS.findall(new)
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    if matcher.ratio() < 0.5:
+        return None
+    marked_old, marked_new = [], []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
-            rows += [f"  {S.MUTED}  {line}{S.R}" for line in before[i1:i2]]
+            marked_old.append("".join(a[i1:i2]))
+            marked_new.append("".join(b[j1:j2]))
             continue
-        rows += [f"  {S.ERR}- {line}{S.R}" for line in before[i1:i2]]
-        rows += [f"  {S.OK}+ {line}{S.R}" for line in after[j1:j2]]
+        if i2 > i1:
+            marked_old.append(f"{S.DEL_WORD}{''.join(a[i1:i2])}{S.DEL_BG}")
+        if j2 > j1:
+            marked_new.append(f"{S.ADD_WORD}{''.join(b[j1:j2])}{S.ADD_BG}")
+    return "".join(marked_old), "".join(marked_new)
+
+
+def _diff_row(number, sign: str, text: str, digits: int, bg: str, width: int) -> list:
+    """One line of a diff as rows: its number, its sign, its text, its colour.
+
+    `width` 0 is for text that is not drawn - the hunk a remote is asked about,
+    the note to the model - and gets no colour and no padding.
+    """
+    gutter = f"{'' if number is None else number:>{digits}} {sign} "
+    if not width:
+        return [f"{gutter}{config._TERMINAL_CODES.sub('', text)}".rstrip()]
+    room = max(8, width - len(gutter))
+    rows = []
+    for index, row in enumerate(config.wrap_cells(text.expandtabs(4), room) or [""]):
+        used = sum(config.cell_width(c) for c in config._TERMINAL_CODES.sub("", row))
+        lead = gutter if index == 0 else " " * len(gutter)
+        if bg:
+            rows.append(f"  {bg}{lead}{row}{bg}{' ' * max(0, room - used)}{S.R}")
+        else:
+            rows.append(f"  {S.MUTED}{lead}{S.R}{row}")
     return rows
 
 
+def _hunk_lines(before: list, after: list, group: list, width: int = 0) -> list:
+    """One hunk as diff rows: drawn when `width` is given, plain text otherwise."""
+    digits = len(str(max(len(before), len(after), 1)))
+    rows = []
+    for tag, i1, i2, j1, j2 in group:
+        if tag == "equal":
+            for at in range(i1, i2):
+                if at == len(before) - 1 and not before[at]:
+                    continue      # the "line" after a final newline: nothing there
+                rows += _diff_row(j1 + at - i1 + 1, " ", before[at], digits, "", width)
+            continue
+        old, new = list(before[i1:i2]), list(after[j1:j2])
+        if tag == "replace" and width:
+            for k in range(min(len(old), len(new))):
+                marked = _changed_words(old[k], new[k])
+                if marked:
+                    old[k], new[k] = marked
+        for at, line in enumerate(old):
+            rows += _diff_row(i1 + at + 1, "-", line, digits, S.DEL_BG, width)
+        for at, line in enumerate(new):
+            rows += _diff_row(j1 + at + 1, "+", line, digits, S.ADD_BG, width)
+    return rows
+
+
+def _diff_counts(before: str, after: str, hunks: list) -> str:
+    """"3 additions and 1 removal" - or, for a new file, how long it is."""
+    if not before:
+        lines = after.count("\n") + (0 if after.endswith("\n") or not after else 1)
+        return f"{lines} line{'s' if lines != 1 else ''}"
+    added = sum(j2 - j1 for group in hunks for tag, _, _, j1, j2 in group if tag != "equal")
+    removed = sum(i2 - i1 for group in hunks for tag, i1, i2, _, _ in group if tag != "equal")
+    parts = []
+    if added:
+        parts.append(f"{added} addition{'s' if added != 1 else ''}")
+    if removed:
+        parts.append(f"{removed} removal{'s' if removed != 1 else ''}")
+    return " and ".join(parts) or "no change"
+
+
 def _show_diff(filepath: str, before: str, after: str, hunks: list) -> None:
+    """The change as it will land: what, how much, and each hunk in colour."""
     a, b = before.split("\n"), after.split("\n")
-    print(f"\n  {S.BOLD}{filepath}{S.R}")
+    what = "Writing" if not before else "Updating"
+    print(f"  {S.MUTED}⎿{S.R}  {what} {S.BOLD}{filepath}{S.R} with "
+          f"{_diff_counts(before, after, hunks)}")
+    width = max(40, config.tw() - 4)
     shown = 0
     for number, group in enumerate(hunks, 1):
-        rows = _hunk_lines(a, b, group)
-        if shown + len(rows) > DIFF_SHOWN_LINES:
-            print(f"  {S.MUTED}...{len(hunks) - number + 1} more hunk(s) not shown{S.R}")
+        rows = _hunk_lines(a, b, group, width)
+        if shown and shown + len(rows) > DIFF_SHOWN_LINES:
+            print(f"  {S.MUTED}… {len(hunks) - number + 1} more hunk"
+                  f"{'s' if len(hunks) - number else ''} not shown{S.R}")
             return
-        print(f"  {S.INFO}@@ hunk {number}/{len(hunks)}, line {group[0][1] + 1} @@{S.R}")
+        if number > 1:
+            print(f"  {S.MUTED}⋮{S.R}")
+        if len(rows) > DIFF_SHOWN_LINES:
+            print("\n".join(rows[:DIFF_SHOWN_LINES]))
+            print(f"  {S.MUTED}… {len(rows) - DIFF_SHOWN_LINES} more lines{S.R}")
+            return
         print("\n".join(rows))
         shown += len(rows)
 
@@ -1452,6 +1528,12 @@ def _keep_hunks(before: str, after: str, hunks: list, keep: list) -> str:
     return "\n".join(out + a[at:])
 
 
+def _speaking_if_asked():
+    import contextlib
+    asked = not (config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW)
+    return config.speaking() if asked else contextlib.nullcontext()
+
+
 def _approve_change(label: str, filepath: str, before: str, after: str,
                     details: list, rule: str) -> tuple:
     """Ask about a file change with its diff shown. Returns (text to write, note).
@@ -1464,14 +1546,18 @@ def _approve_change(label: str, filepath: str, before: str, after: str,
         return after, ""
     hunks = _hunks(before, after)
     # Shown when nobody is asked too: with /automode on it is the only sight
-    # of what changed.
-    with config.speaking():
+    # of what changed. Forced past `-p`'s silence only when it heads a question.
+    with _speaking_if_asked():
         _show_diff(filepath, before, after, hunks)
+    # The terminal has the diff above the box; a remote approver has only the
+    # details, so it travels there as text (`tui._ask_approval` skips it).
+    a, b = before.split("\n"), after.split("\n")
+    details = list(details) + [("diff", "\n".join(
+        row for group in hunks for row in _hunk_lines(a, b, group))[:2000])]
     extra = {"hunks": True} if len(hunks) > 1 else {}
     answer = _approval_prompt(label, details, rule=rule, **extra)
     if answer != "hunks":
         return (after if answer else None), ""
-    a, b = before.split("\n"), after.split("\n")
     keep = []
     for number, group in enumerate(hunks, 1):
         try:
@@ -1657,11 +1743,9 @@ def handle_multi_edit(edits: str) -> str:
                                 f"{moved:+d} line{'s' if abs(moved) != 1 else ''})"))
     details.append(("diff", _preview(_batch_diff(originals, staged, files), 1200)))
     rule = (f"edit_file({files[next(iter(files))][0]})" if len(files) == 1 else "")
-    if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
-        # No question to carry the diff, so it is shown on its own.
-        with config.speaking():
-            for key, text in staged.items():
-                _show_diff(files[key][0], originals[key], text, _hunks(originals[key], text))
+    with _speaking_if_asked():
+        for key, text in staged.items():
+            _show_diff(files[key][0], originals[key], text, _hunks(originals[key], text))
     if not _approval_prompt("Edit Files", details, rule=rule):
         return "[System] User denied the edits."
 

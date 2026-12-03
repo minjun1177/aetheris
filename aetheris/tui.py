@@ -690,6 +690,12 @@ def _show_mcp(detail: str = "", only: str = ""):
     print(f"\n  {S.GRAY}Reload with {S.ACCENT}/mcp reload{S.GRAY} · see every tool with {S.ACCENT}/mcp tools{S.GRAY}.{S.R}\n")
 
 
+# File tools whose change is drawn as a diff (`tools._show_diff`): their text
+# arguments are only counted in the call above it, not printed twice.
+_DIFFED = {"write_file", "edit_file", "multi_edit", "edit_notebook"}
+_DIFFED_KEYS = {"content", "old_content", "new_content", "edits"}
+
+
 def _fmt_tool_call(name: str, arguments: dict):
     transcript.call(name, arguments)
     print()
@@ -701,6 +707,10 @@ def _fmt_tool_call(name: str, arguments: dict):
             is_last = (i == len(items) - 1)
             connector = "╰" if is_last else "├"
             val = str(v)
+            if name in _DIFFED and k in _DIFFED_KEYS:
+                # The diff under the call shows this, in context and in colour.
+                count = val.count("\n") + (1 if val and not val.endswith("\n") else 0)
+                val = f"{count} line{'s' if count != 1 else ''}"
             if len(val) > 120:
                 val = val[:117] + "..."
                 cut = True
@@ -1181,6 +1191,8 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
 
     filled = []
     for label, value in details:
+        if label == "diff":
+            continue          # drawn in colour above the box (`tools._show_diff`)
         # The one place every tool's arguments are shown, so it sees whatever a
         # model sent - a dict where a path was wanted, a number, None. The gate
         # in front of `run_cmd` and `delete_file` must not be what raises.

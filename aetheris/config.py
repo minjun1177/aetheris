@@ -676,6 +676,13 @@ class S:
     MUTED     = "\033[38;2;102;92;84m"
     PURPLE    = "\033[38;2;211;134;155m"
 
+    # A diff's rows: a line removed or added gets a background across the
+    # whole row, and the words that changed inside it a stronger one.
+    DEL_BG    = "\033[48;2;122;41;54m"
+    ADD_BG    = "\033[48;2;34;92;43m"
+    DEL_WORD  = "\033[48;2;179;89;107m"
+    ADD_WORD  = "\033[48;2;56;166;96m"
+
 
 # CSI and OSC sequences, for `HeadlessOutput` writing to a file. Its own name:
 # `_ESCAPE` below is the one `wrap_cells` splits on, and is defined later.

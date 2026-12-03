@@ -106,6 +106,27 @@ shown = config._TERMINAL_CODES.sub("", seen.getvalue())
 check("write_file shows what it changed", "+ brand new line" in shown, shown[-300:])
 check("and so does multi_edit", "+ edited by batch" in shown, batch[:200])
 
+print("\n--- how the diff looks ---")
+seen = io.StringIO()
+sys.stdout = seen
+try:
+    old, new = 'x = 1\nsay("hello world")\ny = 2\n', 'x = 1\nsay("hello there")\ny = 2\n'
+    tools._show_diff("s.py", old, new, tools._hunks(old, new))
+finally:
+    sys.stdout = real_out
+raw = seen.getvalue()
+plain = config._TERMINAL_CODES.sub("", raw)
+check("it says what changed and how much", "Updating s.py with 1 addition and 1 removal" in plain, plain)
+check("lines carry their numbers and sign", '2 - say("hello world")' in plain
+      and '2 + say("hello there")' in plain, plain)
+check("removed and added rows have their colour", config.S.DEL_BG in raw and config.S.ADD_BG in raw)
+check("and the changed word a stronger one, the rest not",
+      f"{config.S.DEL_WORD}world" in raw and f"{config.S.ADD_WORD}there" in raw
+      and f"{config.S.ADD_WORD}say" not in raw, repr(raw[-200:]))
+check("no numbered row for the end of the file", not plain.rstrip().endswith("4"), plain)
+check("a remote gets it as text", tools._hunk_lines(*[t.split("\n") for t in (old, new)],
+                                                     tools._hunks(old, new)[0])[1] == '2 - say("hello world")')
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

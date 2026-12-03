@@ -122,7 +122,7 @@ check("every row of the result has the rail", all(row.startswith("  │") for ro
 check("none is wider than the window", all(cells(row) <= WIDTH for row in body))
 check("and the long line is all there",
       "".join(row[5:] for row in body if row.startswith("  │  ")).startswith(long_line))
-lines = drawn(tui._fmt_tool_call, "write_file",
+lines = drawn(tui._fmt_tool_call, "run_python",
               {"filepath": "a/" * 30 + "b.py", "content": "one\ntwo"})
 rows = [row for row in lines if row.strip()][1:]
 check("a long argument runs on under its own name", len(rows) > 2
@@ -131,6 +131,9 @@ check("none of it wider than the window", all(cells(row) <= WIDTH for row in row
       str([cells(row) for row in rows]))
 check("and a newline in an argument does not start a row outside the tree",
       "one two" in rows[-1], rows[-1])
+lines = drawn(tui._fmt_tool_call, "write_file", {"filepath": "b.py", "content": "one\ntwo\n"})
+check("a file tool's text is counted, its diff shows it",
+      any("content: 2 lines" in row for row in lines), str(lines))
 
 # ---------------------------------------------------------------------------
 print("\n--- and a quoted line ---")
