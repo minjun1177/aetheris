@@ -104,7 +104,7 @@ check("Retrying while it waits", "Retrying" in shown and "fine" in answer, shown
 print("\n--- Ctrl+O while it streams ---")
 pressed = []
 saved_watch = tui.watch_keys
-tui.watch_keys = lambda on_ctrl_o: (pressed.append(on_ctrl_o), lambda: None)[1]
+tui.watch_keys = lambda on_ctrl_o, on_escape=None: (pressed.append(on_ctrl_o), lambda: None)[1]
 config.SHOW_THINKING = False
 try:
     answer, shown = run([{"thinking": "first I look at the file\nthen "},
@@ -126,6 +126,51 @@ check("Ctrl+O is acted on, the rest is kept", toggles == [1] and tui.typed_ahead
       repr(tui.typed_ahead))
 check("and handed to the next prompt once", tui.take_typed_ahead() == "ac한글" and tui.typed_ahead == "")
 check("no terminal, nothing watched", callable(tui.watch_keys(lambda: None)))
+
+print("\n--- Esc stops the reply, where Ctrl+C would ---")
+escapes = []
+tui._typed("\x1b[A\x1bx", lambda: None, lambda: escapes.append(1))
+check("an arrow or Alt+key is not Esc", escapes == [])
+tui._typed("\x1b", lambda: None, lambda: escapes.append(1))
+check("a lone Esc is", escapes == [1])
+tui.typed_ahead = ""
+
+held = []
+tui.watch_keys = lambda on_ctrl_o, on_escape=None: (held.append(on_escape), lambda: None)[1]
+saved_stop = tui.can_stop
+try:
+    tui.can_stop = lambda: True
+    try:
+        run([{"text": "Working on "}, lambda: held[-1](), {"text": "never seen\n"}])
+        stopped = False
+    except asyncio.CancelledError:
+        stopped = True
+    check("Esc cancels the turn", stopped and tui.escaped)
+    tui.escaped = False
+    tui.can_stop = lambda: False
+    answer, _ = run([{"text": "a "}, lambda: held[-1](), {"text": "b\n"}])
+    check("but not where nothing is listening for a stop", "b" in answer and not tui.escaped)
+finally:
+    tui.watch_keys, tui.can_stop = saved_watch, saved_stop
+
+print("\n--- Windows: the console is polled ---")
+import types                          # noqa: E402
+queue = list("x\x0f") + ["\xe0", "H", "\x1b"]
+fake = types.SimpleNamespace(kbhit=lambda: bool(queue), getwch=lambda: queue.pop(0))
+sys.modules["msvcrt"] = fake
+seen = {"o": 0, "esc": 0}
+
+
+async def poll_once():
+    loop = asyncio.get_running_loop()
+    stop = tui._watch_console(loop, lambda: seen.__setitem__("o", seen["o"] + 1),
+                              lambda: seen.__setitem__("esc", seen["esc"] + 1))
+    await asyncio.sleep(0.12)
+    stop()
+asyncio.run(poll_once())
+del sys.modules["msvcrt"]
+check("Ctrl+O, Esc and typing all arrive; the arrow does not",
+      seen == {"o": 1, "esc": 1} and tui.take_typed_ahead() == "x", repr(seen))
 
 print()
 if failures:

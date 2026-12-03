@@ -347,7 +347,15 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
 
     stop_keys = lambda: None
     try:
-        stop_keys = tui.watch_keys(toggle_thinking)
+        turn = asyncio.current_task()
+        tui.escaped = False
+
+        def escape() -> None:
+            """Esc: stop here, like Ctrl+C, so the person can say what instead."""
+            if tui.can_stop() and not tui.escaped:
+                tui.escaped = True
+                turn.cancel()
+        stop_keys = tui.watch_keys(toggle_thinking, escape)
         # Only mentioned when there is something to send: `tools=None` tells a
         # provider nothing, and not every provider has to know the word.
         def open_reply():

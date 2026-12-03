@@ -836,15 +836,27 @@ def _show_settings(only: str = "") -> None:
 # with it, as it did when the terminal held it.
 typed_ahead = ""
 
+# Esc stops a turn the way Ctrl+C does - but only where Ctrl+C would (`app`
+# says where), and the stopped turn says so rather than how to quit.
+can_stop = lambda: False      # noqa: E731 - replaced by `app`
+escaped = False
+
 _ESCAPES = None
 
 
-def _typed(text: str, on_ctrl_o) -> None:
+def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
     global typed_ahead, _ESCAPES
     import re
     if _ESCAPES is None:
-        _ESCAPES = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?")
-    for char in _ESCAPES.sub("", text):
+        _ESCAPES = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?", re.DOTALL)
+    escape = False
+
+    def sequence(match):
+        nonlocal escape
+        # A lone Esc is the key; with more after it, an arrow or Alt+key.
+        escape = escape or match.group(0) == "\x1b"
+        return ""
+    for char in _ESCAPES.sub(sequence, text):
         if char == "\x0f":
             on_ctrl_o()
         elif char in ("\x7f", "\x08"):
@@ -852,26 +864,48 @@ def _typed(text: str, on_ctrl_o) -> None:
         elif char >= " " or char == "\t":
             typed_ahead += char
         # Enter included: what was typed is put back, not sent unseen.
+    if escape and on_escape is not None:
+        on_escape()
 
 
-def watch_keys(on_ctrl_o):
+def _watch_console(loop, on_ctrl_o, on_escape):
+    """Windows: the console holds keys unechoed until read, so poll it."""
+    import msvcrt
+    handle = [None]
+
+    def poll():
+        while msvcrt.kbhit():
+            key = msvcrt.getwch()
+            if key in ("\x00", "\xe0"):
+                msvcrt.getwch()          # the second half of an arrow key
+                continue
+            _typed(key, on_ctrl_o, on_escape)
+        handle[0] = loop.call_later(0.05, poll)
+
+    handle[0] = loop.call_later(0.05, poll)
+    return lambda: handle[0].cancel()
+
+
+def watch_keys(on_ctrl_o, on_escape=None):
     """Read the keyboard while a reply streams; returns the call that stops it.
 
     Nothing read the keys during a reply, so Ctrl+O did nothing until the
     prompt came back and everything typed was echoed into the answer. Here the
-    echo is off, Ctrl+O is acted on at once, and the rest is kept for the next
-    prompt. Ctrl+C is left to the terminal, so it still interrupts.
+    echo is off, Ctrl+O and Esc are acted on at once, and the rest is kept for
+    the next prompt. Ctrl+C is left to the terminal, so it still interrupts.
     """
     import threading
     try:
-        if (config.CURRENT_OS == "Windows" or config.SUBAGENT_DEPTH
+        if (config.SUBAGENT_DEPTH
                 or threading.current_thread() is not threading.main_thread()
                 or not sys.stdin or not sys.stdin.isatty()):
             return lambda: None
         import asyncio
+        loop = asyncio.get_running_loop()
+        if config.CURRENT_OS == "Windows":
+            return _watch_console(loop, on_ctrl_o, on_escape)
         import codecs
         import termios
-        loop = asyncio.get_running_loop()
         fd = sys.stdin.fileno()
         before = termios.tcgetattr(fd)
         quiet = termios.tcgetattr(fd)
@@ -887,7 +921,7 @@ def watch_keys(on_ctrl_o):
             data = os.read(fd, 1024)
         except OSError:
             return
-        _typed(decoder.decode(data), on_ctrl_o)
+        _typed(decoder.decode(data), on_ctrl_o, on_escape)
 
     loop.add_reader(fd, readable)
 

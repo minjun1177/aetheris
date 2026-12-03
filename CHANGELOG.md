@@ -76,6 +76,9 @@ own, and out to a package of its own only when someone needs it there.
   moment, with what was thought so far, and hides it again. Keys typed during
   a reply are no longer echoed into the answer; they are put back on the next
   prompt.
+- **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
+  does, but it never counts towards quitting. Ctrl+O and Esc during a reply
+  work on Windows too.
 
 ## 1.3.1 - 2026-11-20
 

@@ -1382,6 +1382,7 @@ EXIT_WINDOW = 1.0
 _last_interrupt = 0.0         # when Ctrl+C was last pressed, by `time.monotonic`
 _leaving = False              # that press was the second inside the window
 _stoppable = False            # something is listening for a Ctrl+C right now
+tui.can_stop = lambda: _stoppable   # Esc during a reply stops it where Ctrl+C would
 _deferred_interrupt = False   # one was pressed where nothing was; say so later
 
 
@@ -4095,7 +4096,10 @@ async def main(resume_id: str = "") -> None:
             outcome_of_turn = "stopped"
             await _absorb_cancel()
             current_session_id = save_session(messages, current_session_id)
-            if not leaving:
+            if tui.escaped:
+                tui.escaped = False
+                print(f"\r\033[K  {S.MUTED}⎋ stopped - say what to do instead{S.R}\n")
+            elif not leaving:
                 _say_how_to_leave()
         except Exception as e:
             # Wrapped rather than run off the edge: this catches a provider
