@@ -78,6 +78,9 @@ own, and out to a package of its own only when someone needs it there.
   it. Keys typed during
   a reply are no longer echoed into the answer; they are put back on the next
   prompt.
+- **Edits show their diff under `/automode` too.** The diff was only drawn
+  above an approval prompt, so with auto-allow on - where nobody is asked - a
+  write, edit or `multi_edit` changed files without showing what changed.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
   does, but it never counts towards quitting. Ctrl+O and Esc during a reply
   work on Windows too.

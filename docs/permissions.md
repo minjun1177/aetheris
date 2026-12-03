@@ -124,7 +124,8 @@ exact call from now on and appends the rule to `.permissions.json`. `/perms`
 lists the active rules, `/perms allow <rule>` and `/perms deny <rule>` add one
 by hand, and `/perms reload` re-reads the files.
 
-A file write or edit shows its change as a diff above the prompt. When the
+A file write or edit shows its change as a diff above the prompt - and with
+`/automode` on, where there is no prompt, the diff is still shown. When the
 diff has more than one hunk, `h` is offered as well: each hunk is then asked
 about in turn, only the kept ones are written, and the model is told which
 were dropped so it does not quietly put them back.

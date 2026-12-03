@@ -1463,9 +1463,10 @@ def _approve_change(label: str, filepath: str, before: str, after: str,
     if _batch is not None:
         return after, ""
     hunks = _hunks(before, after)
-    if not (config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW):    # nobody is asked
-        with config.speaking():
-            _show_diff(filepath, before, after, hunks)
+    # Shown when nobody is asked too: with /automode on it is the only sight
+    # of what changed.
+    with config.speaking():
+        _show_diff(filepath, before, after, hunks)
     extra = {"hunks": True} if len(hunks) > 1 else {}
     answer = _approval_prompt(label, details, rule=rule, **extra)
     if answer != "hunks":
@@ -1656,6 +1657,11 @@ def handle_multi_edit(edits: str) -> str:
                                 f"{moved:+d} line{'s' if abs(moved) != 1 else ''})"))
     details.append(("diff", _preview(_batch_diff(originals, staged, files), 1200)))
     rule = (f"edit_file({files[next(iter(files))][0]})" if len(files) == 1 else "")
+    if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
+        # No question to carry the diff, so it is shown on its own.
+        with config.speaking():
+            for key, text in staged.items():
+                _show_diff(files[key][0], originals[key], text, _hunks(originals[key], text))
     if not _approval_prompt("Edit Files", details, rule=rule):
         return "[System] User denied the edits."
 

@@ -90,6 +90,22 @@ finally:
     tools._approval_prompt = real_prompt
 check("a single hunk is not offered the choice", offered == [{}], offered)
 
+print("\n--- with /automode on the diff is still shown ---")
+import io                             # noqa: E402
+config.AUTO_ALLOW = True
+seen, real_out = io.StringIO(), sys.stdout
+sys.stdout = seen
+try:
+    tools.dispatch_tool("write_file", {"filepath": "f.txt", "content": "brand new line\n"})
+    batch = tools.dispatch_tool("multi_edit", {"edits": "f.txt\n<<<<<<< SEARCH\nbrand new line\n"
+                                               "=======\nedited by batch\n>>>>>>> REPLACE"})
+finally:
+    sys.stdout = real_out
+    config.AUTO_ALLOW = False
+shown = config._TERMINAL_CODES.sub("", seen.getvalue())
+check("write_file shows what it changed", "+ brand new line" in shown, shown[-300:])
+check("and so does multi_edit", "+ edited by batch" in shown, batch[:200])
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
