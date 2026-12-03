@@ -1048,15 +1048,18 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     return answer.strip()
 
 
-def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: str = "") -> bool:
+def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: str = "",
+                     **extra) -> bool | str:
+    """True or False - or "hunks" when `hunks=True` offered that and it was picked."""
     # A permission rule already said yes, or /automode is on.
     if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
         return True
     with config.speaking():          # under -p the box is all that is shown
-        return _ask_approval(action_label, details, rule)
+        return _ask_approval(action_label, details, rule, **extra)
 
 
-def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str = "") -> bool:
+def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str = "",
+                  hunks: bool = False) -> bool | str:
     from aetheris.renderer import _disp_width
     from aetheris import permissions
 
@@ -1112,10 +1115,15 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}/{S.INFO}a{S.MUTED}]{S.R}"
     else:
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]{S.R}"
+    if hunks:
+        print(f"  {S.MUTED}h = choose which hunks to keep{S.R}")
+        choices = choices.replace(f"{S.MUTED}]", f"{S.MUTED}/{S.INFO}h{S.MUTED}]")
 
     offered = [("y", "Allow"), ("n", "Deny")]
     if rule:
         offered.append(("a", f"Always allow {rule}"))
+    if hunks:
+        offered.append(("h", "Choose hunks"))
     try:
         answer = ask_the_driver(f"{action_label} - approval required", details, offered,
                                 f"  {S.WARN}Allow? {choices} {S.WARN}›{S.R} ")
@@ -1133,6 +1141,8 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         else:
             print(f"  {S.ERR}✗ Could not save the rule: {where}{S.R}")
         return True
+    if answer == "h" and hunks:
+        return "hunks"
     return answer == "y"
 
 

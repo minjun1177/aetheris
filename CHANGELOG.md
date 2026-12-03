@@ -42,6 +42,11 @@ own, and out to a package of its own only when someone needs it there.
   installed, else pyright, else a syntax check - and the problems come back
   with the tool's result, so the model fixes the line before building on it.
   `LINT_ON_EDIT`, `LINT_TIMEOUT` and `LINT_OUTPUT_CHARS` control it.
+- **A diff at the approval prompt, and keeping part of it.** `write_file` and
+  `edit_file` show the change as a coloured diff before asking. When it has more
+  than one hunk, `h` asks about each one in turn; only the kept hunks are
+  written, and the model is told which were dropped. `multi_edit` stays one
+  change, approved or refused as a whole.
 
 ## 1.3.1 - 2026-11-20
 

@@ -38,6 +38,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_git_ops.py`**: Auto-commit and undo against real repositories - including that undo refuses when it would destroy something.
 - **`tests/test_checkpoint.py`**: `/undo` outside git - snapshots under `~/.aetheris/checkpoints`, and the refusal to overwrite a file changed since.
 - **`tests/test_diagnostics.py`**: A broken file written through dispatch comes back with the linter output; a clean one, or one with no linter, does not.
+- **`tests/test_hunks.py`**: The diff shown at the approval prompt, split into hunks, and a change written with only the hunks the person kept.
 - **`tests/test_native_tools.py`**: Each provider's tool-call wire format, and that both protocols end up in the same place.
 - **`tests/test_docs.py`**: Fails when README.md, `docs/` or ARCHITECTURE.md names something that is gone, or misses something that is new - and when README.md grows past a page.
 - **`tests/test_compat.py`**: The public surface written down - fails when a slash command, a `/set` setting, a tool name or a file on disk is renamed or dropped.

@@ -976,15 +976,18 @@ def _edit_by_patch(filepath: str, file_content: str, patch: list,
                         f"{_preview(lines[number - 1], 60)}  →  {_preview(text, 60)}"))
     if len(patch) > 8:
         details.append(("", f"...and {len(patch) - 8} more"))
-    if not _approve("Edit File", details, rule=f"edit_file({filepath})"):
-        return "[System] User denied file edit."
-
     for number, _, text in patch:
         lines[number - 1] = text
-    problem = _write_file(filepath, "\n".join(lines), _existing_newline(filepath),
+    text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
+                                   details, rule=f"edit_file({filepath})")
+    if text is None:
+        return "[System] User denied file edit."
+    problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
         return problem
+    if partly:
+        return f"[Success] File edited in part: {filepath}\n{partly}"
 
     which = ", ".join(str(number) for number, _, _ in patch)
     return (f"[Success] File edited: {filepath} (line{'s' if len(patch) > 1 else ''} "
@@ -1061,14 +1064,17 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
     details = [("path", filepath), ("replacing", where),
                ("from", _preview(replaced)),
                ("to", _preview(new_content) if replacement else "(the lines are removed)")]
-    if not _approve("Edit File", details, rule=f"edit_file({filepath})"):
-        return "[System] User denied file edit."
-
     lines[start - 1:end] = replacement
-    problem = _write_file(filepath, "\n".join(lines), _existing_newline(filepath),
+    text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
+                                   details, rule=f"edit_file({filepath})")
+    if text is None:
+        return "[System] User denied file edit."
+    problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
         return problem
+    if partly:
+        return f"[Success] File edited in part: {filepath}\n{partly}"
 
     shifted = len(replacement) != count
     note = (" Every line below it has moved." if shifted else "")
@@ -1272,13 +1278,21 @@ def handle_write_file(filepath: str, content: str) -> str:
                 "after the JSON object.")
 
     preview = content if len(content) <= 200 else content[:200] + "...[truncated]"
-    approved = _approval_prompt("Write File", [("path", filepath), ("preview", preview)],
-                                rule=f"write_file({filepath})")
-    if not approved: return "[System] User denied file write."
+    try:
+        before = _read_text(filepath)[0] if os.path.isfile(filepath) else ""
+    except Exception:
+        before = ""
+    content, partly = _approve_change("Write File", filepath, before, content,
+                                      [("path", filepath), ("preview", preview)],
+                                      rule=f"write_file({filepath})")
+    if content is None:
+        return "[System] User denied file write."
     problem = _write_file(filepath, content, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
         return problem
+    if partly:
+        return f"[Success] File written in part: {filepath}\n{partly}"
     return f"[Success] File written: {filepath}"
 
 def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
@@ -1337,15 +1351,19 @@ def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
 
     old_preview = _preview(old_content)
     new_preview = _preview(new_content)
-    approved = _approve("Edit File", [("path", filepath), ("from", old_preview), ("to", new_preview)],
-                                rule=f"edit_file({filepath})")
-    if not approved: return "[System] User denied file edit."
-
     new_file_content = file_content.replace(old_content, new_content, 1)
-    problem = _write_file(filepath, new_file_content, _existing_newline(filepath),
+    text, partly = _approve_change(
+        "Edit File", filepath, file_content, new_file_content,
+        [("path", filepath), ("from", old_preview), ("to", new_preview)],
+        rule=f"edit_file({filepath})")
+    if text is None:
+        return "[System] User denied file edit."
+    problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
         return problem
+    if partly:
+        return f"[Success] File edited in part: {filepath}\n{partly}"
 
     # A text match names no lines, so where it landed is worked out from
     # how much of the file came before it.
@@ -1379,11 +1397,108 @@ def _batch_key(filepath: str) -> str:
     return os.path.normcase(os.path.abspath(filepath))
 
 
-def _approve(label: str, details: list, rule: str = "") -> bool:
-    """`_approval_prompt`, except inside a multi_edit - asked once, for all of it."""
+# ---------------------------------------------------------------------------
+# A diff at the approval prompt, and keeping only some of its hunks
+# ---------------------------------------------------------------------------
+
+DIFF_SHOWN_LINES = 80
+
+
+def _hunks(before: str, after: str) -> list:
+    """The change as hunks: lists of difflib opcodes, one line of context each."""
+    import difflib
+    matcher = difflib.SequenceMatcher(None, before.split("\n"), after.split("\n"),
+                                      autojunk=False)
+    return [group for group in matcher.get_grouped_opcodes(1)
+            if any(tag != "equal" for tag, *_ in group)]
+
+
+def _hunk_lines(before: list, after: list, group: list) -> list:
+    """One hunk as coloured diff rows."""
+    rows = []
+    for tag, i1, i2, j1, j2 in group:
+        if tag == "equal":
+            rows += [f"  {S.MUTED}  {line}{S.R}" for line in before[i1:i2]]
+            continue
+        rows += [f"  {S.ERR}- {line}{S.R}" for line in before[i1:i2]]
+        rows += [f"  {S.OK}+ {line}{S.R}" for line in after[j1:j2]]
+    return rows
+
+
+def _show_diff(filepath: str, before: str, after: str, hunks: list) -> None:
+    a, b = before.split("\n"), after.split("\n")
+    print(f"\n  {S.BOLD}{filepath}{S.R}")
+    shown = 0
+    for number, group in enumerate(hunks, 1):
+        rows = _hunk_lines(a, b, group)
+        if shown + len(rows) > DIFF_SHOWN_LINES:
+            print(f"  {S.MUTED}...{len(hunks) - number + 1} more hunk(s) not shown{S.R}")
+            return
+        print(f"  {S.INFO}@@ hunk {number}/{len(hunks)}, line {group[0][1] + 1} @@{S.R}")
+        print("\n".join(rows))
+        shown += len(rows)
+
+
+def _keep_hunks(before: str, after: str, hunks: list, keep: list) -> str:
+    """`before` with only the hunks whose flag in `keep` is True applied."""
+    a, b = before.split("\n"), after.split("\n")
+    out, at = [], 0
+    for group, kept in zip(hunks, keep):
+        start, end = group[0][1], group[-1][2]
+        out += a[at:start]
+        out += b[group[0][3]:group[-1][4]] if kept else a[start:end]
+        at = end
+    return "\n".join(out + a[at:])
+
+
+def _approve_change(label: str, filepath: str, before: str, after: str,
+                    details: list, rule: str) -> tuple:
+    """Ask about a file change with its diff shown. Returns (text to write, note).
+
+    The text is None when the change was refused. With more than one hunk the
+    person may keep only some of them; the note then tells the model which were
+    dropped, since the file is no longer what it asked for.
+    """
     if _batch is not None:
-        return True
-    return _approval_prompt(label, details, rule=rule)
+        return after, ""
+    hunks = _hunks(before, after)
+    if not (config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW):    # nobody is asked
+        with config.speaking():
+            _show_diff(filepath, before, after, hunks)
+    extra = {"hunks": True} if len(hunks) > 1 else {}
+    answer = _approval_prompt(label, details, rule=rule, **extra)
+    if answer != "hunks":
+        return (after if answer else None), ""
+    a, b = before.split("\n"), after.split("\n")
+    keep = []
+    for number, group in enumerate(hunks, 1):
+        try:
+            said = _ask_the_driver(
+                f"{filepath}: hunk {number} of {len(hunks)}",
+                [("hunk", "\n".join(config._TERMINAL_CODES.sub("", r) for r in _hunk_lines(a, b, group)))],
+                [("y", "Keep"), ("n", "Drop")],
+                f"  {S.WARN}Keep hunk {number}/{len(hunks)}? "
+                f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]{S.R} {S.WARN}›{S.R} ")
+        except KeyboardInterrupt:
+            print()
+            return None, ""
+        keep.append((said or "").strip().lower() == "y")
+    if not any(keep):
+        return None, ""
+    if all(keep):
+        return after, ""
+    dropped = [str(n) for n, kept in enumerate(keep, 1) if not kept]
+    rows = []
+    for n, (group, kept) in enumerate(zip(hunks, keep), 1):
+        if not kept:
+            rows.append(f"hunk {n} (from line {group[0][1] + 1}):")
+            rows += [config._TERMINAL_CODES.sub("", r) for r in _hunk_lines(a, b, group)]
+    note = (f"[System] The user kept only part of this change and dropped hunk"
+            f"{'s' if len(dropped) > 1 else ''} {', '.join(dropped)} of {len(hunks)}. "
+            "The file holds the kept hunks only; read_file it before editing it "
+            "again, and do not re-apply a dropped hunk unless the user asks.\n"
+            + "\n".join(rows))
+    return _keep_hunks(before, after, hunks, keep), note
 
 
 _SEARCH = re.compile(r"^\s*<{5,9}\s*(?:SEARCH)?\s*$")
