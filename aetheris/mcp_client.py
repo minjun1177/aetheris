@@ -91,17 +91,25 @@ def _slug(text: str) -> str:
 
 
 _ENV_PATTERN = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
+# Keys typed in at `/mcp login`, filled in only when connecting so they never
+# sit in `server.spec`, which /mcp and the trust prompt show.
+_USER_PATTERN = re.compile(r"\$\{user_config\.([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
-def _expand(value):
+def _expand(value, lookup=os.environ.get, pattern=_ENV_PATTERN):
     """Substitute ${VAR} / ${env:VAR} from the environment, recursively."""
     if isinstance(value, str):
-        return _ENV_PATTERN.sub(lambda m: os.environ.get(m.group(1), m.group(0)), value)
+        return pattern.sub(lambda m: lookup(m.group(1), m.group(0)), value)
     if isinstance(value, list):
-        return [_expand(v) for v in value]
+        return [_expand(v, lookup, pattern) for v in value]
     if isinstance(value, dict):
-        return {k: _expand(v) for k, v in value.items()}
+        return {k: _expand(v, lookup, pattern) for k, v in value.items()}
     return value
+
+
+def user_config_names(spec) -> list[str]:
+    """The ${user_config.NAME} names a server entry asks for, first use first."""
+    return list(dict.fromkeys(_USER_PATTERN.findall(json.dumps(spec))))
 
 
 # ---------------------------------------------------------------------------
@@ -508,6 +516,7 @@ class MCPServer:
         self.slug = _slug(name)
         self.spec = spec
         self.source = source
+        self.config_file = ""               # where it was defined; keys are kept per file
         self.transport = None
         self.state = "idle"                 # idle | connected | failed | disabled
         self.error = ""
@@ -633,8 +642,15 @@ class MCPServer:
 
     def connect(self) -> bool:
         self.error = ""
+        from aetheris import mcp_oauth
+        keys = mcp_oauth.user_config(self.name, self.config_file)
+        missing = [n for n in user_config_names(self.spec) if not keys.get(n)]
+        if missing:
+            self.state = "failed"
+            self.error = f"needs {', '.join(missing)} - run /mcp login {self.name}"
+            return False
         try:
-            self.transport = _build_transport(self.spec)
+            self.transport = _build_transport(_expand(self.spec, keys.get, _USER_PATTERN))
             self.transport.start(self._dispatch)
 
             result = self.request(
@@ -811,6 +827,7 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
                 continue          # first file wins: project overrides user
             spec = _expand(raw)
             server = MCPServer(name, spec, source)
+            server.config_file = path
             disabled = spec.get("disabled") is True or spec.get("enabled") is False
             if disabled:
                 server.state = "disabled"

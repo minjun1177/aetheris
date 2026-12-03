@@ -70,13 +70,61 @@ def _save(data: dict) -> None:
 
 
 def credentials() -> dict:
-    """Every stored token, as {label: value} - for `vault.own` to hide."""
+    """Every stored token and typed-in key, as {label: value} - for `vault.own` to hide."""
     found = {}
-    for url, entry in _load().items():
+    data = _load()
+    for url, entry in data.items():
         for key in ("access_token", "refresh_token"):
             if isinstance(entry, dict) and isinstance(entry.get(key), str):
                 found[f"MCP_OAUTH {key} for {url}"] = entry[key]
+    keyed = data.get(USER_CONFIG)
+    for server, values in (keyed.items() if isinstance(keyed, dict) else ()):
+        for name, value in (values.items() if isinstance(values, dict) else ()):
+            if isinstance(value, str):
+                found[f"MCP user_config.{name} for {server}"] = value
     return found
+
+
+# ---------------------------------------------------------------------------
+# keys typed in at `/mcp login`, for ${user_config.NAME} in a server's entry
+# ---------------------------------------------------------------------------
+
+# A top-level key no canonical URL can equal: those all carry "://".
+USER_CONFIG = "user_config"
+
+
+def _user_entry(server: str, where: str) -> str:
+    # The config file is part of the entry, so a repository's `.mcp.json` that
+    # reuses a server's name is not handed the key typed for the user's one.
+    return f"{server} @ {where}"
+
+
+def user_config(server: str, where: str = "") -> dict:
+    """The keys stored for `server` as defined in the file `where`, by name."""
+    keyed = _load().get(USER_CONFIG)
+    values = keyed.get(_user_entry(server, where)) if isinstance(keyed, dict) else None
+    return values if isinstance(values, dict) else {}
+
+
+def set_user_config(server: str, where: str, values: dict) -> None:
+    with _lock:
+        data = _load()
+        keyed = data.get(USER_CONFIG)
+        if not isinstance(keyed, dict):
+            keyed = data[USER_CONFIG] = {}
+        entry = keyed.get(_user_entry(server, where))
+        keyed[_user_entry(server, where)] = {**(entry if isinstance(entry, dict) else {}), **values}
+        _save(data)
+
+
+def forget_user_config(server: str, where: str = "") -> bool:
+    with _lock:
+        data = _load()
+        keyed = data.get(USER_CONFIG)
+        gone = isinstance(keyed, dict) and keyed.pop(_user_entry(server, where), None) is not None
+        if gone:
+            _save(data)
+    return gone
 
 
 def has_login(url: str) -> bool:

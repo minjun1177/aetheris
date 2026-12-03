@@ -62,6 +62,13 @@ own, and out to a package of its own only when someone needs it there.
   browser, `resource` on every request); tokens are stored owner-only in
   `~/.aetheris/mcp-oauth.json`, hidden like the provider keys, and refreshed
   when they expire or are refused. `/mcp logout` forgets them.
+- **MCP servers that take an API key.** `${user_config.NAME}` anywhere in a
+  server's entry (a header, `env`, `args`) is filled with a key typed in at
+  `/mcp login <name>`, asked at the keyboard only. It is stored owner-only in
+  `~/.aetheris/mcp-oauth.json` per server and per config file, so a project's
+  `.mcp.json` reusing the name does not get it, hidden from tool output, and
+  filled in only when connecting. A server still missing one says
+  `needs NAME - run /mcp login <name>`; `/mcp logout` forgets the keys.
 - **A spinner while a tool runs.** A tool that takes longer than 0.3 s shows
   a line with an animation for its kind of work - searching, reading, writing,
   running - and what it is working on. The first thing the tool prints takes

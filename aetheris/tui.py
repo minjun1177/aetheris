@@ -256,8 +256,8 @@ COMMANDS = (
     ("/mcp prompt <server> <name>", "Fetch a server's prompt into the conversation"),
     ("/mcp reload", "Re-read .mcp.json and reconnect every server"),
     ("/mcp connect <name>", "Reconnect a single server"),
-    ("/mcp login <name>", "Log in to a server that needs OAuth, in the browser"),
-    ("/mcp logout <name>", "Forget the stored OAuth login for a server"),
+    ("/mcp login <name>", "Log in to a server: type its API key(s), or OAuth in the browser"),
+    ("/mcp logout <name>", "Forget the stored keys or OAuth login for a server"),
     ("/mcp [on/off]", "Whether MCP servers are used at all"),
 
     # -- the other agents, and the scratch VM ------------------------------

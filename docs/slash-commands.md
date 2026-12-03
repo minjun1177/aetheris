@@ -45,6 +45,8 @@ The interactive terminal supports special slash commands to control options and 
 | `/mcp resources [server]` | List the resources the servers expose |
 | `/mcp reload` | Re-read the config files and reconnect every server |
 | `/mcp connect <name>` | Reconnect a single server |
+| `/mcp login <name>` | Type in the server's `${user_config.*}` keys, or log in with OAuth in the browser |
+| `/mcp logout <name>` | Forget the server's stored keys or OAuth login |
 | `/mcp prompt <server> <name> [k=v]` | Run a prompt template the server offers |
 | `/mcp <on/off>` | Attach or detach every MCP server for this session |
 

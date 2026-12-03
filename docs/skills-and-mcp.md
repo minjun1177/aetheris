@@ -135,6 +135,25 @@ session. See [Tool Permissions](permissions.md) for the details.
 `${VAR}` and `${env:VAR}` anywhere in a server entry are replaced with the
 matching environment variable, so tokens stay out of the file.
 
+**Servers that take an API key.** Put `${user_config.NAME}` where the key
+goes, and type it in once with `/mcp login <name>`:
+
+```json
+"attacca": {
+  "type": "http",
+  "url": "https://attacca.cc/api/v1/mcp",
+  "headers": {"Authorization": "Bearer ${user_config.attacca_token}"}
+}
+```
+
+Until it is given, the server shows as failed with
+`needs attacca_token - run /mcp login attacca`. The key is asked at the
+keyboard only (never over the remote link), stored with the OAuth tokens in
+`~/.aetheris/mcp-oauth.json` against the server's name and the file that
+defines it, hidden from tool output, and filled in only when connecting, so it
+never appears in `/mcp`. `/mcp logout <name>` forgets it. A server with
+`${user_config.*}` in it uses this instead of the OAuth login.
+
 **Servers that need a login.** An HTTP server that answers 401 shows as
 failed with `needs a login - run /mcp login <name>`. `/mcp login <name>`
 finds its authorization server from its published metadata, registers a

@@ -768,6 +768,28 @@ def _report_mcp_problems(failed: list) -> None:
         print(f"  {S.MUTED}  Run {S.ACCENT}/mcp{S.MUTED} for details, {S.ACCENT}/mcp reload{S.MUTED} to retry.{S.R}\n")
 
 
+def _ask_mcp_keys(server, names: list) -> bool:
+    """Ask for each ${user_config.NAME} the server's entry uses, and store them.
+
+    All or none: a blank answer stores nothing, so a half-typed login never
+    replaces the keys that worked.
+    """
+    print(f"\n  {S.INFO}'{server.name}' asks for {len(names)} key(s).{S.R} "
+          f"{S.MUTED}Kept in {mcp_oauth.TOKEN_PATH} (owner-only, never readable "
+          f"by a tool, hidden from tool output).{S.R}\n")
+    values = {}
+    for name in names:
+        value = connect._ask(f"  {S.INFO}{name}{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+                             title=f"{server.name}: {name}", keyboard_only=True)
+        if not value:
+            if not isinstance(value, connect.Cancelled):
+                print(f"  {S.GRAY}Cancelled.{S.R}\n")
+            return False
+        values[name] = value
+    mcp_oauth.set_user_config(server.name, server.config_file, values)
+    return True
+
+
 def _report_strays() -> None:
     """Point out state an older version wrote into this directory.
 
@@ -3014,17 +3036,23 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
     elif sub in ("login", "logout"):
         server = mcp_client.get_server(args[0]) if args else None
         url = str((server.spec or {}).get("url") or "") if server else ""
-        if not url:
-            print(f"  {S.ERR}✗ Usage: /mcp {sub} <name of an http MCP server>{S.R}\n")
+        names = mcp_client.user_config_names(server.spec) if server else []
+        if not url and not names:
+            print(f"  {S.ERR}✗ Usage: /mcp {sub} <name of an http MCP server, "
+                  f"or one with ${{user_config.NAME}} in it>{S.R}\n")
         elif sub == "logout":
-            gone = mcp_oauth.forget(url)
+            keys_gone = bool(names) and mcp_oauth.forget_user_config(server.name, server.config_file)
+            gone = (bool(url) and mcp_oauth.forget(url)) or keys_gone
             print(f"  {S.OK}✓ Forgot the login for '{server.name}'.{S.R}\n" if gone
                   else f"  {S.MUTED}'{server.name}' had no stored login.{S.R}\n")
+        elif names and not _ask_mcp_keys(server, names):
+            pass                    # cancelled, and already said so
         else:
             try:
-                mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
-                                server.www_authenticate,
-                                say=lambda text: print(f"  {S.INFO}{text}{S.R}"))
+                if not names:
+                    mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
+                                    server.www_authenticate,
+                                    say=lambda text: print(f"  {S.INFO}{text}{S.R}"))
             except (mcp_oauth.OAuthError, OSError) as error:
                 print(f"  {S.ERR}✗ Login to '{server.name}' failed: {error}{S.R}\n")
             except KeyboardInterrupt:

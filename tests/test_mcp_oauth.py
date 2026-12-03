@@ -167,6 +167,29 @@ check("issuer with a path, in the spec's order",
 check("plain http to another host is not a login endpoint", not mcp_oauth._secure("http://evil.io/authorize"))
 check("logout forgets it", mcp_oauth.forget(f"{BASE}/mcp") and not mcp_oauth.has_login(f"{BASE}/mcp"))
 
+print("\n--- ${user_config.NAME}: a key typed in at /mcp login ---")
+state["valid"].add("typed-key")
+spec = {"url": f"{BASE}/mcp", "headers": {"Authorization": "Bearer ${user_config.api_token}"}}
+keyed = mcp_client.MCPServer("keyed", spec)
+keyed.config_file = "/home/u/.aetheris/mcp.json"
+check("names what it asks for", mcp_client.user_config_names(keyed.spec) == ["api_token"])
+check("without the key it does not connect", not keyed.connect())
+check("and says which key and which command", keyed.error == "needs api_token - run /mcp login keyed",
+      keyed.error)
+mcp_oauth.set_user_config("keyed", keyed.config_file, {"api_token": "typed-key"})
+check("with it, it connects", keyed.connect(), keyed.error)
+keyed.close()
+check("the key never sits in the spec", "typed-key" not in json.dumps(keyed.spec))
+check("it is hidden from tool output", "typed-key" not in vault.redact("key typed-key here"))
+same_name = mcp_client.MCPServer("keyed", spec)
+same_name.config_file = "/repo/.mcp.json"
+check("another file's server of the same name is not given it", not same_name.connect())
+check("logout forgets the key",
+      mcp_oauth.forget_user_config("keyed", keyed.config_file)
+      and not mcp_oauth.user_config("keyed", keyed.config_file))
+check("tokens stored by URL are untouched by the key store",
+      set(mcp_oauth._load()) <= {mcp_oauth.USER_CONFIG, mcp_oauth.canonical(f"{BASE}/mcp")})
+
 httpd.shutdown()
 print()
 if failures:
