@@ -22,3 +22,5 @@ build/
 dist/
 *.egg-info/
 *.egg-info
+v.*
+text.txt
