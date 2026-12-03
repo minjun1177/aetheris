@@ -64,13 +64,19 @@ def _flatten(skeleton: list, path: str, container: str = "") -> list:
     return found
 
 
-def _parse(full: str, lang: str):
+def _parse(full: str, lang: str, src: bytes | None = None):
+    """Parse `src`, or the file at `full` when no bytes were already read.
+
+    `references()` has to read a file to decide whether it contains the name at
+    all; passing those bytes on saves reading the same file twice.
+    """
     from aetheris import tools
     parser, _ = tools._get_ts_parser(lang)
     if parser is None:
         return None, b""
-    with open(full, "rb") as handle:
-        src = handle.read(MAX_FILE_BYTES + 1)
+    if src is None:
+        with open(full, "rb") as handle:
+            src = handle.read(MAX_FILE_BYTES + 1)
     if len(src) > MAX_FILE_BYTES:
         return None, b""
     return parser.parse(src), src
@@ -162,9 +168,10 @@ def references(name: str, root: str = "", skip: tuple = ()) -> list:
             if os.path.getsize(full) > MAX_FILE_BYTES:
                 continue
             with open(full, "rb") as handle:
-                if wanted not in handle.read():
-                    continue
-            tree, src = _parse(full, tools._detect_language(path))
+                src = handle.read(MAX_FILE_BYTES + 1)
+            if wanted not in src:
+                continue
+            tree, src = _parse(full, tools._detect_language(path), src)
         except Exception:
             continue
         if tree is None:
