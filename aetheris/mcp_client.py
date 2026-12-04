@@ -76,6 +76,20 @@ class MCPAuthRequired(Exception):
         self.www_authenticate = www_authenticate
 
 
+def short_error(text: str) -> str:
+    """One line for a failure: a server's error page belongs in /mcp, not on every screen."""
+    text = str(text or "").strip()
+    code = re.match(r"HTTP (\d{3})\b", text)
+    if code:
+        return f"HTTP {code.group(1)}"
+    if re.search(r"Max retries exceeded|NameResolution|Connection refused|Failed to establish", text):
+        return "could not reach the server"
+    if re.search(r"timed out|Timeout", text):
+        return "timed out"
+    line = text.splitlines()[0] if text else ""
+    return line if len(line) <= 100 else line[:99] + "…"
+
+
 class MCPError(Exception):
     """A server was unreachable, spoke badly, or answered with a JSON-RPC error."""
 

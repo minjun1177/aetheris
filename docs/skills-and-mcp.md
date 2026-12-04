@@ -176,7 +176,10 @@ failed with `needs a login - run /mcp login <name>`. `/mcp login <name>`
 finds its authorization server from its published metadata, registers a
 client there if no `oauth.client_id` is given, and opens the login page in
 your browser (the address is printed too); the page comes back to a one-shot
-listener on 127.0.0.1. PKCE is required - a server that does not offer it is
+listener on 127.0.0.1. Over SSH, or with no display, no browser is started:
+open the printed address on your own computer, log in, and paste the address
+the browser ends on (a 127.0.0.1 page that does not load) at the `address ›`
+prompt. PKCE is required - a server that does not offer it is
 refused. Tokens are kept in `~/.aetheris/mcp-oauth.json` (owner-only, never
 readable by a tool, hidden from tool output) and refreshed when they expire.
 `/mcp logout <name>` forgets them. A server with its own `Authorization`

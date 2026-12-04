@@ -901,14 +901,21 @@ def _report_mcp_problems(failed: list) -> None:
     for problem in getattr(mcp_client.load_servers, "errors", []):
         print(f"  {S.ERR}✗ {problem}{S.R}")
     for server in failed:
-        # Wrapped rather than cut at 200: what a server says when it will not
-        # start is a missing binary, a bad token or a path that is not there,
-        # and all three read at the end of the sentence.
-        print(f"  {S.WARN}⚠ MCP server '{server.name}' failed:{S.R}")
-        for line in _wrapped(server.error):
-            print(f"  {S.MUTED}  {line}{S.R}")
+        # One line each: a remote server's error page is pages long, and
+        # `/mcp` (named below) shows the whole reason.
+        print(f"  {S.WARN}⚠ MCP server '{server.name}' failed:{S.R} "
+              f"{S.MUTED}{mcp_client.short_error(server.error)}{S.R}")
     if failed:
         print(f"  {S.MUTED}  Run {S.ACCENT}/mcp{S.MUTED} for details, {S.ACCENT}/mcp reload{S.MUTED} to retry.{S.R}\n")
+
+
+def _say_login(text: str) -> None:
+    """`/mcp login`'s lines: the address alone on its row, so it copies whole."""
+    for line in text.splitlines():
+        if line.startswith("http"):
+            print(f"\n  {S.ACCENT}{line}{S.R}\n")
+        else:
+            print(f"  {S.INFO}{line}{S.R}")
 
 
 def _ask_mcp_keys(server, names: list) -> bool:
@@ -3286,10 +3293,8 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 if server.state == "connected":
                     print(f"  {S.OK}✓ '{server.name}' connected: {len(server.tools)} tool(s).{S.R}\n")
                 else:
-                    print(f"  {S.ERR}✗ '{server.name}' is {server.state}:{S.R}")
-                    for line in _wrapped(server.error):
-                        print(f"  {S.MUTED}  {line}{S.R}")
-                    print()
+                    print(f"  {S.ERR}✗ '{server.name}' is {server.state}:{S.R} "
+                          f"{S.MUTED}{mcp_client.short_error(server.error)}{S.R}\n")
     elif sub in ("login", "logout"):
         server = mcp_client.get_server(args[0]) if args else None
         url = str((server.spec or {}).get("url") or "") if server else ""
@@ -3315,10 +3320,16 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                     oauth = bool(url) and server.error.startswith("needs a login")
                 if oauth:
                     mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
-                                    server.www_authenticate,
-                                    say=lambda text: print(f"  {S.INFO}{text}{S.R}"))
+                                    server.www_authenticate, say=_say_login,
+                                    ask=lambda: connect._ask(
+                                        f"  {S.INFO}address{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+                                        title=f"{server.name}: the address the login ended on"))
             except (mcp_oauth.OAuthError, OSError) as error:
-                print(f"  {S.ERR}✗ Login to '{server.name}' failed: {error}{S.R}\n")
+                if str(error).startswith("cancelled"):
+                    print(f"  {S.GRAY}Login cancelled.{S.R}\n")
+                else:
+                    print(f"  {S.ERR}✗ Login to '{server.name}' failed:{S.R} "
+                          f"{S.MUTED}{mcp_client.short_error(error)}{S.R}\n")
             except KeyboardInterrupt:
                 print(f"\n  {S.MUTED}Login cancelled.{S.R}\n")
             else:
@@ -3329,8 +3340,8 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                     print(f"  {S.OK}✓ Logged in; '{server.name}' connected: "
                           f"{len(server.tools)} tool(s).{S.R}\n")
                 else:
-                    print(f"  {S.WARN}⚠ Logged in, but '{server.name}' is {server.state}: "
-                          f"{server.error}{S.R}\n")
+                    print(f"  {S.WARN}⚠ Logged in, but '{server.name}' is {server.state}:{S.R} "
+                          f"{S.MUTED}{mcp_client.short_error(server.error)}{S.R}\n")
     elif sub == "resources":
         print()
         print(mcp_client.list_resources_text(args[0] if args else ""))

@@ -118,7 +118,12 @@ own, and out to a package of its own only when someone needs it there.
   dynamic registration or a configured `oauth.client_id`, PKCE in the
   browser, `resource` on every request); tokens are stored owner-only in
   `~/.aetheris/mcp-oauth.json`, hidden like the provider keys, and refreshed
-  when they expire or are refused. `/mcp logout` forgets them.
+  when they expire or are refused. `/mcp logout` forgets them. Over SSH, or
+  with no display, no browser is started - Python's fallback is a text
+  browser that took over the terminal and wiped the address - and the
+  address the person's own browser ends on is pasted in instead. A server
+  that fails says so in one line (`HTTP 403`, `could not reach the server`);
+  `/mcp` shows the reason.
 - **MCP servers that take an API key.** `${user_config.NAME}` anywhere in a
   server's entry (a header, `env`, `args`) is filled with a key typed in at
   `/mcp login <name>`, asked at the keyboard only and not shown as it is

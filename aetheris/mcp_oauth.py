@@ -25,7 +25,9 @@ import hashlib
 import http.server
 import json
 import re
+import os
 import secrets
+import sys
 import threading
 import time
 import urllib.parse
@@ -340,15 +342,48 @@ class _Callback(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def browser_here(env=None, platform: str = sys.platform) -> bool:
+    """Whether a browser opened from here would show on the person's screen.
+
+    Over SSH, or on Linux with no display, Python falls back to lynx or
+    w3m, which takes over the terminal and wipes the address just printed.
+    """
+    env = os.environ if env is None else env
+    if env.get("SSH_CONNECTION") or env.get("SSH_TTY"):
+        # X forwarding draws the browser on the person's screen; nothing else does.
+        return platform.startswith("linux") and bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+    if platform in ("win32", "darwin"):
+        return True
+    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
+def from_pasted(text: str) -> dict | None:
+    """The query of the callback address a person pasted, if it is one."""
+    text = (text or "").strip()
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(text).query or text))
+    return query if "code" in query or "error" in query else None
+
+
+def _wait(listener, deadline: float) -> None:
+    while listener.result is None and not listener.done and time.time() < deadline:
+        listener.handle_request()
+
+
 def login(url: str, options: dict | None = None, www_authenticate: str = "",
-          open_browser=webbrowser.open, say=print) -> None:
-    """Run the whole flow for the server at `url` and store its tokens."""
+          open_browser=None, say=print, ask=None) -> None:
+    """Run the whole flow for the server at `url` and store its tokens.
+
+    With no browser here (SSH), `ask()` takes the address the person's own
+    browser ended on: the callback on 127.0.0.1, which their machine cannot load.
+    """
     options = options or {}
+    if open_browser is None and browser_here():
+        open_browser = webbrowser.open
     resource, server, scope = discover(url, www_authenticate)
     scope = options.get("scope") or scope
-    # shortcut: loopback redirect only; a headless host needs the port forwarded.
     listener = http.server.HTTPServer(("127.0.0.1", int(options.get("redirect_port") or 0)), _Callback)
     listener.result = None
+    listener.done = False
     redirect_uri = f"http://127.0.0.1:{listener.server_address[1]}/callback"
     try:
         if options.get("client_id"):
@@ -366,16 +401,34 @@ def login(url: str, options: dict | None = None, www_authenticate: str = "",
             query["scope"] = scope
         address = server["authorization_endpoint"]
         address += ("&" if "?" in address else "?") + urllib.parse.urlencode(query)
-        say(f"Open this address to log in (opening it in your browser now):\n{address}")
-        try:
-            open_browser(address)
-        except Exception:
-            pass
         listener.timeout = 1
         deadline = time.time() + CALLBACK_TIMEOUT
-        while listener.result is None and time.time() < deadline:
-            listener.handle_request()
-        answer = listener.result
+        if open_browser or ask is None:
+            say(f"Open this address to log in{' (opening it in your browser now)' if open_browser else ''}:"
+                f"\n{address}")
+            try:
+                if open_browser:
+                    open_browser(address)
+            except Exception:
+                pass
+            _wait(listener, deadline)
+            answer = listener.result
+        else:
+            say(f"Open this address in a browser on your own computer to log in:\n{address}")
+            say("When you have logged in, the browser lands on a 127.0.0.1 page that does not "
+                "load. Copy that page's address and paste it here.")
+            # A forwarded port still reaches the listener; whichever comes first wins.
+            waiter = threading.Thread(target=_wait, args=(listener, deadline), daemon=True)
+            waiter.start()
+            try:
+                pasted = ask() or ""
+            finally:
+                listener.done = True
+                waiter.join(2)
+            answer = listener.result or from_pasted(pasted)
+            if answer is None:
+                raise OAuthError("that address carries no login code" if pasted.strip()
+                                 else "cancelled - no address was pasted")
     finally:
         listener.server_close()
     if answer is None:

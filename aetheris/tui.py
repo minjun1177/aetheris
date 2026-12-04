@@ -695,8 +695,12 @@ def _show_mcp(detail: str = "", only: str = ""):
             # `/mcp` is where somebody goes *because* a server failed, so this
             # is the one screen that must not hold the reason back. Four lines
             # cut a token error off before the part naming the variable to set.
-            for line in textwrap.wrap(server.error, width=wrap_width):
+            # Capped all the same: a remote server's HTML error page is no reason.
+            lines = textwrap.wrap(server.error, width=wrap_width)
+            for line in lines[:8]:
                 print(f"  {S.MUTED}│{S.R}  {S.ERR}{line}{S.R}")
+            if len(lines) > 8:
+                print(f"  {S.MUTED}│  … {len(lines) - 8} more line(s){S.R}")
         print(f"  {S.MUTED}╰─{S.R}")
 
     print(f"\n  {S.GRAY}Reload with {S.ACCENT}/mcp reload{S.GRAY} · see every tool with {S.ACCENT}/mcp tools{S.GRAY}.{S.R}\n")

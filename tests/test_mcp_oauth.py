@@ -243,6 +243,56 @@ both.close()
 check("tokens stored by URL are untouched by the key store",
       set(mcp_oauth._load()) <= {mcp_oauth.USER_CONFIG, mcp_oauth.canonical(f"{BASE}/mcp")})
 
+print("\n--- no text browser takes over the terminal ---")
+check("over SSH with no display, nothing is opened",
+      not mcp_oauth.browser_here({"SSH_CONNECTION": "1 2 3 4"}, "linux"))
+check("nor on Linux with no display", not mcp_oauth.browser_here({}, "linux"))
+check("nor on a Mac reached over SSH", not mcp_oauth.browser_here({"SSH_TTY": "/dev/pts/0"}, "darwin"))
+check("but a desktop opens one", mcp_oauth.browser_here({"DISPLAY": ":0"}, "linux")
+      and mcp_oauth.browser_here({}, "darwin") and mcp_oauth.browser_here({}, "win32"))
+
+print("\n--- over SSH the address the browser ended on is pasted in ---")
+real_here, mcp_oauth.browser_here = mcp_oauth.browser_here, lambda *a, **k: False
+shown = []
+
+
+def lands(text):
+    """The person's browser, on another machine: it follows the login, then fails to load the callback."""
+    address = next(line for text in reversed(shown) for line in text.splitlines() if line.startswith("http"))
+    return requests.get(address, allow_redirects=False, timeout=10).headers["Location"]
+
+
+try:
+    mcp_oauth.login(f"{BASE}/mcp", {}, server.www_authenticate, say=shown.append, ask=lambda: lands(""))
+    check("a pasted callback address finishes the login", mcp_oauth.has_login(f"{BASE}/mcp"))
+    check("and the person is told to paste it", any("paste" in text.lower() for text in shown), str(shown))
+    mcp_oauth.forget(f"{BASE}/mcp")
+    try:
+        mcp_oauth.login(f"{BASE}/mcp", {}, server.www_authenticate, say=shown.append, ask=lambda: "")
+        check("a blank answer cancels", False)
+    except mcp_oauth.OAuthError as error:
+        check("a blank answer cancels", "cancel" in str(error) and not mcp_oauth.has_login(f"{BASE}/mcp"),
+              str(error))
+    try:
+        mcp_oauth.login(f"{BASE}/mcp", {}, server.www_authenticate, say=shown.append,
+                        ask=lambda: "http://127.0.0.1:1/callback?code=x&state=forged")
+        check("a pasted address with another state is refused", False)
+    except mcp_oauth.OAuthError as error:
+        check("a pasted address with another state is refused", "state" in str(error), str(error))
+finally:
+    mcp_oauth.browser_here = real_here
+
+print("\n--- a failure is one short line ---")
+check("an HTTP error drops the page it came with",
+      mcp_client.short_error("HTTP 403 - <!DOCTYPE html><html>" + "x" * 1500) == "HTTP 403")
+check("an unreachable host says so",
+      mcp_client.short_error("HTTPSConnectionPool(host='a.io', port=443): Max retries exceeded with url: /mcp "
+                             "(Caused by NameResolutionError(...))") == "could not reach the server")
+check("anything else is cut to one line", len(mcp_client.short_error("y" * 500 + "\nmore")) <= 120
+      and "\n" not in mcp_client.short_error("a\nb"))
+check("a short message is kept as it is", mcp_client.short_error("needs a login - run /mcp login x")
+      == "needs a login - run /mcp login x")
+
 httpd.shutdown()
 print()
 if failures:
