@@ -225,7 +225,9 @@ spec = {t.name: t for t in __import__("aetheris.toolspec", fromlist=["TOOLS"]).T
 check("spawn_agent says how to name another provider's model",
       "provider:model" in spec["spawn_agent"].params[2].description)
 check("and offers isolation", spec["spawn_agent"].params[3].name == "isolation")
-check("the handler takes both", tools.handle_spawn_agent.__code__.co_argcount == 4)
+check("the handler takes both, and a named agent after them",
+      tools.handle_spawn_agent.__code__.co_varnames[:5]
+      == ("task", "context", "model", "isolation", "agent"))
 
 print()
 if failures:
