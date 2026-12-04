@@ -34,6 +34,21 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Vim keys in the prompt.** `/set VIM_MODE on`: Esc for normal mode, `i`
+  back to insert, and the line under the prompt says which. Shift+Tab, Ctrl+O
+  and pastes still work in insert mode.
+- **Pasting a picture.** Ctrl+V (Alt+V in Windows Terminal) reads a copied
+  image from the system clipboard and puts it in the box as `[Image #1]`; it
+  goes to the model the way `@shot.png` does. No clipboard - over SSH, or no
+  display - and the key says so and leaves the box alone.
+- **`/doctor`.** One screen of what is wrong and how to fix it: Python and the
+  version, whether the provider answers, config files that will not read or
+  wait to be trusted, MCP servers, `git`/`rg`, the clipboard, the terminal and
+  the status line command.
+- **A status line of your own.** `STATUS_LINE_COMMAND` is run with the session
+  as JSON on stdin, and its first line is drawn over the mode line. The keys
+  are Claude Code's, and with `CLAUDE_COMPAT` on (the default) Claude Code's
+  own `statusLine` from `~/.claude/settings.json` is used when this is empty.
 - **`/undo` works without git.** Outside a repository, or with `/autocommit`
   off, each write tool's files are copied to `~/.aetheris/checkpoints/` just
   before it runs, and `/undo` puts the newest checkpoint back. As with the git
