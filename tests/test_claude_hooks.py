@@ -197,7 +197,7 @@ turns = []
 
 async def fake_turn(messages):
     turns.append(len(messages))
-    return ""
+    return f"reply {len(turns)}"
 
 
 async def fake_manage(messages):
@@ -207,14 +207,17 @@ async def fake_manage(messages):
 real_turn, real_manage = app.chat_turn, app.manage_context
 app.chat_turn, app.manage_context = fake_turn, fake_manage
 conversation = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
-quiet(lambda: asyncio.run(app._stop_hooks(conversation)))
+final = []
+quiet(lambda: final.append(asyncio.run(app._stop_hooks(conversation, "first"))))
+check("_stop_hooks returns the last continuation's reply", final == ["reply 3"], str(final))
 check("the model continues three times, then the turn ends", len(turns) == 3, str(turns))
 check("each time with the reason as a user message",
       sum(1 for m in conversation if "not done" in m["content"]) == 3)
 install("Stop", script("stopok", "pass"))
 turns.clear()
-quiet(lambda: asyncio.run(app._stop_hooks(conversation)))
-check("a Stop hook that does not block changes nothing", turns == [])
+final.clear()
+quiet(lambda: final.append(asyncio.run(app._stop_hooks(conversation, "first"))))
+check("a Stop hook that does not block changes nothing", turns == [] and final == ["first"], str(final))
 app.chat_turn, app.manage_context = real_turn, real_manage
 
 print("\n--- SubagentStop ---")

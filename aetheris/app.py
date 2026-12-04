@@ -625,25 +625,27 @@ def _run_turn_end_hooks(outcome: str) -> None:
                 print(f"  {S.GRAY}{line}{S.R}")
 
 
-async def _stop_hooks(messages: list) -> None:
+async def _stop_hooks(messages: list, text: str = "") -> str:
     """Stop hooks. One that blocks gives the model its reason and the turn goes on.
 
     At most `hooks.STOP_LIMIT` blocks in a row: a hook that always says no
-    must not keep the model working forever.
+    must not keep the model working forever. Returns the final reply: `text`,
+    or the last one a continuation gave.
     """
     for blocked in range(hooks.STOP_LIMIT + 1):
         ended = hooks.run_event("Stop", {"stop_hook_active": blocked > 0})
         hooks.say(ended)
         if ended.stop or not ended.block:
-            return
+            return text
         if blocked == hooks.STOP_LIMIT:
             print(f"  {S.WARN}⚠ A Stop hook blocked {hooks.STOP_LIMIT} times in a row; "
                   f"ending the turn.{S.R}")
-            return
+            return text
         print(f"  {S.MUTED}◆ a Stop hook asks for more: {ended.reason}{S.R}")
         messages.append({"role": "user", "content": f"[Hook] A Stop hook says: {ended.reason}"})
         await manage_context(messages)
-        await chat_turn(messages)
+        text = await chat_turn(messages)
+    return text
 
 
 def _project_config_files() -> list:
@@ -4559,8 +4561,7 @@ async def run_headless(prompt: str, resume_id: str = "") -> dict:
             text = await deepthink.run(messages)
         else:
             await manage_context(messages)
-            text = await chat_turn(messages)
-            await _stop_hooks(messages)
+            text = await _stop_hooks(messages, await chat_turn(messages))
         outcome = "done"
     finally:
         calls, tools.call_log = tools.call_log, None
