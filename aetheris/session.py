@@ -528,6 +528,8 @@ def search_sessions(query: str) -> list[tuple[str, str, str]]:
         data = load_session(record["id"])
         messages = data.get("messages", []) if isinstance(data, dict) else data or []
         for message in messages:
+            if not isinstance(message, dict):
+                continue                # a hand-edited or damaged file
             text = _message_text(message)
             if (message.get("role") not in ("user", "assistant")
                     or text.startswith("[Tool Result")):

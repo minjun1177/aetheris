@@ -131,6 +131,11 @@ try:
           session.search_sessions("첫 번째")[0][0] == first)
     check("--resume does not search content", session.find_sessions("zebrafish") == [])
     check("tool results are not searched", session.search_sessions("in a file") == [])
+    atomic.write_json(os.path.join(config.SESSION_DIR, "damaged.json"), {
+        "version": 3, "title": "damaged", "model": "m", "token_history": [],
+        "updated_at": "2099-01-03T00:00:00", "messages": ["not a message", None, 3]})
+    check("a damaged message is skipped, not a crash",
+          [h[0] for h in session.search_sessions("zebrafish")] == ["talked"])
 
     print("\n--- both flags are accepted in every spelling ---")
     for spelling in ("-resume", "--resume", "-r"):

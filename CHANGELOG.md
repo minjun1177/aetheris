@@ -113,6 +113,10 @@ own, and out to a package of its own only when someone needs it there.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
   does, but it never counts towards quitting. Ctrl+O and Esc during a reply
   work on Windows too.
+- **`/undo` takes back a write a `post_tool` formatter touched.** The
+  checkpoint noted the file before the hook ran, so `/undo` refused it as
+  changed by someone else. And `/sessions` search no longer stops on a
+  session file holding something that is not a message.
 
 ## 1.3.1 - 2026-11-20
 

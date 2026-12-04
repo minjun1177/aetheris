@@ -123,6 +123,16 @@ hooks.load(force=True)
 said = hooks.after_tool("write_file", {"filepath": "x"}, "[Success] token ghp_hookshouldnotsee12345")
 check("a post_tool hook gets the result redacted, as the model does", said == "", said)
 os.environ.pop("GH_TOKEN", None)
+
+print("\n--- a formatter run as a post_tool hook is part of what /undo takes back ---")
+from aetheris import checkpoint  # noqa: E402
+write_json(hooks.user_config_file(), {"post_tool": [
+    {"match": "write_file", "command": f"{PY} -c \"open('fmt.py', 'a').write('# formatted\\n')\""}]})
+hooks.load(force=True)
+quiet(tools.dispatch_tool, "write_file", {"filepath": "fmt.py", "content": "x = 1\n"})
+check("the hook rewrote the file", open("fmt.py", encoding="utf-8").read().endswith("# formatted\n"))
+ok, message = checkpoint.undo_last()
+check("and /undo still puts it back", ok and not os.path.exists("fmt.py"), message)
 write_json(hooks.user_config_file(), {
     "pre_tool": [{"match": "write_file", "command": f"{PY} pre.py"}],
     "post_tool": [{"match": "write_file", "command": f"{PY} post.py"}],

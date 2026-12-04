@@ -3664,6 +3664,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     except KeyboardInterrupt:
         # The person stopping a tool is not a tool that went wrong. It belongs
         # to the turn loop, which knows how to end.
+        checkpoint.seal(snapshot)
         raise
     except Exception as error:
         # A handler that raises used to escape all the way to `app.cli`, where
@@ -3681,7 +3682,16 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
                   "parameters and call it again.")
     finally:
         config.POLICY_AUTO_ALLOW = False
+    try:
+        return _after_tool(function_name, arguments, result)
+    finally:
+        # After the post_tool hooks: a formatter's rewrite is part of what the
+        # call left, and /undo would otherwise refuse it as someone else's edit.
         checkpoint.seal(snapshot)
+
+
+def _after_tool(function_name: str, arguments: dict, result):
+    """What follows a tool's run: auto-commit, hooks, lint, and redaction."""
     written = _paths_written(function_name, arguments, result)
     _commit_if_changed(function_name, arguments, result)
     channel.note_write(written)
