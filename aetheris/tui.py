@@ -169,6 +169,8 @@ COMMANDS = (
                "conversation is even counted"),
     ("/exit", "Leave the chat. /quit does the same"),
     ("/update", "Whether a newer Aetheris is out, and install it if you say so"),
+    ("/doctor", "Check the install, the provider, the config files and the tools "
+                "this needs, and say how to fix what is wrong"),
 
     # -- which model answers -----------------------------------------------
     ("/connect", "Pick a provider and one of its models, step by step"),

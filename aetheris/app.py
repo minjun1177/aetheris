@@ -2530,6 +2530,13 @@ async def _cmd_usage(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+async def _cmd_doctor(chat, user_input: str, cmd: str):
+    from aetheris import doctor
+    # Off the loop: the provider probe can take its full timeout.
+    print(doctor.render(await asyncio.to_thread(doctor.checks)))
+    return _HANDLED
+
+
 async def _cmd_help(chat, user_input: str, cmd: str):
     arg = user_input[len("/help"):].strip().lower()
     if arg not in ("", "all"):
@@ -3701,6 +3708,7 @@ async def _cmd_tasks(chat, user_input: str, cmd: str):
 
 _COMMANDS = (
     (lambda cmd: cmd == "/usage", _cmd_usage),
+    (lambda cmd: cmd == "/doctor", _cmd_doctor),
     (lambda cmd: cmd == "/help" or cmd.startswith("/help "), _cmd_help),
     (lambda cmd: cmd == "/clear", _cmd_clear),
     (lambda cmd: cmd == "/models", _cmd_models),

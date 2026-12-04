@@ -10,6 +10,7 @@ The interactive terminal supports special slash commands to control options and 
 | :--- | :--- |
 | `/help` | The six commands most sessions need, and the two prefixes. `/help all` lists every command and the keys |
 | `/usage` | Token cost per turn, as an ASCII chart, plus the cumulative total and what every request pays before the conversation starts. One bar is one thing you asked for, tool calls included |
+| `/doctor` | One screen of checks: Python and version, whether the provider answers, config files that will not read or wait to be trusted, MCP servers, `git`/`rg`, the clipboard and the terminal. Each problem comes with what fixes it. Changes nothing |
 | `/model` | Show the connected provider and pick another of its models |
 | `/models` | List the models the connected provider offers |
 | `/context [tokens]` | The context window of the model in use, where the number comes from - set here, reported by the model, or `NUM_CTX` - and where compaction starts. `/context 200k` sets it for this model only; `/context default` takes it back. Kept per model, in `providers.json` |
