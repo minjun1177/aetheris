@@ -355,15 +355,16 @@ def _claude_for(event: str, subject: str) -> list:
     return chosen
 
 
-def _launch(hook: Hook, stdin: str, tool: str):
+def _launch(hook: Hook, stdin: str, tool: str, quiet: bool = False):
     from aetheris import providers
     environment = providers.child_environment()
     environment.update({"CLAUDE_PROJECT_DIR": os.getcwd(), "AETHERIS_TOOL": tool})
     if hook.plugin_root:
         environment["CLAUDE_PLUGIN_ROOT"] = hook.plugin_root
     return subprocess.Popen(
-        hook.command, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        hook.command, shell=True, stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL if quiet else subprocess.PIPE,
+        stderr=subprocess.DEVNULL if quiet else subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
         env=environment, cwd=os.getcwd(), start_new_session=os.name != "nt")
 
 
@@ -382,7 +383,7 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     """(status, stdout, stderr). Never hangs past the hook's timeout, never raises."""
     seconds = hook.timeout or max(1, int(config.HOOK_TIMEOUT))
     try:
-        process = _launch(hook, stdin, tool)
+        process = _launch(hook, stdin, tool, quiet=hook.background)
     except OSError as error:
         return 127, "", f"could not start: {error}"
     if hook.background:
@@ -392,6 +393,11 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
                 process.stdin.close()
             except (OSError, ValueError):
                 pass
+            try:
+                process.wait(timeout=seconds)       # reaped, so no zombie
+            except subprocess.TimeoutExpired:
+                _kill(process)
+                process.wait()
         threading.Thread(target=feed, daemon=True).start()
         return 0, "", ""
     try:

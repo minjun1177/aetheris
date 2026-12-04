@@ -256,6 +256,21 @@ for _ in range(50):
 check("the hook was told what is waiting",
       os.path.exists(seen) and "approval required" in open(seen, encoding="utf-8").read())
 
+print("\n--- a fire-and-forget hook is reaped and has no pipes to fill ---")
+launched = []
+real_launch = hooks._launch
+hooks._launch = lambda *a, **k: launched.append(real_launch(*a, **k)) or launched[-1]
+hooks._run_claude(hooks.Hook("Notification", "*", script("fire", "print('x' * 200000)"), "user", True, 0, "", True),
+                  json.dumps({"message": "m"}), "")
+hooks._launch = real_launch
+child = launched[0]
+check("stdout and stderr are not pipes", child.stdout is None and child.stderr is None)
+for _ in range(50):
+    if child.returncode is not None:      # set only by a wait() - the reaper's, not this test's
+        break
+    time.sleep(0.1)
+check("it finishes even when it prints a lot, and is waited for", child.returncode == 0, str(child.returncode))
+
 print("\n--- a hanging hook is cut at its timeout ---")
 install("PreToolUse", f"{PY} -c \"import time; time.sleep(60)\"", timeout=1)
 started = time.monotonic()
