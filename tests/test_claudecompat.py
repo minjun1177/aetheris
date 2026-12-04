@@ -23,8 +23,16 @@ def check(label, ok, extra=""):
 print("--- names, both ways ---")
 for claude, (ours, _) in cc.TOOLS.items():
     check(f"{claude} -> {ours}", cc.to_aetheris(claude) == ours)
-check("to_claude takes the first Claude name", cc.to_claude("spawn_agent") == "Task"
+# Claude Code renamed Task to Agent and KillShell to TaskStop; hooks written
+# today use the new names, older ones the old, and both must reach the tool.
+check("to_claude gives Claude Code's current name", cc.to_claude("spawn_agent") == "Agent"
+      and cc.to_claude("end_process") == "TaskStop"
       and cc.to_claude("run_cmd") == "Bash" and cc.to_claude("edit_file") == "Edit")
+check("the old names still map", cc.to_aetheris("Task") == "spawn_agent"
+      and cc.to_aetheris("KillShell") == "end_process" and cc.to_aetheris("KillBash") == "end_process")
+check("TaskStop's task_id and the old shell_id both reach end_process",
+      cc.input_from_hook("end_process", {"task_id": "s1"}) == {"session": "s1"}
+      and cc.input_from_hook("end_process", {"shell_id": "s2"}) == {"session": "s2"})
 check("unknown and mcp names are unchanged", cc.to_aetheris("mcp__x__y") == "mcp__x__y"
       and cc.to_claude("mcp__x__y") == "mcp__x__y" and cc.to_aetheris("run_cmd") == "run_cmd")
 
@@ -48,6 +56,9 @@ check("Edit|Write matches edit_file and write_file, not run_cmd",
       cc.matcher_matches("Edit|Write", "edit_file") and cc.matcher_matches("Edit|Write", "write_file")
       and not cc.matcher_matches("Edit|Write", "run_cmd"))
 check("the Aetheris name matches too", cc.matcher_matches("run_cmd", "run_cmd"))
+check("a matcher with the current name or the old one matches",
+      all(cc.matcher_matches(m, "spawn_agent") for m in ("Agent", "Task", "Agent|Bash"))
+      and all(cc.matcher_matches(m, "end_process") for m in ("TaskStop", "KillShell", "KillBash")))
 check("mcp__.*", cc.matcher_matches("mcp__.*", "mcp__s__t") and not cc.matcher_matches("mcp__.*", "run_cmd"))
 check("fullmatch, not search", not cc.matcher_matches("Bas", "run_cmd"))
 check("a bad regex is an exact compare", not cc.matcher_matches("Bash(", "run_cmd")

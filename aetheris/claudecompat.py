@@ -8,11 +8,17 @@ written once.
 
 import re
 
-# Claude Code name -> (Aetheris tool, {claude argument: aetheris argument})
+# Claude Code name -> (Aetheris tool, {claude argument: aetheris argument}).
+# Where Claude Code renamed a tool, its current name comes first - that is the
+# one a hook is told - and the old one, still accepted there, after it.
 TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "Bash": ("run_cmd", {"command": "command", "run_in_background": "background"}),
     "BashOutput": ("read_background", {"bash_id": "job"}),
+    # `shell_id` is TaskStop's deprecated spelling; `task_id` last, so it is
+    # the one `input_for_hook` sends.
+    "TaskStop": ("end_process", {"shell_id": "session", "task_id": "session"}),
     "KillShell": ("end_process", {"shell_id": "session"}),
+    "KillBash": ("end_process", {"shell_id": "session"}),
     "Read": ("read_file", {"file_path": "filepath", "offset": "start_line", "limit": "limit"}),
     "Write": ("write_file", {"file_path": "filepath", "content": "content"}),
     "Edit": ("edit_file", {"file_path": "filepath", "old_string": "old_content",
@@ -25,8 +31,8 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "WebSearch": ("search_web", {"query": "query"}),
     "NotebookEdit": ("edit_notebook", {"notebook_path": "filepath", "new_source": "content"}),
     "TodoWrite": ("update_todos", {"todos": "todos"}),
-    "Task": ("spawn_agent", {"prompt": "task", "subagent_type": "agent"}),
     "Agent": ("spawn_agent", {"prompt": "task", "subagent_type": "agent"}),
+    "Task": ("spawn_agent", {"prompt": "task", "subagent_type": "agent"}),
     "AskUserQuestion": ("get_user_input", {"questions": "questions"}),
     "Skill": ("use_skill", {"skill": "skill_name"}),
     "ExitPlanMode": ("submit_plan_for_approval", {}),
@@ -73,7 +79,8 @@ def input_from_hook(tool: str, updated: dict) -> dict:
 def matcher_matches(matcher: str, tool: str) -> bool:
     if matcher in ("", "*"):
         return True
-    names = (to_claude(tool), tool)
+    # Every Claude name of the tool: a matcher may use the current one or an old one.
+    names = tuple(claude for claude, (ours, _) in TOOLS.items() if ours == tool) + (tool,)
     try:
         return any(re.fullmatch(matcher, name) for name in names)
     except re.error:
