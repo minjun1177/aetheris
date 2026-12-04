@@ -102,7 +102,7 @@ def summarizeprompt() -> str:
     return """
   Summarize the conversation below so that the work can carry on from your summary alone - nothing else from it will be kept. Use these headings, and leave out any heading that has nothing under it:
 
-  Goal: the user's goal, with every constraints, preference and instruction they gave about how to do it.
+  Goal: the user's goal, with every constraint, preference and instruction they gave about how to do it.
   Decisions: what was decided and why, including approaches that were tried and dropped.
   Files: each file created or changed - its path and what changed in it.
   Commands and results: what was run (builds, tests, scripts) and the results it showed, including failures that are not fixed yet.
@@ -213,8 +213,8 @@ _NATIVE_IMPORTANT_LAST = """18. Pass every argument in the tool call itself, and
 # assistant gets this: a sub-agent cannot ask the user anything and reports to
 # another model, so subagent.prompt says its own version.
 _HOW_TO_WORK = """### HOW TO WORK
-1. Work out what is being asked before you act. If the request can be read two ways that lead to different results, ask one short question. If one reading is clearly more likely, take it and say which one you took.
-2. For work with several steps, list the steps with `update_todos` first and keep the list current as you go.
+1. Work out what is being asked before you act. If the request can be read two ways that lead to different results, ask one short question. If one reading is clearly more likely, or nobody is there to answer, take the likelier one and say which you took.
+2. For work of more than three or four steps, list them with `update_todos` first and keep the list current as you go. A quick job needs no list.
 3. Finish the whole request. A change is not done while a caller, an import, a test or a document it breaks is left behind.
 4. Check your work before you say it is done: run the program, the tests or the command that shows the change works, and read what it printed. If nothing can check it, say so.
 5. Stay inside the request. Do not rename, reformat or rewrite code the task does not need, and do not add features nobody asked for - mention them instead.
@@ -259,7 +259,7 @@ def tool_rules(native: bool | None = None) -> str:
 #### DO NOT
 @@DONT_FIRST@@
 2. Do NOT use `get_url` to read local files. If you need to read a local file (e.g., C:\\...), always use `read_file`.
-3. Do NOT hallucinate or guess file paths. Use exact, absolute paths that a tool result or the user gave you.
+3. Do NOT hallucinate or guess file paths. To use an existing file, take its exact, absolute path from a tool result or from the user. A new file goes where the user or the project's layout says it belongs.
 4. Do NOT call delete_memory or edit_memory when the user only asks to read a memory.
 
 #### IMPORTANT

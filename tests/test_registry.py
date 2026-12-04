@@ -116,7 +116,7 @@ check("the reply-language rule is written as a sentence, not 'Finally, You'",
 
 summary = systemprompt.summarizeprompt()
 check("the compaction summary keeps the user's goal and constraints",
-      "goal" in summary and "constraints" in summary)
+      "goal" in summary and "constraint" in summary)
 check("and the files touched, commands run and their results",
       "Files" in summary and "results" in summary)
 check("and what is still open, so the work picks up where it stopped",
