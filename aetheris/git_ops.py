@@ -48,6 +48,40 @@ def _cfg(name):
     return getattr(config, name)
 
 
+REDIRECTED = ("this repository's .git holds a `commondir`, which points git at another "
+              "directory's config - something only a linked worktree's git dir has. With the "
+              "sandbox on, the harness's git does not run there: a sandboxed command may have "
+              "written it. Remove .git/commondir if you did not put it there.")
+
+
+def redirected(cwd: str = None) -> bool:
+    """Whether the sandbox is on and the repository around `cwd` has a
+    top-level `.git` that `commondir` sends elsewhere (see `REDIRECTED`).
+    The sandbox keeps `.git/config` read-only and `.git` in place, but
+    `commondir` is a new file it cannot stop."""
+    if not _cfg("SANDBOX"):
+        return False
+    here = os.path.realpath(cwd or os.getcwd())
+    while True:
+        dot = os.path.join(here, ".git")
+        if os.path.isdir(dot):
+            return os.path.exists(os.path.join(dot, "commondir"))
+        if os.path.exists(dot):                 # a linked worktree's pointer file
+            return False
+        parent = os.path.dirname(here)
+        if parent == here:
+            return False
+        here = parent
+
+
+def command(*arguments, cwd: str = None) -> list | None:
+    """The argv for the harness's own git, or None when `redirected` - for the
+    callers that run it themselves (the status line, `git_status`)."""
+    if redirected(cwd):
+        return None
+    return ["git", *_sealed(), *arguments]
+
+
 def _sealed() -> tuple:
     """`-c` options that keep the repository's own hooks and fsmonitor out of
     the harness's git while the sandbox is on.
@@ -73,6 +107,8 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         # plain ASCII - a Korean file name - comes back as an octal-escaped,
         # quoted string, and `/undo` then "removed" a name that is no file
         # while the real one kept the AI's version.
+        if redirected(cwd):
+            return subprocess.CompletedProcess(("git",) + arguments, 128, "", REDIRECTED)
         return subprocess.run(("git", "-c", "core.quotePath=false") + _sealed() + arguments,
                               cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace",
@@ -86,6 +122,8 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
 
 def _git_bytes(*arguments, cwd: str = None) -> bytes | None:
     """Run git for its raw output - a blob, which need not be text. None on failure."""
+    if redirected(cwd):
+        return None
     try:
         done = subprocess.run(("git",) + _sealed() + arguments, cwd=cwd, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT,

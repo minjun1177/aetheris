@@ -21,6 +21,7 @@ everything as arguments so they can be checked on any OS.
 """
 
 import atexit
+import glob
 import os
 import shutil
 import subprocess
@@ -74,21 +75,31 @@ def writable_dirs(extra=()) -> list:
 # -- the three builders ------------------------------------------------------
 
 def protected_paths(writable) -> list:
-    """The git hooks and config inside the writable dirs, where they exist.
+    """`(kind, path)` for the git control files inside the writable dirs.
 
     The harness's own git runs outside the sandbox - auto-commit, `git_status`,
     the status line - and runs what a repository's hooks name and obeys what
     its config says (`core.fsmonitor`, filter and diff drivers). Writable, they
-    would be a way out of the sandbox, so they are kept read-only inside it.
+    would be a way out of the sandbox. `"ro"` paths are kept read-only; a
+    `"pin"` is a `.git` dir that may be written in but not removed or renamed,
+    or a fresh `.git` with a config of its own could take its place. A
+    worktree's `commondir` names where its config lives, so it is `"ro"`; a
+    top-level `.git` has none, and `git_ops` refuses one that has.
     shortcut: a submodule's config under `.git/modules` stays writable; guard it
     too if the harness ever runs git inside one.
     """
     found = []
     for directory in writable:
-        for name in ("config", "hooks"):
-            path = os.path.join(directory, ".git", name)
-            if os.path.exists(path):
-                found.append(path)
+        dot = os.path.join(directory, ".git")
+        if os.path.isfile(dot):                 # a linked worktree's pointer
+            found.append(("ro", dot))
+            continue
+        if not os.path.isdir(dot):
+            continue
+        found.append(("pin", dot))
+        found += [("ro", os.path.join(dot, name)) for name in ("config", "hooks")
+                  if os.path.exists(os.path.join(dot, name))]
+        found += [("ro", path) for path in sorted(glob.glob(os.path.join(dot, "worktrees", "*", "commondir")))]
     return found
 
 
@@ -103,8 +114,10 @@ def linux_argv(command, writable, scratch_dir: str, network: bool, protected=())
             "--bind", scratch_dir, "/tmp"]
     for directory in writable:
         argv += ["--bind", directory, directory]
-    for path in protected:
-        argv += ["--ro-bind", path, path]
+    for kind, path in protected:
+        # Bound onto itself, a dir is a mount point: it stays writable, and
+        # cannot be renamed or removed.
+        argv += ["--bind" if kind == "pin" else "--ro-bind", path, path]
     if not network:
         argv.append("--unshare-net")
     argv += ["--unshare-pid", "--die-with-parent", "--new-session", "--"]
@@ -123,10 +136,12 @@ def sbpl_profile(writable, scratch_dir: str, network: bool, protected=()) -> str
     profile = ("(version 1)(allow default)(deny file-write*)"
                f"(allow file-write* {allowed} (literal \"/dev/null\") "
                "(subpath \"/dev/fd\") (regex #\"^/dev/tty\"))")
-    if protected:
-        profile += "(deny file-write* " + " ".join(
-            f"(subpath {_quoted(p)})" if p.endswith("hooks") else f"(literal {_quoted(p)})"
-            for p in protected) + ")"
+    read_only = [p for kind, p in protected if kind == "ro"]
+    if read_only:
+        profile += "(deny file-write* " + " ".join(f"(subpath {_quoted(p)})" for p in read_only) + ")"
+    for kind, path in protected:
+        if kind == "pin":
+            profile += f"(deny file-write-unlink (literal {_quoted(path)}))"
     if not network:
         profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
     return profile
@@ -203,7 +218,8 @@ def wrap(command, writable=None) -> tuple:
     protected = protected_paths(directories)
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
-                         "protected": protected, "env_add": {"TEMP": place, "TMP": place}}
+                         # a pin is left out: a Medium .git would take git's own writes there away
+                         "protected": [p for kind, p in protected if kind == "ro"], "env_add": {"TEMP": place, "TMP": place}}
     if PLATFORM == "darwin":
         argv = mac_argv(command, directories, place, bool(config.SANDBOX_NETWORK), protected)
         return argv, {"shell": False, "env_add": {"TMPDIR": place}}

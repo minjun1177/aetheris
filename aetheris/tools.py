@@ -2315,14 +2315,20 @@ def handle_list_dir(dirpath: str) -> str:
 
 def handle_git_status() -> str:
     try:
-        res = subprocess.run(["git", "status"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
+        argv = git_ops.command("status")
+        if argv is None:
+            return f"[Error] git status refused: {git_ops.REDIRECTED}"
+        res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
         return f"[Error] git status failed: {e}"
 
 def handle_git_diff() -> str:
     try:
-        res = subprocess.run(["git", "diff"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
+        argv = git_ops.command("diff")
+        if argv is None:
+            return f"[Error] git diff refused: {git_ops.REDIRECTED}"
+        res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
         return f"[Error] git diff failed: {e}"
@@ -2444,9 +2450,8 @@ def _workspace_files(root: str) -> list:
     searched and quoted with no question asked.
     """
     try:
-        listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others",
-                                 "--exclude-standard"], cwd=root, capture_output=True,
-                                timeout=60)
+        argv = git_ops.command("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=root)
+        listed = subprocess.run(argv, cwd=root, capture_output=True, timeout=60) if argv else None
     except (OSError, subprocess.TimeoutExpired):
         listed = None
     if listed is not None and listed.returncode == 0:

@@ -201,9 +201,19 @@ run outside the sandbox**, with your full access.
 
 The harness's own git (auto-commit, `git_status`, the status line) also runs
 outside it. So a sandboxed command cannot write `.git/config` or `.git/hooks` -
-either would be run by that git later, unconfined - and while the sandbox is
-on, the harness's git ignores the repository's hooks and `core.fsmonitor`.
-`git commit` and the like still work inside the sandbox; `git config` does not.
+either would be run by that git later, unconfined - nor remove or rename `.git`
+to put another in its place (Linux and macOS). While the sandbox is on, the
+harness's git ignores the repository's hooks and `core.fsmonitor`, and will
+not run in a repository whose `.git` holds a `commondir` - a file that points
+git at another directory's config, which only a linked worktree's git dir
+should have. `git commit` and the like still work inside the sandbox;
+`git config` does not.
+
+**Important (Windows):** there `.git` itself is not pinned - labelling it
+would take git's own writes away - so a sandboxed command can still swap in
+another `.git`. Its hooks and `core.fsmonitor` are still ignored, but a filter
+or diff driver in its config would run in the harness's git. On Windows, treat
+the sandbox as a guard against mistakes, not against a hostile command.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

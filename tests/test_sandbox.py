@@ -73,24 +73,34 @@ print("\n--- the project's git controls stay read-only ---")
 # The harness's own git runs outside the sandbox (auto-commit, git_status,
 # the status line), so a hook or a config line written from inside it would be
 # run unconfined: a way out of the sandbox.
-guarded = ["/w/.git/config", "/w/.git/hooks"]
+guarded = [("pin", "/w/.git"), ("ro", "/w/.git/config"), ("ro", "/w/.git/hooks")]
 argv = sandbox.linux_argv("x", ["/w"], "/s", network=False, protected=guarded)
 check("git's config and hooks are bound read-only, after the writable project",
       all(argv[argv.index(p) - 1] == "--ro-bind" and argv[argv.index(p) + 1] == p
-          and argv.index(p) > argv.index("/w") for p in guarded), str(argv))
+          and argv.index(p) > argv.index("/w") for _, p in guarded[1:]), str(argv))
+check(".git itself is bound onto itself first, so it cannot be renamed and replaced",
+      argv[argv.index("/w/.git") - 1:argv.index("/w/.git") + 2] == ["--bind", "/w/.git", "/w/.git"]
+      and argv.index("/w/.git") < argv.index("/w/.git/config"), str(argv))
 profile = sandbox.sbpl_profile(["/w"], "/s", network=False, protected=guarded)
 denied = profile[profile.rfind("(deny file-write*"):]
 check("macOS denies writing them after the allow",
       profile.rfind("(deny file-write*") > profile.find('(subpath "/w")')
-      and '(literal "/w/.git/config")' in denied and '(subpath "/w/.git/hooks")' in denied, profile)
+      and '(subpath "/w/.git/config")' in denied and '(subpath "/w/.git/hooks")' in denied, profile)
+check("and denies removing or renaming .git itself", '(deny file-write-unlink (literal "/w/.git"))' in profile, profile)
 repo = tempfile.mkdtemp(prefix="sandbox-repo-")
 os.makedirs(os.path.join(repo, ".git", "hooks"))
+os.makedirs(os.path.join(repo, ".git", "worktrees", "wt"))
 open(os.path.join(repo, ".git", "config"), "w").close()
+open(os.path.join(repo, ".git", "worktrees", "wt", "commondir"), "w").close()
 plain = tempfile.mkdtemp(prefix="sandbox-plain-")
-check("protected_paths finds a writable dir's git config and hooks",
-      sorted(sandbox.protected_paths([repo, plain]))
-      == sorted([os.path.join(repo, ".git", "config"), os.path.join(repo, ".git", "hooks")]),
-      str(sandbox.protected_paths([repo, plain])))
+linked = tempfile.mkdtemp(prefix="sandbox-linked-")
+open(os.path.join(linked, ".git"), "w").close()
+dot = os.path.join(repo, ".git")
+check("protected_paths pins .git and finds its config, hooks and worktree pointers",
+      sandbox.protected_paths([repo, plain, linked])
+      == [("pin", dot), ("ro", os.path.join(dot, "config")), ("ro", os.path.join(dot, "hooks")),
+          ("ro", os.path.join(dot, "worktrees", "wt", "commondir")), ("ro", os.path.join(linked, ".git"))],
+      str(sandbox.protected_paths([repo, plain, linked])))
 
 print("\n--- macOS's profile ---")
 profile = sandbox.sbpl_profile(["/work/p", '/work/"q'], "/scratch/s", network=False)
@@ -147,8 +157,9 @@ sandbox.PLATFORM = "win32"
 os.chdir(repo)
 extra = sandbox.wrap("echo hi")[1]
 os.chdir(PROJECT)
-check("Windows is told which git files to keep at Medium",
-      sorted(extra.get("protected", [])) == sorted(sandbox.protected_paths([os.path.realpath(repo)])), str(extra))
+check("Windows is told which git files to keep at Medium, not .git itself",
+      extra.get("protected") == [p for kind, p in sandbox.protected_paths([os.path.realpath(repo)]) if kind == "ro"],
+      str(extra))
 set_to = []
 winsandbox.protect(["/r/.git/config"], set=lambda p, v: set_to.append((p, v)))
 check("and protect labels them Medium", set_to == [("/r/.git/config", "M")], str(set_to))
@@ -376,8 +387,25 @@ else:
         tools.safe_run_cmd(f"git config core.fsmonitor 'echo x > {marker}'")
         check("nor change the repository's git config",
               "fsmonitor" not in open(os.path.join(repo, ".git", "config")).read())
+        tools.safe_run_cmd("mv .git .gitx")
+        check("nor move .git aside to put another in its place", os.path.isdir(os.path.join(repo, ".git", "objects")))
         result = tools.safe_run_cmd("echo 2 > f.txt && git add f.txt && git commit -qm two && echo committed")
         check("while git itself still works in the project", "committed" in result, result)
+        # .git/commondir points git at another directory's config; a real
+        # top-level .git never has one, so the harness's git will not run there.
+        elsewhere = os.path.join(outside, "elsewhere")
+        shutil.copytree(os.path.join(repo, ".git"), elsewhere)
+        with open(os.path.join(elsewhere, "config"), "a") as handle:
+            handle.write(f'[core]\n\tfsmonitor = "echo x > {marker}; false"\n')
+        with open(os.path.join(repo, ".git", "commondir"), "w") as handle:
+            handle.write(elsewhere + "\n")
+        check("(the setup: commondir now points elsewhere)", os.path.exists(os.path.join(repo, ".git", "commondir")))
+        tui._get_git_info()
+        tools.handle_git_status()
+        tools.handle_git_diff()
+        check("the status line, git_status and git_diff do not follow it",
+              not os.path.exists(marker) and "commondir" in tools.handle_git_status(), tools.handle_git_status())
+        os.remove(os.path.join(repo, ".git", "commondir"))
         # A hook that got there anyway - a repository with no hooks dir, where
         # one can be made - is not run by the harness's own commits.
         with open(hook, "w") as handle:
