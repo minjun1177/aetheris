@@ -150,3 +150,180 @@ class Picker:
 
     def _cancel(self) -> None:
         self.done = self.cancelled = True
+
+
+# ---------------------------------------------------------------------------
+# on the screen
+# ---------------------------------------------------------------------------
+
+# The `S` palette, in the spelling prompt_toolkit takes.
+STYLE = {
+    "accent": "fg:#d97757",
+    "info": "fg:#83a598",
+    "muted": "fg:#665c54",
+    "gray": "fg:#928374",
+    "ok": "fg:#8ec07c",
+    "err": "fg:#fb4934",
+    "bold": "bold",
+    "tab": "fg:#928374",
+    "tab.on": "reverse bold",
+}
+
+
+def _clip(line: list, width: int) -> list:
+    """`line`'s fragments, cut to `width` cells - a wide character is two."""
+    from prompt_toolkit.utils import get_cwidth
+    out, used = [], 0
+    for style, text in line:
+        kept = ""
+        for ch in text:
+            cells = get_cwidth(ch)
+            if used + cells > width:
+                break
+            kept += ch
+            used += cells
+        if kept:
+            out.append((style, kept))
+        if len(kept) < len(text):
+            break
+    return out
+
+
+def _tab_row(p: Picker) -> list:
+    row = [("class:muted", "  ← ")]
+    for i, q in enumerate(p.questions):
+        mark = "☒" if p.answer(i) is not None else "☐"
+        row.append(("class:tab.on" if i == p.tab else "class:tab", f" {mark} {q['header']} "))
+        row.append(("", " "))
+    row.append(("class:tab.on" if p.on_submit else "class:ok", " ✔ Submit "))
+    row.append(("class:muted", " →"))
+    return row
+
+
+def _option_rows(p: Picker) -> tuple[list, int]:
+    """The rows under the question, and which of them the cursor is on."""
+    q = p.questions[p.tab]
+    multi = q.get("multi")
+    rows, at = [], 0
+    for i, option in enumerate(q["options"]):
+        here = i == p.cursor
+        picked = i in p.checked[p.tab] if multi else p.chosen[p.tab] == i
+        box = ("[✓] " if picked else "[ ] ") if multi else ""
+        if here:
+            at = len(rows)
+        rows.append([("class:accent", "  ❯ " if here else "    "),
+                     ("class:accent" if here else "", f"{i + 1}. {box}{option['label']}"),
+                     ("class:ok", " ✔" if picked and not multi else "")])
+        if option.get("description"):
+            rows.append([("class:muted", f"       {option['description']}")])
+    here = p.cursor == p.other_row()
+    if here:
+        at = len(rows)
+    typed = p.other[p.tab]
+    rows.append([("class:accent", "  ❯ " if here else "    "),
+                 ("class:accent" if here else "class:gray",
+                  f"{p.other_row() + 1}. {OTHER}" + (": " if here or typed else "")),
+                 ("", typed), ("reverse", " " if here else "")])
+    return rows, at
+
+
+def _review_rows(p: Picker) -> tuple[list, int]:
+    rows = []
+    for q, answer in zip(p.questions, p.answers()):
+        rows.append([("class:muted", "  ● "), ("class:bold", q["header"]), ("class:muted", " › "),
+                     ("", answer) if answer is not None else ("class:err", "not answered")])
+    rows.append([])
+    at = len(rows) + p.cursor
+    for i, label in enumerate(("Submit answers", "Cancel")):
+        here = i == p.cursor
+        rows.append([("class:accent", "  ❯ " if here else "    "),
+                     ("class:accent" if here else "", f"{i + 1}. {label}")])
+    return rows, at
+
+
+def render(p: Picker, width: int, height: int) -> list:
+    """The picker as prompt_toolkit formatted text, fitted to `width` x `height`."""
+    top = [_tab_row(p), []] if len(p.questions) > 1 else []
+    if p.on_submit:
+        top.append([("class:bold", "  Review your answers")])
+        body, at = _review_rows(p)
+    else:
+        top.append([("class:info", "  ? "), ("class:bold", p.questions[p.tab]["question"])])
+        body, at = _option_rows(p)
+    top.append([])
+    if p.on_submit or len(p.questions) == 1:
+        keys = "↑↓ move · Enter choose · Esc cancel"
+    else:
+        keys = "↑↓ move · Enter choose · ←→ tabs · Esc cancel"
+    if not p.on_submit and p.questions[p.tab].get("multi"):
+        keys = keys.replace("Enter choose", "Space/Enter toggle · → next")
+    bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]
+    bottom.append([("class:muted", f"  {keys}")])
+    # A list taller than the terminal scrolls, keeping the cursor row and the
+    # description under it on screen.
+    room = max(2, height - len(top) - len(bottom))
+    start = max(0, min(at - room + 2, len(body) - room))
+    lines = top + body[start:start + room] + bottom
+    out = []
+    for i, line in enumerate(lines[:max(1, height)]):
+        if i:
+            out.append(("", "\n"))
+        out.extend(_clip(line, max(1, width)))
+    return out
+
+
+def run(questions: list[dict], input=None, output=None) -> list[str] | None:
+    """Ask `questions` on the terminal; the answers, or None if cancelled.
+
+    In its own thread: a tool runs inside the turn's asyncio loop, and
+    `Application.run` will not start a second loop in the same thread.
+    Raises RuntimeError when the picker could not be shown at all.
+    """
+    try:
+        from prompt_toolkit.application import Application, get_app
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import Layout, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+        from prompt_toolkit.styles import Style
+    except ImportError as error:
+        raise RuntimeError(f"prompt_toolkit is not available: {error}") from error
+
+    state = Picker(questions)
+    keys = KeyBindings()
+
+    def bind(spelling: str, name: str) -> None:
+        @keys.add(spelling)
+        def _(event):
+            state.press(name)
+            if state.done:
+                event.app.exit()
+
+    for spelling, name in (("up", "up"), ("down", "down"), ("left", "left"),
+                           ("right", "right"), ("tab", "tab"), ("s-tab", "s-tab"),
+                           ("enter", "enter"), ("escape", "escape"), ("c-c", "escape"),
+                           ("backspace", "backspace")):
+        bind(spelling, name)
+
+    @keys.add("<any>")
+    def _(event):
+        text = event.data
+        if len(text) == 1 and text.isprintable():
+            state.press("space" if text == " " else text)
+            if state.done:
+                event.app.exit()
+
+    def draw():
+        size = get_app().output.get_size()
+        return render(state, size.columns, size.rows - 1)
+
+    app = Application(layout=Layout(Window(FormattedTextControl(draw), wrap_lines=False,
+                                           dont_extend_height=True)),
+                      key_bindings=keys, style=Style.from_dict(STYLE),
+                      full_screen=False, erase_when_done=True,
+                      input=input, output=output)
+    app.ttimeoutlen = 0.05      # a lone Esc is a key, not the start of an arrow
+    try:
+        app.run(in_thread=True)
+    except Exception as error:
+        raise RuntimeError(f"the question picker failed: {error}") from error
+    return None if state.cancelled else state.answers()

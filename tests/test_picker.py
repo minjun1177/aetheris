@@ -4,6 +4,10 @@
   digits choose, the last row is Other and is typed into in place, a
   multi-choice question toggles, several questions are tabs ending in a
   Submit tab that will not submit an unanswered question.
+- **The drawing.** `picker.render` fits the terminal: no row wider than it,
+  wide characters counted as two, and the cursor row always on screen.
+- **The run.** `picker.run` is a prompt_toolkit application, driven here
+  through a pipe.
 
 Run:  python tests/test_picker.py
 """
@@ -95,6 +99,53 @@ check("shift+tab at the first tab stays there", p.tab == 0)
 print("\n--- Esc ---")
 p = pressed(two, "down", "escape")
 check("Esc cancels the whole set", p.done and p.cancelled)
+
+print("\n--- the drawing ---")
+from prompt_toolkit.utils import get_cwidth  # noqa: E402
+
+
+def lines(fragments):
+    return "".join(text for _style, text in fragments).split("\n")
+
+
+shown = lines(picker.render(pressed(two), 80, 40))
+check("the tab row names each question and Submit",
+      "Database" in shown[0] and "Auth" in shown[0] and "Submit" in shown[0], shown[0])
+cursor_at = next((i for i, line in enumerate(shown) if "❯" in line), -1)
+check("the cursor row is marked", cursor_at >= 0 and "A" in shown[cursor_at], shown)
+check("with its description on the row under it", "about A" in shown[cursor_at + 1], shown)
+check("the Other row is there", any("Other" in line for line in shown))
+wide = [question("넓은", ("아주 긴 한국어 선택지 이름이 여기 있습니다 " * 3, "B"))]
+shown = lines(picker.render(picker.Picker(wide), 30, 40))
+check("no row is wider than the terminal, counting wide characters",
+      max(get_cwidth(line) for line in shown) <= 30, [get_cwidth(line) for line in shown])
+p = pressed([question()], "down", "down")
+shown = lines(picker.render(p, 80, 8))
+check("a short terminal keeps the cursor row on screen",
+      len(shown) <= 8 and any("❯" in line and "C" in line for line in shown), shown)
+shown = lines(picker.render(pressed(two, "enter", "right"), 80, 40))
+check("the Submit tab lists each answer and the missing one",
+      any("Database" in line and "A" in line for line in shown)
+      and any("Auth" in line and "not answered" in line for line in shown), shown)
+
+print("\n--- the run, through a pipe ---")
+from prompt_toolkit.input import create_pipe_input  # noqa: E402
+from prompt_toolkit.output import DummyOutput  # noqa: E402
+
+
+def run_with(keys, questions):
+    with create_pipe_input() as pipe:
+        pipe.send_text(keys)
+        return picker.run(questions, input=pipe, output=DummyOutput())
+
+
+check("arrow down and Enter answer it", run_with("\x1b[B\r", [question()]) == ["B"])
+check("Esc cancels", run_with("\x1b", [question()]) is None)
+check("Ctrl+C cancels", run_with("\x03", [question()]) is None)
+check("typing on Other, space included",
+      run_with("4my pick\r", [question()]) == ["my pick"])
+check("two questions and the Submit tab",
+      run_with("2\x1b[B\r\r", two) == ["B", "Key"])
 
 print()
 if failures:
