@@ -104,7 +104,9 @@ an adversary.
 **No rule reaches the harness's own controls.** The files in `~/.aetheris/` that
 decide what may run - `settings.json`, `permissions.json`, `hooks.json`,
 `mcp.json`, `trusted-configs.json` (and `providers.json`, which holds the keys) -
-are refused to every file tool, through a symlink too, whatever the rules say
+are refused to every file tool, and so are the ones that run commands here without
+a question: `~/.claude/settings.json` and a trusted plugin's `hooks/hooks.json`
+and `.mcp.json`. They are refused through a symlink too, whatever the rules say
 and even under `/automode`. Otherwise an allow on `write_file(*)` would be an
 allow on `AUTO_ALLOW`. `/set`, `/perms` and `/hooks` change them; so can you, by
 hand. A `run_cmd` that writes one is not recognised, since a command's effects

@@ -127,6 +127,12 @@ check("CLAUDE_PLUGIN_ROOT expanded in command/args/env",
       spec.get("command") == f"{alpha}/bin/run" and spec.get("args") == ["--root", alpha]
       and spec.get("env") == {"ROOT": alpha}, str(spec))
 check("beta still contributes nothing", not any("beta" in d for _, d in skills.skill_dirs()))
+# Trust is kept per name and version, not per contents: a trusted plugin's
+# hooks and servers run unasked, so no tool may rewrite them.
+from aetheris import tools
+for rel in (os.path.join("hooks", "hooks.json"), ".mcp.json"):
+    check(f"a trusted plugin's {rel} is refused to tools",
+          tools._writes_harness_control("write_file", {"filepath": os.path.join(alpha, rel)})[0] != "")
 
 print("disable, version change")
 trust.remember_plugin(found["alpha"].key, False)

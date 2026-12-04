@@ -344,6 +344,14 @@ check("and nothing ran", not os.path.exists(seen))
 config.CLAUDE_COMPAT = True
 check("on again: loaded", len(hooks.load(force=True)) == 1)
 
+print("\n--- ~/.claude/settings.json is a control file, not a document ---")
+# Its hooks run with no trust question, so a tool that may write it may run
+# anything - the reason ~/.aetheris/hooks.json is refused to every tool.
+before = open(USER_SETTINGS, encoding="utf-8").read()
+result = tool("write_file", {"filepath": USER_SETTINGS, "content": '{"hooks": {}}'})
+check("write_file to it is refused", "refused" in result and "hooks" in result, result[:200])
+check("and the file is unchanged", open(USER_SETTINGS, encoding="utf-8").read() == before)
+
 os.chdir(origin)
 print()
 if failures:

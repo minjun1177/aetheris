@@ -3611,13 +3611,19 @@ def _harness_controls() -> dict:
     vouched for. A tool writing one of them turns "may write a file" into "may
     run anything", and the approval prompt for a write said nothing of that.
     """
-    from aetheris import hooks as _hooks, trust
+    from aetheris import hooks as _hooks, plugins, trust
+    # Claude Code's user settings run their hooks here with no trust question,
+    # and a trusted plugin is trusted by name and version, not by contents.
+    claude = [("hooks", os.path.join(os.path.expanduser("~"), ".claude", "settings.json"))]
+    for plugin in plugins.active():
+        claude += [("hooks", os.path.join(plugin.root, plugins.CONVENTION["hooks"])),
+                   ("MCP servers", os.path.join(plugin.root, plugins.CONVENTION["mcp"]))]
     found = {}
     for label, path in (("settings", config.SETTINGS_FILE),
                         ("permission rules", permissions.USER_CONFIG_FILE),
                         ("hooks", _hooks.user_config_file()),
                         ("MCP servers", mcp_client.USER_CONFIG_FILE),
-                        ("trusted project files", trust.trust_file())):
+                        ("trusted project files", trust.trust_file()), *claude):
         try:
             found[_canonical(path)] = label
         except (OSError, ValueError):
