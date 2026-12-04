@@ -34,6 +34,14 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **A better working brief for the model.** The system prompt gains a
+  "How to work" section: settle what is asked, finish all of it, check it
+  by running it, stay inside the request, and end with a report that says
+  what was not checked. Retrying stops after the same error twice, the
+  safety rule names the irreversible commands it means, and a surprising
+  tool result is reported rather than smoothed over. `/compact` summaries
+  now keep the goal, decisions, files, commands and results, and next
+  steps under fixed headings, with paths and errors quoted exactly.
 - **Vim keys in the prompt.** `/set VIM_MODE on`: Esc for normal mode, `i`
   back to insert, and the line under the prompt says which. Shift+Tab, Ctrl+O
   and pastes still work in insert mode.

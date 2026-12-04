@@ -94,6 +94,36 @@ check("and rule 9 no longer tells it to avoid reading files",
 check("rule 9 sends it back to read_file after a search",
       "before you change it" in prompt and "search_in_file" in prompt)
 
+# What a small model most often gets wrong is not the call format but the
+# shape of the work: stopping halfway, calling it done without running it,
+# retrying the same failing call, and wandering outside what was asked.
+check("the prompt says how to work, not only how to call",
+      "### HOW TO WORK" in prompt)
+check("it asks for the whole task, checked, before it is called done",
+      "Finish the whole request" in prompt and "Check your work" in prompt)
+check("and for a report that separates what was checked from what was not",
+      "what you did not check" in prompt)
+check("it keeps changes to what was asked",
+      "Stay inside the request" in prompt)
+check("self-correction has a stop: the same error twice ends the retries",
+      "same error twice" in prompt)
+check("the safety rule covers irreversible commands, not only disks and registries",
+      "git push --force" in prompt and "cannot be undone" in prompt)
+check("a surprising tool result is reported, not smoothed over",
+      "Do not smooth it over" in prompt)
+check("the reply-language rule is written as a sentence, not 'Finally, You'",
+      "Finally, You" not in prompt)
+
+summary = systemprompt.summarizeprompt()
+check("the compaction summary keeps the user's goal and constraints",
+      "goal" in summary and "constraints" in summary)
+check("and the files touched, commands run and their results",
+      "Files" in summary and "results" in summary)
+check("and what is still open, so the work picks up where it stopped",
+      "Next steps" in summary)
+check("and exact paths and names rather than paraphrase",
+      "exactly" in summary)
+
 print("\n--- arguments bind the way the handlers expect ---")
 cases = [
     ("run_cmd", {"command": "ls"}, ["ls", "", ""]),
