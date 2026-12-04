@@ -98,8 +98,8 @@ working as it is.
 | `.claude/settings.json`, `.claude/settings.local.json` | the project has them | asked once, like `.hooks.json` |
 | a plugin's `hooks/hooks.json` | the plugin is trusted | per plugin |
 
-Run order: `~/.aetheris/hooks.json`, `~/.claude/settings.json`, plugins,
-`.hooks.json`, `.claude/settings.json`, `.claude/settings.local.json`. A project
+Run order: `~/.aetheris/hooks.json`, `~/.claude/settings.json`, `.hooks.json`,
+`.claude/settings.json`, `.claude/settings.local.json`, then plugins. A project
 file that is not trusted runs nothing, and a `.claude/settings.json` with no
 `hooks` in it is not a trust question at all.
 
@@ -118,8 +118,11 @@ file that is not trusted runs nothing, and a `.claude/settings.json` with no
 | `Notification` | an approval or question waits | no |
 
 `matcher` is a regex tried against Claude Code's tool name (`Bash`, `Edit`,
-`Write`, `mcp__server__tool`) and Aetheris's (`run_cmd`); empty or `*` matches
-every call. Other events are not matched.
+`Write`, `Agent`, `mcp__server__tool`), an older name it still accepts (`Task`,
+`KillShell`) and Aetheris's (`run_cmd`); empty or `*` matches every call. For
+`SessionStart` it is tried against `source`, for `PreCompact` against `trigger`
+and for `SessionEnd` against `reason`. The other events have nothing to match:
+leave their `matcher` empty, or the hook does not run.
 
 ### Input and output
 

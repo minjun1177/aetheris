@@ -34,6 +34,38 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Claude Code's hooks run here.** A `"hooks"` object in
+  `~/.claude/settings.json`, a trusted `.claude/settings.json` or
+  `settings.local.json`, or a trusted plugin is read in Claude Code's format:
+  `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SubagentStop`,
+  `SessionStart`, `SessionEnd`, `PreCompact` and `Notification`, with Claude's
+  stdin JSON, exit code 2, `decision`, `permissionDecision` and
+  `updatedInput`. A rewritten call goes through the harness's guards and the
+  permission rules again. `CLAUDE_COMPAT` (on) turns it off. See
+  `docs/hooks.md`.
+- **Claude Code's agents and plugins.** `spawn_agent` runs the agents in
+  `.claude/agents/` and `~/.claude/agents/` (`tools`, `model`), and a plugin -
+  Claude Code's installed ones or a folder added with `/plugin add` - brings
+  its skills, commands, agents, hooks and MCP servers. Nothing of a plugin is
+  used until you say yes to it, and a new version is asked about again.
+- **Claude Code's names in rules and matchers.** `Bash(git push:*)`,
+  `Edit(/src/**)`, `Read(~/.ssh/**)` and `WebFetch(domain:example.com)` mean
+  here what they mean there: `:*` is a prefix, `Edit` covers every tool that
+  writes, `//`, `~/` and `/` anchor a path, and a domain is matched against
+  the host. Hooks are told the current tool names (`Agent`, `TaskStop`) and a
+  matcher with an old one (`Task`, `KillShell`) still matches.
+- **A sandbox for what the model runs.** `/set SANDBOX on` confines
+  `run_cmd`, `run_python` and auto-verify: writes only in the project, the
+  `/add-dir` directories and a scratch dir, and no network unless
+  `SANDBOX_NETWORK` is on - bubblewrap on Linux, `sandbox-exec` on macOS, a
+  low-integrity token on Windows (no network block there). With the tool
+  missing a command is refused, never run bare. `sandbox: false` runs one
+  command outside, and always asks. A repository's `.git` config and hooks
+  stay read-only, so the harness's own git cannot be turned into a way out.
+  See `docs/running-commands.md`.
+- **Files that run commands are not for tools to write.** Besides
+  `~/.aetheris/`'s control files, `~/.claude/settings.json` and a trusted
+  plugin's `hooks/hooks.json` and `.mcp.json` are refused to every file tool.
 - **A better working brief for the model.** The system prompt gains a
   "How to work" section: settle what is asked, finish all of it, check it
   by running it, stay inside the request, and end with a report that says
