@@ -50,7 +50,8 @@ def _get_label(path: str):
 def _set_label(path: str, level) -> None:
     """Label `path` and everything under it. None means back to unlabelled,
     which `icacls` cannot spell, so it is Medium - the same behaviour."""
-    _icacls(path, "/setintegritylevel", f"(OI)(CI){level or MEDIUM}", "/T", "/C", "/Q")
+    inherit = "(OI)(CI)" if os.path.isdir(path) else ""      # a file takes no inheritance
+    _icacls(path, "/setintegritylevel", f"{inherit}{level or MEDIUM}", "/T", "/C", "/Q")
 
 
 class Labels:
@@ -231,11 +232,21 @@ class Process:
         return results.get("out"), results.get("err")
 
 
-def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None, **_ignored):
+def protect(paths, set=_set_label) -> None:
+    """Put `paths` (a repository's git hooks and config) back to Medium inside a
+    low-labelled project, so a Low process cannot write them. See
+    `sandbox.protected_paths`; the restore of the project puts them back too."""
+    for path in paths:
+        set(path, MEDIUM)
+
+
+def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None,
+          protected=(), **_ignored):
     """Start `command` at Low integrity with the three pipes the harness reads.
 
-    Labels `writable` first. `stdin` / `stdout` / `stderr` are `subprocess.PIPE`
-    or `subprocess.DEVNULL`; anything else is treated as DEVNULL.
+    Labels `writable` first, then `protected` back to Medium. `stdin` /
+    `stdout` / `stderr` are `subprocess.PIPE` or `subprocess.DEVNULL`; anything
+    else is treated as DEVNULL.
     """
     import ctypes
     import msvcrt
@@ -243,6 +254,7 @@ def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None
     from ctypes import wintypes
 
     labels().apply(writable)
+    protect(protected)
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)

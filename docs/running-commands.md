@@ -186,7 +186,7 @@ confined.
 | | |
 |---|---|
 | Reads | anywhere |
-| Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) |
+| Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) - except a repository's `.git/config` and `.git/hooks`, which stay read-only |
 | Network | blocked on Linux and macOS unless `SANDBOX_NETWORK` is on. **Not blocked on Windows** |
 
 | OS | Tool |
@@ -198,6 +198,12 @@ confined.
 **Important:** only what the model runs through `run_cmd`, `run_python` and
 auto-verify is confined. **Hooks, MCP stdio servers and linters (diagnostics)
 run outside the sandbox**, with your full access.
+
+The harness's own git (auto-commit, `git_status`, the status line) also runs
+outside it. So a sandboxed command cannot write `.git/config` or `.git/hooks` -
+either would be run by that git later, unconfined - and while the sandbox is
+on, the harness's git ignores the repository's hooks and `core.fsmonitor`.
+`git commit` and the like still work inside the sandbox; `git config` does not.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

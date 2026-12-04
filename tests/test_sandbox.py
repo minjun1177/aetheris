@@ -69,6 +69,29 @@ check("SANDBOX_NETWORK keeps the network",
 check("an argv command is passed through without a shell",
       sandbox.linux_argv(["python", "-c", "1"], ["/w"], "/s", network=False)[-4:] == ["--", "python", "-c", "1"])
 
+print("\n--- the project's git controls stay read-only ---")
+# The harness's own git runs outside the sandbox (auto-commit, git_status,
+# the status line), so a hook or a config line written from inside it would be
+# run unconfined: a way out of the sandbox.
+guarded = ["/w/.git/config", "/w/.git/hooks"]
+argv = sandbox.linux_argv("x", ["/w"], "/s", network=False, protected=guarded)
+check("git's config and hooks are bound read-only, after the writable project",
+      all(argv[argv.index(p) - 1] == "--ro-bind" and argv[argv.index(p) + 1] == p
+          and argv.index(p) > argv.index("/w") for p in guarded), str(argv))
+profile = sandbox.sbpl_profile(["/w"], "/s", network=False, protected=guarded)
+denied = profile[profile.rfind("(deny file-write*"):]
+check("macOS denies writing them after the allow",
+      profile.rfind("(deny file-write*") > profile.find('(subpath "/w")')
+      and '(literal "/w/.git/config")' in denied and '(subpath "/w/.git/hooks")' in denied, profile)
+repo = tempfile.mkdtemp(prefix="sandbox-repo-")
+os.makedirs(os.path.join(repo, ".git", "hooks"))
+open(os.path.join(repo, ".git", "config"), "w").close()
+plain = tempfile.mkdtemp(prefix="sandbox-plain-")
+check("protected_paths finds a writable dir's git config and hooks",
+      sorted(sandbox.protected_paths([repo, plain]))
+      == sorted([os.path.join(repo, ".git", "config"), os.path.join(repo, ".git", "hooks")]),
+      str(sandbox.protected_paths([repo, plain])))
+
 print("\n--- macOS's profile ---")
 profile = sandbox.sbpl_profile(["/work/p", '/work/"q'], "/scratch/s", network=False)
 check("allow default, then deny every write", "(allow default)" in profile and "(deny file-write*)" in profile)
@@ -120,6 +143,15 @@ check("macOS names sandbox-exec", ok is False and "sandbox-exec" in hint, hint)
 sandbox.PLATFORM = "freebsd"
 check("an OS with no sandbox is refused too", sandbox.available()[0] is False)
 shutil.which = real_which
+sandbox.PLATFORM = "win32"
+os.chdir(repo)
+extra = sandbox.wrap("echo hi")[1]
+os.chdir(PROJECT)
+check("Windows is told which git files to keep at Medium",
+      sorted(extra.get("protected", [])) == sorted(sandbox.protected_paths([os.path.realpath(repo)])), str(extra))
+set_to = []
+winsandbox.protect(["/r/.git/config"], set=lambda p, v: set_to.append((p, v)))
+check("and protect labels them Medium", set_to == [("/r/.git/config", "M")], str(set_to))
 sandbox.PLATFORM = real_platform
 config.SANDBOX = False
 
@@ -326,6 +358,36 @@ else:
     res = sandbox.run([sys.executable, "-c", "print('ok')"], writable=[PROJECT],
                       capture_output=True, text=True, timeout=30, cwd=PROJECT)
     check("and an allowed one returns its output", "ok" in res.stdout, str(res))
+
+    if not WINDOWS:
+        print("\n--- no way out through git ---")
+        from aetheris import git_ops
+        here = os.getcwd()
+        repo = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-git-"))
+        os.chdir(repo)
+        subprocess.run("git init -q && git config user.email t@t && git config user.name t "
+                       "&& echo 1 > f.txt && git add f.txt && git commit -qm init",
+                       shell=True, check=True)
+        marker = os.path.join(outside, "escaped.txt")
+        hook = os.path.join(repo, ".git", "hooks", "post-commit")
+        tools.safe_run_cmd(f"printf '#!/bin/sh\\necho x > {marker}\\n' > .git/hooks/post-commit "
+                           "&& chmod +x .git/hooks/post-commit")
+        check("a sandboxed command cannot plant a git hook", not os.path.exists(hook))
+        tools.safe_run_cmd(f"git config core.fsmonitor 'echo x > {marker}'")
+        check("nor change the repository's git config",
+              "fsmonitor" not in open(os.path.join(repo, ".git", "config")).read())
+        result = tools.safe_run_cmd("echo 2 > f.txt && git add f.txt && git commit -qm two && echo committed")
+        check("while git itself still works in the project", "committed" in result, result)
+        # A hook that got there anyway - a repository with no hooks dir, where
+        # one can be made - is not run by the harness's own commits.
+        with open(hook, "w") as handle:
+            handle.write(f"#!/bin/sh\necho x > {marker}\n")
+        os.chmod(hook, 0o755)
+        with open("f.txt", "w") as handle:
+            handle.write("3\n")
+        check("the harness's auto-commit still commits", bool(git_ops.auto_commit([os.path.join(repo, "f.txt")], "write_file")))
+        check("and runs no hook while the sandbox is on", not os.path.exists(marker))
+        os.chdir(here)
     config.SANDBOX = False
     config.AUTO_ALLOW = False
     shell_session.shutdown()

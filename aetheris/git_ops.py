@@ -48,6 +48,20 @@ def _cfg(name):
     return getattr(config, name)
 
 
+def _sealed() -> tuple:
+    """`-c` options that keep the repository's own hooks and fsmonitor out of
+    the harness's git while the sandbox is on.
+
+    This git runs outside the sandbox; a hook a sandboxed command managed to
+    leave would run here unconfined. `sandbox.protected_paths` keeps the
+    existing hooks dir and config read-only; this covers a repository that had
+    no hooks dir for it to protect.
+    """
+    if not _cfg("SANDBOX"):
+        return ()
+    return ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
+
+
 def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
     """Run git. Never raises: no git, or a directory that has gone, is a "no".
 
@@ -59,7 +73,7 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         # plain ASCII - a Korean file name - comes back as an octal-escaped,
         # quoted string, and `/undo` then "removed" a name that is no file
         # while the real one kept the AI's version.
-        return subprocess.run(("git", "-c", "core.quotePath=false") + arguments,
+        return subprocess.run(("git", "-c", "core.quotePath=false") + _sealed() + arguments,
                               cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace",
                               timeout=GIT_TIMEOUT, env=_environment())
@@ -73,7 +87,7 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
 def _git_bytes(*arguments, cwd: str = None) -> bytes | None:
     """Run git for its raw output - a blob, which need not be text. None on failure."""
     try:
-        done = subprocess.run(("git",) + arguments, cwd=cwd, capture_output=True,
+        done = subprocess.run(("git",) + _sealed() + arguments, cwd=cwd, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT,
                               env=_environment())
     except (OSError, ValueError, subprocess.TimeoutExpired):

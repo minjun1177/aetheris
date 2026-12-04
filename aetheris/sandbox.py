@@ -73,16 +73,38 @@ def writable_dirs(extra=()) -> list:
 
 # -- the three builders ------------------------------------------------------
 
-def linux_argv(command, writable, scratch_dir: str, network: bool) -> list:
+def protected_paths(writable) -> list:
+    """The git hooks and config inside the writable dirs, where they exist.
+
+    The harness's own git runs outside the sandbox - auto-commit, `git_status`,
+    the status line - and runs what a repository's hooks name and obeys what
+    its config says (`core.fsmonitor`, filter and diff drivers). Writable, they
+    would be a way out of the sandbox, so they are kept read-only inside it.
+    shortcut: a submodule's config under `.git/modules` stays writable; guard it
+    too if the harness ever runs git inside one.
+    """
+    found = []
+    for directory in writable:
+        for name in ("config", "hooks"):
+            path = os.path.join(directory, ".git", name)
+            if os.path.exists(path):
+                found.append(path)
+    return found
+
+
+def linux_argv(command, writable, scratch_dir: str, network: bool, protected=()) -> list:
     """`bwrap` around `command`: a string goes through `/bin/sh -c`, a list as it is.
 
     /tmp comes first so that a project that lives under it is bound over the
-    scratch dir rather than hidden by it.
+    scratch dir rather than hidden by it; `protected` comes after the writable
+    dirs, so it is read-only inside them.
     """
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--bind", scratch_dir, "/tmp"]
     for directory in writable:
         argv += ["--bind", directory, directory]
+    for path in protected:
+        argv += ["--ro-bind", path, path]
     if not network:
         argv.append("--unshare-net")
     argv += ["--unshare-pid", "--die-with-parent", "--new-session", "--"]
@@ -93,19 +115,25 @@ def _quoted(path: str) -> str:
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def sbpl_profile(writable, scratch_dir: str, network: bool) -> str:
-    """The Seatbelt profile: allow everything, then take writing back."""
+def sbpl_profile(writable, scratch_dir: str, network: bool, protected=()) -> str:
+    """The Seatbelt profile: allow everything, then take writing back.
+
+    The later rule wins, so `protected` is denied after the writable dirs."""
     allowed = " ".join(f"(subpath {_quoted(d)})" for d in [*writable, scratch_dir])
     profile = ("(version 1)(allow default)(deny file-write*)"
                f"(allow file-write* {allowed} (literal \"/dev/null\") "
                "(subpath \"/dev/fd\") (regex #\"^/dev/tty\"))")
+    if protected:
+        profile += "(deny file-write* " + " ".join(
+            f"(subpath {_quoted(p)})" if p.endswith("hooks") else f"(literal {_quoted(p)})"
+            for p in protected) + ")"
     if not network:
         profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
     return profile
 
 
-def mac_argv(command, writable, scratch_dir: str, network: bool) -> list:
-    argv = ["sandbox-exec", "-p", sbpl_profile(writable, scratch_dir, network)]
+def mac_argv(command, writable, scratch_dir: str, network: bool, protected=()) -> list:
+    argv = ["sandbox-exec", "-p", sbpl_profile(writable, scratch_dir, network, protected)]
     return argv + (["/bin/sh", "-c", command] if isinstance(command, str) else list(command))
 
 
@@ -172,13 +200,14 @@ def wrap(command, writable=None) -> tuple:
                           "Turn the sandbox off with /set SANDBOX off to run it unconfined.")
     directories = writable_dirs(writable or ())
     place = scratch()
+    protected = protected_paths(directories)
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
-                         "env_add": {"TEMP": place, "TMP": place}}
+                         "protected": protected, "env_add": {"TEMP": place, "TMP": place}}
     if PLATFORM == "darwin":
-        argv = mac_argv(command, directories, place, bool(config.SANDBOX_NETWORK))
+        argv = mac_argv(command, directories, place, bool(config.SANDBOX_NETWORK), protected)
         return argv, {"shell": False, "env_add": {"TMPDIR": place}}
-    return (linux_argv(command, directories, place, bool(config.SANDBOX_NETWORK)),
+    return (linux_argv(command, directories, place, bool(config.SANDBOX_NETWORK), protected),
             {"shell": False, "env_add": {"TMPDIR": "/tmp"}})
 
 
@@ -192,7 +221,8 @@ def popen(command, writable=None, env=None, **kwargs):
     merged.update(extra["env_add"])
     if extra.get("low_integrity"):
         from aetheris import winsandbox
-        return winsandbox.popen(command, extra["writable"], merged, **kwargs)
+        return winsandbox.popen(command, extra["writable"], merged,
+                                protected=extra.get("protected", ()), **kwargs)
     return subprocess.Popen(wrapped, shell=False, env=merged, **kwargs)
 
 
