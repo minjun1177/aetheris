@@ -39,7 +39,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_claude_hooks.py`**: Claude Code format hooks and events - exit codes and JSON output, `updatedInput`, `additionalContext`, the Stop limit, SessionStart context, timeouts, and the trust of `.claude/settings.json`.
 - **`tests/test_plugins.py`**: Plugins - Claude Code's installed plugins and local folders, enabled/scope filtering, a missing install path, trust before anything is contributed, `${CLAUDE_PLUGIN_ROOT}`, command name clashes, and `/plugin`.
 - **`tests/test_platform.py`**: Checks the waiting-for-input detection on the machine it is run on. Worth running on any new machine, and especially on Windows - see below.
-- **`tests/test_registry.py`**: Fails if the tool table, the system prompt and the handlers stop describing the same tools.
+- **`tests/test_registry.py`**: Fails if the tool table, the system prompt and the handlers stop describing the same tools, or if the prompt loses its working rules (finish the request, check the work, report what was not checked, stop retrying the same error) or the compaction summary loses its headings.
 - **`tests/test_durability.py`**: Atomic writes (including killing a writer mid-write) and the token estimate.
 - **`tests/test_deepthink.py`**: Stage sequencing, both early stops, the repeat pass and its ceiling, and that the planning stages really cannot edit.
 - **`tests/test_git_ops.py`**: Auto-commit and undo against real repositories - including that undo refuses when it would destroy something.
