@@ -1161,9 +1161,10 @@ def _collect_secret(next_key, out, windows: bool = False) -> str:
         elif windows and key in ("\x00", "\xe0"):
             next_key()
             continue
-        if key in ("", "\x04") and not typed:
+        if key in ("", "\x04"):
+            # Even mid-key: half a key handed back as typed would replace one that worked.
             raise EOFError
-        if key in ("", "\r", "\n"):
+        if key in ("\r", "\n"):
             break
         if key == "\x03":
             raise KeyboardInterrupt

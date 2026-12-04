@@ -151,8 +151,10 @@ Until it is given, the server shows as failed with `needs attacca_token - run
 remote link) and shown as `****` as you type, stored with the OAuth tokens in
 `~/.aetheris/mcp-oauth.json` against the server's name and the file that
 defines it, hidden from tool output, and filled in only when connecting, so it
-never appears in `/mcp`. `/mcp logout <name>` forgets it. A server with
-`${user_config.*}` in it uses this instead of the OAuth login. A name that
+never appears in `/mcp`. `/mcp logout <name>` forgets it, even after the
+`${user_config.*}` has been taken out of the entry. A server that still
+answers 401 once its keys are in goes on to the OAuth login below in the same
+`/mcp login`. A name that
 says where or who rather than what proves it - ending in `url`, `host`,
 `endpoint`, `base`, `region`, `user`, `id` and the like - is not a secret: it
 is typed in the clear and not hidden from tool output, so

@@ -198,6 +198,33 @@ check("another file's server of the same name is not given it", not same_name.co
 check("logout forgets the key",
       mcp_oauth.forget_user_config("keyed", keyed.config_file)
       and not mcp_oauth.user_config("keyed", keyed.config_file))
+import asyncio  # noqa: E402
+import types  # noqa: E402
+from aetheris import app  # noqa: E402
+plain = mcp_client.MCPServer("moved", {"command": "moved-server"})
+plain.config_file = keyed.config_file
+mcp_oauth.set_user_config("moved", plain.config_file, {"api_token": "old-key"})
+real_get, mcp_client.get_server = mcp_client.get_server, lambda name: plain
+try:
+    asyncio.run(app._cmd_mcp(None, "/mcp logout moved", "/mcp"))
+finally:
+    mcp_client.get_server = real_get
+check("logout forgets a key whose ${user_config} has left the entry",
+      not mcp_oauth.user_config("moved", plain.config_file))
+both = mcp_client.MCPServer("both", {"url": f"{BASE}/mcp", "headers": {"X-Tenant": "${user_config.tenant}"}})
+both.config_file = keyed.config_file
+real_ask, app.connect._ask = app.connect._ask, lambda *args, **kwargs: "acme"
+real_login = mcp_oauth.login
+mcp_oauth.login = lambda *args, **kwargs: real_login(*args, **{**kwargs, "open_browser": browser})
+mcp_client.get_server = lambda name: both
+try:
+    asyncio.run(app._cmd_mcp(types.SimpleNamespace(messages=[{"role": "system", "content": ""}]), "/mcp login both", "/mcp"))
+finally:
+    app.connect._ask, mcp_oauth.login, mcp_client.get_server = real_ask, real_login, real_get
+check("one /mcp login stores the keys and then logs in, when the server wants both",
+      both.state == "connected" and mcp_oauth.user_config("both", both.config_file) == {"tenant": "acme"},
+      both.error)
+both.close()
 check("tokens stored by URL are untouched by the key store",
       set(mcp_oauth._load()) <= {mcp_oauth.USER_CONFIG, mcp_oauth.canonical(f"{BASE}/mcp")})
 

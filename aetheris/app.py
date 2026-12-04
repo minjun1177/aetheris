@@ -3043,19 +3043,26 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
         server = mcp_client.get_server(args[0]) if args else None
         url = str((server.spec or {}).get("url") or "") if server else ""
         names = mcp_client.user_config_names(server.spec) if server else []
-        if not url and not names:
+        # Keys stay stored after their ${user_config.*} leaves the entry; logout still clears them.
+        stored = bool(server) and bool(mcp_oauth.user_config(server.name, server.config_file))
+        if not url and not names and not (sub == "logout" and stored):
             print(f"  {S.ERR}✗ Usage: /mcp {sub} <name of an http MCP server, "
                   f"or one with ${{user_config.NAME}} in it>{S.R}\n")
         elif sub == "logout":
-            keys_gone = bool(names) and mcp_oauth.forget_user_config(server.name, server.config_file)
+            keys_gone = mcp_oauth.forget_user_config(server.name, server.config_file)
             gone = (bool(url) and mcp_oauth.forget(url)) or keys_gone
             print(f"  {S.OK}✓ Forgot the login for '{server.name}'.{S.R}\n" if gone
                   else f"  {S.MUTED}'{server.name}' had no stored login.{S.R}\n")
         elif names and not _ask_mcp_keys(server, names):
             pass                    # cancelled, and already said so
         else:
+            oauth = not names
             try:
-                if not names:
+                if names:
+                    server = mcp_client.reconnect(server.name)[0]
+                    # Some servers want both: keys in the entry and an OAuth login for the 401.
+                    oauth = bool(url) and server.error.startswith("needs a login")
+                if oauth:
                     mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
                                     server.www_authenticate,
                                     say=lambda text: print(f"  {S.INFO}{text}{S.R}"))
@@ -3064,7 +3071,8 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
             except KeyboardInterrupt:
                 print(f"\n  {S.MUTED}Login cancelled.{S.R}\n")
             else:
-                server = mcp_client.reconnect(server.name)[0]
+                if oauth:
+                    server = mcp_client.reconnect(server.name)[0]
                 _refresh_system_prompt(chat.messages)
                 if server.state == "connected":
                     print(f"  {S.OK}✓ Logged in; '{server.name}' connected: "

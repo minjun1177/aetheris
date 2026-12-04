@@ -8,6 +8,7 @@ key reading is checked here with the byte streams a terminal and Windows'
 `getwch` send, and once for real through a pseudo-terminal where there is one.
 """
 import builtins
+import contextlib
 import io
 import os
 import subprocess
@@ -64,6 +65,12 @@ try:
     check("end of input on an empty line is no answer", False)
 except EOFError:
     check("end of input on an empty line is no answer", True)
+for keys in ("ab", "ab\x04"):
+    try:
+        collect(keys)
+        check(f"end of input mid-key is no answer either: {keys!r}", False)
+    except EOFError:
+        check(f"end of input mid-key is no answer either: {keys!r}", True)
 
 print("\n--- a question with fixed answers is asked again ---")
 said = iter(["", "x", "yes", "A"])
@@ -94,6 +101,18 @@ try:
 finally:
     builtins.input = real
 check("and end of input is still no answer", answer is None)
+from aetheris import connect  # noqa: E402
+said = iter(["13", "x", "2"])
+asked = []
+real_ask = tui.ask_the_driver
+tui.ask_the_driver = lambda *args, **kwargs: typed_in()
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        picked = connect._choose("Connect to", ["a", "b", "c"], str)
+finally:
+    tui.ask_the_driver = real_ask
+check("/connect's numbered list asks again on a number off the list", picked == 1 and len(asked) == 3,
+      (picked, asked))
 
 if os.name != "nt":
     print("\n--- through a real terminal ---")

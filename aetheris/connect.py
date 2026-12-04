@@ -80,17 +80,21 @@ def _choose(title: str, rows: list, formatter) -> int:
     print(f"  {S.MUTED}  0.{S.R} {S.GRAY}Cancel{S.R}\n")
     # The same list the terminal just printed, as something to tap on: a phone
     # cannot see the numbered rows above and has no business guessing them.
-    raw = _ask(f"  {S.INFO}Select{S.R} {S.MUTED}(0~{len(rows)}){S.R} {S.INFO}›{S.R} ",
-               title=title,
-               options=[(str(i), formatter(row)) for i, row in enumerate(rows, 1)]
-                       + [("0", "Cancel")])
-    if not raw or raw == "0":
-        return -1
-    try:
-        index = int(raw) - 1
-    except ValueError:
-        return -1
-    return index if 0 <= index < len(rows) else -1
+    while True:
+        raw = _ask(f"  {S.INFO}Select{S.R} {S.MUTED}(0~{len(rows)}){S.R} {S.INFO}›{S.R} ",
+                   title=title,
+                   options=[(str(i), formatter(row)) for i, row in enumerate(rows, 1)]
+                           + [("0", "Cancel")])
+        if not raw or raw == "0":
+            return -1
+        try:
+            index = int(raw) - 1
+        except ValueError:
+            index = -1
+        if 0 <= index < len(rows):
+            return index
+        # A slip of the finger is not a cancel: the whole /connect flow ended on it.
+        print(f"  {S.ERR}Answer a number from 0 to {len(rows)}.{S.R}")
 
 
 def _active_marker(problem: str) -> str:
