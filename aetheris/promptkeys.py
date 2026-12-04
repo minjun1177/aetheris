@@ -76,7 +76,7 @@ def expand_pastes(line: str) -> str:
     for label in sorted((label for label in _pastes if label in line), key=len,
                         reverse=True):
         value = _pastes[label]
-        if value.startswith("@"):
+        if label.startswith("[Image #"):
             # A mention only counts after a space: "what is this?[Image #1]".
             line = re.sub(r"(?<=\S)" + re.escape(label), lambda _: " " + value, line)
         line = line.replace(label, value)
@@ -664,13 +664,14 @@ def bindings(interrupt=None):
                 None, lambda: clipimage.grab(directory))
             if path:
                 buffer.insert_text(image_label(path))
-            elif clipimage.readers():
+            else:
                 # No picture: the text on the clipboard, as the key always meant.
+                # Text has readers of its own (`screen`), so it is always tried.
                 text = await asyncio.get_running_loop().run_in_executor(None, screen.clipboard)
                 if text:
                     insert(event, text)
-            else:
-                say("⧉ nothing here can reach the clipboard", NOTE_SECONDS)
+                elif not clipimage.readers():
+                    say("⧉ nothing here can reach the clipboard", NOTE_SECONDS)
             event.app.invalidate()
 
         event.app.create_background_task(fetch())

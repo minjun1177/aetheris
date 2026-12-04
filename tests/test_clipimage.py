@@ -99,8 +99,14 @@ line = typed_with(path, ["see ", "\x16", "\r"])
 check("ctrl+v puts the clipboard picture in the box", line == f"see {label}", repr(line))
 line = typed_with(path, ["see ", "\x1bv", "\r"])
 check("alt+v does the same (windows terminal keeps ctrl+v)", line == f"see {label}", repr(line))
-line = typed_with("", ["see ", "\x16", "\r"])
-check("no picture: the box is left as it was", line == "see ", repr(line))
+from aetheris import screen  # noqa: E402
+real_clip = screen.clipboard
+screen.clipboard = lambda: ""
+try:
+    line = typed_with("", ["see ", "\x16", "\r"])
+finally:
+    screen.clipboard = real_clip
+check("an empty clipboard: the box is left as it was", line == "see ", repr(line))
 
 line = promptkeys.expand_pastes(f"what is this?{label}")
 check("a label right after a word still becomes a mention",
@@ -117,6 +123,20 @@ finally:
     screen.clipboard, clipimage.readers = real_clip, real_readers
 check("no picture but text on the clipboard: ctrl+v pastes the text",
       line == "see copied text", repr(line))
+
+screen.clipboard = lambda: "only text"
+clipimage.readers = lambda: []
+try:
+    line = typed_with("", ["see ", "\x16", "\r"])
+finally:
+    screen.clipboard, clipimage.readers = real_clip, real_readers
+check("no image reader but a text one: ctrl+v still pastes the text",
+      line == "see only text", repr(line))
+
+long_text = "@" + "x" * 500
+pasted = promptkeys.paste_label(long_text)
+check("a long text paste that starts with @ is put back exactly",
+      promptkeys.expand_pastes(f"a{pasted}") == f"a{long_text}")
 
 print("\n--- vim mode keeps its own ctrl+v ---")
 from prompt_toolkit.enums import EditingMode  # noqa: E402
