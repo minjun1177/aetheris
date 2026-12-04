@@ -316,6 +316,14 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
         size = get_app().output.get_size()
         return render(state, size.columns, size.rows - 1)
 
+    try:
+        if output is None:
+            from aetheris import config, remote, screen
+            # Past the remote's mirror and beneath the recorder, as the main
+            # prompt is: its redraws are not what the program printed.
+            output = config.create_output(stdout=screen.beneath(remote.unmirrored_stdout()))
+    except Exception as error:
+        raise RuntimeError(f"no terminal to draw the picker on: {error}") from error
     app = Application(layout=Layout(Window(FormattedTextControl(draw), wrap_lines=False,
                                            dont_extend_height=True)),
                       key_bindings=keys, style=Style.from_dict(STYLE),

@@ -150,6 +150,29 @@ check("typing on Other, space included",
 check("two questions and the Submit tab",
       run_with("2\x1b[B\r\r", two) == ["B", "Key"])
 
+from aetheris import config, remote, screen  # noqa: E402
+seen_stdout = []
+saved = (config.create_output, remote.unmirrored_stdout, screen.beneath)
+
+
+def capture(stdout=None, **_kwargs):
+    seen_stdout.append(stdout)
+    raise OSError("no terminal in this test")
+
+
+config.create_output = capture
+remote.unmirrored_stdout = lambda: "raw terminal"
+screen.beneath = lambda stream: ("beneath", stream)
+try:
+    picker.run([question()])
+    check("a picker that cannot open its output raises RuntimeError", False)
+except RuntimeError:
+    check("a picker that cannot open its output raises RuntimeError", True)
+finally:
+    config.create_output, remote.unmirrored_stdout, screen.beneath = saved
+check("its redraws go to the terminal, past the remote mirror and the screen ledger",
+      seen_stdout == [("beneath", "raw terminal")], seen_stdout)
+
 print("\n--- get_user_input ---")
 import builtins  # noqa: E402
 import contextlib  # noqa: E402
