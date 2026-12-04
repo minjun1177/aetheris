@@ -15,6 +15,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="hooks-home-")
 os.environ["AETHERIS_HOME"] = HOME
+os.environ["HOME"] = os.environ["USERPROFILE"] = HOME   # never read the real ~/.claude
 from aetheris import config
 config.SAVE_CHAT_HISTORY = False
 config.PERMISSIONS_ENABLED = True

@@ -38,10 +38,11 @@ _cache: dict | None = None
 
 def skill_dirs() -> list[tuple[str, str]]:
     """(source label, directory) pairs, highest precedence first."""
+    from aetheris import plugins
     return [
         ("project", os.path.abspath("skills")),
         ("user", USER_SKILL_DIR),
-    ]
+    ] + plugins.contributions("skills")
 
 
 # ---------------------------------------------------------------------------

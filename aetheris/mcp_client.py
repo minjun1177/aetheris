@@ -96,6 +96,9 @@ _ENV_PATTERN = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 _USER_PATTERN = re.compile(r"\$\{user_config\.([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
+_PLUGIN_ROOT = re.compile(r"\$\{(CLAUDE_PLUGIN_ROOT)\}")
+
+
 def _expand(value, lookup=os.environ.get, pattern=_ENV_PATTERN):
     """Substitute ${VAR} / ${env:VAR} from the environment, recursively."""
     if isinstance(value, str):
@@ -776,10 +779,11 @@ def config_paths() -> list[tuple[str, str]]:
     """(source label, path) pairs, highest precedence first."""
     paths = [("project", os.path.abspath(name)) for name in PROJECT_CONFIG_FILES]
     paths.append(("user", USER_CONFIG_FILE))
-    return paths
+    from aetheris import plugins
+    return paths + plugins.contributions("mcp")
 
 
-def _read_config(path: str) -> dict:
+def _read_config(path: str, plugin: bool = False) -> dict:
     try:
         with open(path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
@@ -790,7 +794,10 @@ def _read_config(path: str) -> dict:
     except Exception as e:
         raise MCPError(f"{path}: {e}")
 
-    servers = data.get("mcpServers") or data.get("servers") or {}
+    servers = data.get("mcpServers") or data.get("servers")
+    if servers is None and plugin:      # a plugin's .mcp.json may be the bare {name: spec} table
+        servers = data
+    servers = servers or {}
     return servers if isinstance(servers, dict) else {}
 
 
@@ -823,7 +830,7 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             untrusted.append(path)
             continue
         try:
-            entries = _read_config(path)
+            entries = _read_config(path, source.startswith("plugin"))
         except MCPError as e:
             errors.append(str(e))
             continue
@@ -831,6 +838,9 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
         for name, raw in entries.items():
             if name in _servers or not isinstance(raw, dict):
                 continue          # first file wins: project overrides user
+            if source.startswith("plugin"):
+                root = os.path.dirname(path)
+                raw = _expand(raw, lambda name, as_is: root, _PLUGIN_ROOT)
             spec = _expand(raw)
             server = MCPServer(name, spec, source)
             server.config_file = path

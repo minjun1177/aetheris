@@ -14,6 +14,7 @@ import os
 from dataclasses import dataclass
 
 from aetheris import config
+from aetheris import plugins
 from aetheris import skills
 from aetheris import toolspec
 from aetheris import trust
@@ -42,7 +43,7 @@ def directories() -> list[tuple[str, str]]:
              ("user", os.path.join(home, ".aetheris", "agents"))]
     if config.CLAUDE_COMPAT:
         found.append(("user", os.path.join(home, ".claude", "agents")))
-    return found
+    return found + plugins.contributions("agents")
 
 
 def _translate(raw) -> tuple[list, list]:

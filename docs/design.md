@@ -37,6 +37,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_claudecompat.py`**: Claude Code's tool and argument names both ways, hook matchers, and permission rules written with Claude names.
 - **`tests/test_agents.py`**: Custom subagents - Claude Code agent files, discovery order, trust of project files, tool translation and restriction, model resolution, and the catalogue line.
 - **`tests/test_claude_hooks.py`**: Claude Code format hooks and events - exit codes and JSON output, `updatedInput`, `additionalContext`, the Stop limit, SessionStart context, timeouts, and the trust of `.claude/settings.json`.
+- **`tests/test_plugins.py`**: Plugins - Claude Code's installed plugins and local folders, enabled/scope filtering, a missing install path, trust before anything is contributed, `${CLAUDE_PLUGIN_ROOT}`, command name clashes, and `/plugin`.
 - **`tests/test_platform.py`**: Checks the waiting-for-input detection on the machine it is run on. Worth running on any new machine, and especially on Windows - see below.
 - **`tests/test_registry.py`**: Fails if the tool table, the system prompt and the handlers stop describing the same tools.
 - **`tests/test_durability.py`**: Atomic writes (including killing a writer mid-write) and the token estimate.

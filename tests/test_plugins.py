@@ -1,0 +1,204 @@
+"""Plugins: Claude Code's installed plugins and local folders, trust, contributions.
+
+HOME and AETHERIS_HOME are temp dirs, so the developer's real ~/.claude is never read.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOME = tempfile.mkdtemp(prefix="plugins-home-")
+os.environ["AETHERIS_HOME"] = HOME
+os.environ["HOME"] = os.environ["USERPROFILE"] = HOME
+from aetheris import config
+config.SAVE_CHAT_HISTORY = False
+config.MCP_ENABLED = False
+config.CHANNEL_ENABLED = False
+config.CLAUDE_COMPAT = True
+
+from aetheris import agents, app, commands, doctor, hooks, mcp_client, plugins, skills, trust, tui  # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
+def quiet(function, *args):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        result = function(*args)
+    return result, out.getvalue()
+
+
+PROJECT = tempfile.mkdtemp(prefix="plugins-project-")
+OTHER = tempfile.mkdtemp(prefix="plugins-other-")
+os.chdir(PROJECT)
+PROJECT = os.getcwd()
+CACHE = os.path.join(HOME, ".claude", "plugins", "cache")
+
+
+def make_plugin(root, name, version="1.0.0"):
+    write(os.path.join(root, ".claude-plugin", "plugin.json"),
+          json.dumps({"name": name, "version": version}))
+    write(os.path.join(root, "skills", f"{name}-skill", "SKILL.md"),
+          f"---\nname: {name}-skill\ndescription: from {name}\n---\nbody\n")
+    write(os.path.join(root, "commands", "deploy.md"), f"---\ndescription: {name} deploy\n---\nrun {name}\n")
+    write(os.path.join(root, "commands", f"{name}only.md"), "only here\n")
+    write(os.path.join(root, "agents", f"{name}-agent.md"),
+          f"---\nname: {name}-agent\ndescription: agent of {name}\n---\nbe {name}\n")
+    write(os.path.join(root, "hooks", "hooks.json"), json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command",
+                                       "command": "echo ${CLAUDE_PLUGIN_ROOT}"}]}]}}))
+    write(os.path.join(root, ".mcp.json"), json.dumps({"mcpServers": {f"{name}-srv": {
+        "command": "${CLAUDE_PLUGIN_ROOT}/bin/run", "args": ["--root", "${CLAUDE_PLUGIN_ROOT}"],
+        "env": {"ROOT": "${CLAUDE_PLUGIN_ROOT}"}, "disabled": True}}}))
+    return root
+
+
+alpha = make_plugin(os.path.join(CACHE, "mk", "alpha", "1.0.0"), "alpha")
+beta = make_plugin(os.path.join(CACHE, "mk", "beta", "1.0.0"), "beta")
+gamma = make_plugin(os.path.join(CACHE, "mk", "gamma", "1.0.0"), "gamma")
+missing = os.path.join(CACHE, "mk", "delta", "1.0.0")        # never created
+write(os.path.join(HOME, ".claude", "plugins", "installed_plugins.json"), json.dumps({
+    "version": 2, "plugins": {
+        "alpha@mk": [{"scope": "user", "installPath": alpha, "version": "1.0.0"}],
+        "beta@mk": [{"scope": "user", "installPath": beta, "version": "1.0.0"}],
+        "gamma@mk": [{"scope": "project", "projectPath": OTHER, "installPath": gamma,
+                      "version": "1.0.0"}],
+        "delta@mk": [{"scope": "user", "installPath": missing, "version": "1.0.0"}],
+    }}))
+write(os.path.join(HOME, ".claude", "settings.json"), json.dumps({"enabledPlugins": {
+    "alpha@mk": True, "gamma@mk": True, "delta@mk": True}}))
+
+# a project-level command (.aetheris/commands) with the same name as the plugins' `deploy`
+write(os.path.join(".aetheris", "commands", "deploy.md"), "project deploy\n")
+
+print("discovery")
+found = {p.name: p for p in plugins.discover()}
+check("enabled plugin found", "alpha" in found and found["alpha"].enabled and found["alpha"].source == "claude")
+check("disabled plugin listed but off", "beta" in found and not found["beta"].enabled)
+check("project-scope entry for another dir ignored", "gamma" not in found)
+check("missing installPath is a problem, not loaded",
+      "delta" in found and bool(found["delta"].problem))
+check("version read", found["alpha"].version == "1.0.0")
+
+print("nothing before trust")
+check("not active", plugins.active() == [])
+check("no skill dir", not any("alpha" in d for _, d in skills.skill_dirs()))
+check("no command dir", not any("alpha" in d for _, d in commands.directories()))
+check("no agent dir", not any("alpha" in d for _, d in agents.directories()))
+check("no hooks path", not any("alpha" in p for _, p in hooks.config_paths()))
+check("no mcp path", not any("alpha" in p for _, p in mcp_client.config_paths()))
+check("alpha is undecided", trust.plugin_decision(found["alpha"].key) is None)
+check("state says untrusted", plugins.state(found["alpha"]) == "untrusted")
+
+print("after trust")
+trust.remember_plugin(found["alpha"].key, True)
+check("active", [p.name for p in plugins.active()] == ["alpha"])
+check("state on", plugins.state(plugins.active()[0]) == "on")
+check("skill contributed", "alpha-skill" in skills.discover_skills(force=True))
+check("agent contributed", "alpha-agent" in agents.discover()[0])
+cmds, _ = commands.discover(tui.reserved_names())
+check("command contributed", "alphaonly" in cmds)
+check("clashing command is namespaced", "alpha:deploy" in cmds and cmds["deploy"]["source"] == "project",
+      str(sorted(cmds)))
+check("namespaced command expands", commands.expand("/alpha:deploy", tui.reserved_names())[0].startswith("run alpha"))
+hooks.load(force=True)
+mine = [h for h in hooks._hooks if h.plugin_root == alpha]
+check("hook contributed with plugin root", len(mine) == 1)
+mcp_client.load_servers(force=True)
+server = mcp_client.get_server("alpha-srv")
+spec = server.spec if server else {}
+check("mcp server contributed", server is not None)
+check("CLAUDE_PLUGIN_ROOT expanded in command/args/env",
+      spec.get("command") == f"{alpha}/bin/run" and spec.get("args") == ["--root", alpha]
+      and spec.get("env") == {"ROOT": alpha}, str(spec))
+check("beta still contributes nothing", not any("beta" in d for _, d in skills.skill_dirs()))
+
+print("disable, version change")
+trust.remember_plugin(found["alpha"].key, False)
+check("refused plugin is not active", plugins.active() == [])
+check("refusal is kept on disk", trust.plugin_decision(found["alpha"].key) is False)
+trust.remember_plugin(found["alpha"].key, True)
+make_plugin(alpha, "alpha", "2.0.0")
+check("a new version is asked about again", trust.plugin_decision("plugin:alpha@2.0.0") is None
+      and plugins.discover()[0].key != "plugin:alpha@1.0.0")
+
+print("CLAUDE_COMPAT off")
+config.CLAUDE_COMPAT = False
+check("Claude plugins ignored", [p for p in plugins.discover() if p.source == "claude"] == [])
+config.CLAUDE_COMPAT = True
+
+print("project settings and bare .mcp.json")
+write(os.path.join(".claude", "settings.json"), json.dumps({"enabledPlugins": {"beta@mk": True}}))
+check("project enabledPlugins turns a plugin on", {p.name: p.enabled for p in plugins.discover()}["beta"])
+write(os.path.join(".claude", "settings.local.json"), json.dumps({"enabledPlugins": {"beta@mk": False}}))
+check("settings.local.json overrides", not {p.name: p.enabled for p in plugins.discover()}["beta"])
+os.remove(os.path.join(".claude", "settings.local.json"))
+os.remove(os.path.join(".claude", "settings.json"))
+write(os.path.join(local_bare := tempfile.mkdtemp(prefix="plugins-bare-"), ".mcp.json"),
+      json.dumps({"bare-srv": {"command": "${CLAUDE_PLUGIN_ROOT}/x", "disabled": True}}))
+quiet(plugins.add_local, local_bare)
+trust.remember_plugin(f"plugin:{os.path.basename(local_bare)}@0", True)
+mcp_client.load_servers(force=True)
+check("bare-table .mcp.json of a plugin is read and expanded",
+      mcp_client.get_server("bare-srv") is not None
+      and mcp_client.get_server("bare-srv").spec.get("command") == f"{local_bare}/x")
+quiet(plugins.remove_local, os.path.basename(local_bare))
+
+print("local plugins and /plugin")
+local = make_plugin(os.path.join(tempfile.mkdtemp(prefix="plugins-local-"), "mine"), "mine")
+answers = []
+tui.ask_the_driver = lambda *a, **k: answers.pop(0)
+answers.append("y")
+_, out = quiet(app._plugin_command, f"add {local}")
+saved = json.load(open(os.path.join(HOME, "plugins.json")))
+check("add persists", saved == {"local": [local]}, str(saved))
+check("add asked about trust and it is active now", [p.name for p in plugins.active() if p.source == "local"] == ["mine"])
+check("trust prompt showed the hook command", "echo" in out, out[-300:])
+_, out = quiet(app._plugin_command, "")
+check("/plugin lists source and state", "mine" in out and "local" in out and "delta" in out and "problem" in out, out)
+quiet(app._plugin_command, "disable mine")
+check("disable", not any(p.name == "mine" for p in plugins.active()))
+quiet(app._plugin_command, "enable mine")
+check("enable", any(p.name == "mine" for p in plugins.active()))
+quiet(app._plugin_command, "remove mine")
+check("remove", json.load(open(os.path.join(HOME, "plugins.json"))) == {"local": []})
+_, out = quiet(app._plugin_command, "remove alpha")
+check("a Claude plugin is not removed by us", "Claude Code" in out)
+untouched = json.load(open(os.path.join(HOME, ".claude", "plugins", "installed_plugins.json")))
+check("Claude's files are never written", "alpha@mk" in untouched["plugins"])
+
+print("startup trust prompt")
+answers[:] = ["n"]
+pending = [p for p in plugins.discover() if p.name == "alpha"][0]
+trust.forget_session()
+app._settle_trust()
+check("undecided plugin asked once; refusal recorded",
+      trust.plugin_decision(pending.key) is False and answers == [])
+
+print("doctor and commands")
+lines = doctor._plugins()
+check("doctor flags the plugin with a missing install path",
+      any(l.status == "warn" and "delta" in l.name + l.detail for l in lines), str(lines))
+check("doctor in CHECKS", doctor._plugins in doctor.CHECKS)
+check("/plugin in COMMANDS", any(c[0].startswith("/plugin") for c in tui.COMMANDS))
+check("/plugin dispatched", any(m("/plugin add x") for m, _ in app._COMMANDS)
+      if hasattr(app, "_COMMANDS") else True)
+
+print()
+print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
+sys.exit(1 if failures else 0)

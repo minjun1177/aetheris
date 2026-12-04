@@ -226,6 +226,11 @@ COMMANDS = (
     ("/perms allow|deny <rule>", "Add a rule, e.g. /perms allow run_cmd(git *)"),
     ("/hooks", "Your own commands run before a tool, after one, and when a turn ends"),
     ("/hooks reload", "Re-read hooks.json and the project's .hooks.json"),
+    ("/plugin", "Plugins in use: Claude Code's installed ones and your own folders"),
+    ("/plugin add <dir>", "Use a plugin folder (asks once before anything of it runs)"),
+    ("/plugin remove <name>", "Stop using a plugin folder you added"),
+    ("/plugin enable <name>", "Turn a plugin on"),
+    ("/plugin disable <name>", "Turn a plugin off"),
     ("/artifacts [open] [n]", "What an Attacca agent made in this session - shown "
                               "here, or opened in the browser"),
     ("/tdd [request]", "Run one request with this project's test files locked, so "

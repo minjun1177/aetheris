@@ -23,6 +23,7 @@ from aetheris import git_ops
 from aetheris import checkpoint
 from aetheris import agents
 from aetheris import hooks
+from aetheris import plugins
 from aetheris import skills
 from aetheris import mcp_client
 from aetheris import mcp_oauth
@@ -706,8 +707,15 @@ def _settle_trust(ask: bool = True) -> None:
     from aetheris import trust
     pending = [(kind, path) for kind, path in _project_config_files()
                if trust.decision(path) is None]
-    if not pending:
+    newcomers = plugins.undecided()
+    if not pending and not newcomers:
         return
+    for plugin in newcomers:
+        if ask:
+            _ask_plugin(plugin)
+        else:
+            print(f"  {S.WARN}⚠ plugin {plugin.name} {plugin.version} is not trusted, so it is "
+                  f"not used. Run aetheris here once without -p to decide.{S.R}")
     for kind, path in pending:
         if not ask:
             print(f"  {S.WARN}⚠ {path} is not trusted, so its {kind} are not used. "
@@ -743,11 +751,112 @@ def _settle_trust(ask: bool = True) -> None:
             print(f"  {S.MUTED}✗ not trusted - its {kind} are not used this session{S.R}")
         if problem:
             print(f"  {S.ERR}✗ {problem}{S.R}")
-    print()
-    # Read again, now that the answers are in.
+    if pending:
+        print()
+    _reload_after_trust()
+
+
+def _reload_after_trust() -> None:
+    """Read again, now that the answers are in."""
     mcp_client.load_servers(force=True)
     permissions.load_rules(force=True)
     hooks.load(force=True)
+    skills.discover_skills(force=True)
+
+
+def _plugin_rows(plugin) -> list:
+    """What trusting a plugin lets it do, hooks first, as approval-box rows."""
+    rows = [("plugin", f"{plugin.name} {plugin.version}"), ("folder", plugin.root)]
+    hooks_file = os.path.join(plugin.root, plugins.CONVENTION["hooks"])
+    if os.path.isfile(hooks_file):
+        rows += hooks.summary(hooks_file)[1:]
+    mcp_file = os.path.join(plugin.root, plugins.CONVENTION["mcp"])
+    if os.path.isfile(mcp_file):
+        rows += _trust_summary("MCP servers", mcp_file)[1:]
+    rows.append(("provides", ", ".join(plugins.contributes(plugin)) or "nothing"))
+    return rows
+
+
+def _ask_plugin(plugin) -> bool:
+    """Ask once whether to use a plugin, and keep the answer. True when trusted."""
+    from aetheris import trust
+    print()
+    print(f"  {S.WARN}⚠  {S.BOLD}Plugin {plugin.name} {plugin.version} ({plugin.source}){S.R}")
+    rows = _plugin_rows(plugin)
+    for label, value in rows:
+        print(f"  {S.GRAY}{label}:{S.R} {value}")
+    print(f"  {S.MUTED}Trusting it runs its hooks and starts its MCP servers, as you, and "
+          f"adds its skills, commands and agents.{S.R}")
+    try:
+        answer = tui.ask_the_driver(
+            f"Use plugin {plugin.name}?", rows[:2], [("y", "Use it"), ("n", "Do not use it")],
+            f"  {S.WARN}Use this plugin? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]"
+            f" {S.WARN}›{S.R} ")
+    except KeyboardInterrupt:
+        print()
+        return False
+    trusted = (answer or "").strip().lower() in ("y", "yes")
+    problem = trust.remember_plugin(plugin.key, trusted)
+    print(f"  {S.OK}✓ plugin on{S.R}" if trusted else
+          f"  {S.MUTED}✗ plugin off - /plugin enable {plugin.name} turns it on{S.R}")
+    if problem:
+        print(f"  {S.ERR}✗ {problem}{S.R}")
+    return trusted
+
+
+def _plugin_command(rest: str) -> None:
+    """`/plugin`: list, add a folder, remove one, turn one on or off."""
+    from aetheris import trust
+    verb, _, argument = rest.strip().partition(" ")
+    verb, argument = verb.lower(), argument.strip()
+    if verb in ("", "list"):
+        found = plugins.discover()
+        print()
+        print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
+        if not found:
+            print(f"  {S.GRAY}None. /plugin add <dir> uses a folder; Claude Code's installed "
+                  f"plugins are read when CLAUDE_COMPAT is on.{S.R}")
+        for plugin in found:
+            mark = plugins.state(plugin)
+            colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
+            detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
+            print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
+                  f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
+        print()
+        return
+    if verb == "add" and argument:
+        problem = plugins.add_local(argument)
+        if problem:
+            print(f"  {S.ERR}✗ {problem}{S.R}\n")
+            return
+        path = os.path.abspath(os.path.expanduser(argument))
+        added = [p for p in plugins.discover() if p.source == "local" and p.root == path]
+        print(f"  {S.OK}✓ added {path}{S.R}")
+        if added and trust.plugin_decision(added[0].key) is None:
+            _ask_plugin(added[0])
+        _reload_after_trust()
+        print()
+        return
+    mine = [p for p in plugins.discover() if p.name == argument]
+    if verb in ("remove", "enable", "disable") and argument:
+        if not mine:
+            print(f"  {S.ERR}✗ No plugin called {argument}. /plugin lists them.{S.R}\n")
+        elif verb == "remove":
+            if mine[0].source != "local":
+                print(f"  {S.WARN}{argument} belongs to Claude Code: remove it there. "
+                      f"Aetheris never writes its files.{S.R}\n")
+            else:
+                plugins.remove_local(argument)
+                print(f"  {S.OK}✓ removed {argument}{S.R}")
+        elif not mine[0].enabled and verb == "enable":
+            print(f"  {S.WARN}{argument} is disabled in Claude Code; enable it there first.{S.R}\n")
+        else:
+            trust.remember_plugin(mine[0].key, verb == "enable")
+            print(f"  {S.OK}✓ {argument} {'on' if verb == 'enable' else 'off'}{S.R}")
+        _reload_after_trust()
+        return
+    print(f"  {S.ERR}✗ Usage: /plugin [add <dir> | remove <name> | enable <name> | "
+          f"disable <name>]{S.R}\n")
 
 
 def _connect_mcp_servers() -> list:
@@ -3352,6 +3461,11 @@ async def _cmd_hooks(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+async def _cmd_plugin(chat, user_input: str, cmd: str):
+    _plugin_command(user_input[len("/plugin"):])
+    return _HANDLED
+
+
 async def _cmd_think(chat, user_input: str, cmd: str):
     chosen = _switch(
         "/think", user_input[len("/think"):], config.SHOW_THINKING,
@@ -3803,6 +3917,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/mcp" or cmd.startswith("/mcp "), _cmd_mcp),
     (lambda cmd: cmd == "/perms" or cmd.startswith("/perms "), _cmd_perms),
     (lambda cmd: cmd == "/hooks" or cmd.startswith("/hooks "), _cmd_hooks),
+    (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin "), _cmd_plugin),
     (lambda cmd: cmd == "/think" or cmd.startswith("/think "), _cmd_think),
     (lambda cmd: cmd == "/undo", _cmd_undo),
     (lambda cmd: cmd == "/diff" or cmd.startswith("/diff "), _cmd_diff),

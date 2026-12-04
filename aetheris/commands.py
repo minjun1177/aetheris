@@ -30,8 +30,9 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 def directories() -> list:
     """(source, directory), highest precedence first. Read at call time."""
+    from aetheris import plugins
     return [("project", os.path.abspath(PROJECT_DIR)),
-            ("user", paths.state("commands"))]
+            ("user", paths.state("commands"))] + plugins.contributions("commands")
 
 
 def _read(path: str) -> tuple:
@@ -102,6 +103,8 @@ def _scan(reserved) -> tuple:
                 problems.append(f"{path}: '{stem}' is not a command name - "
                                 f"use letters, digits, - and _")
                 continue
+            if source.startswith("plugin:") and (name in reserved or name in found):
+                name = f"{source[len('plugin:'):]}:{name}"     # /plugin:command
             if name in reserved:
                 problems.append(f"{path}: /{name} is a built-in command, so this "
                                 f"file is not used")

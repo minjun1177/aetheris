@@ -1,0 +1,171 @@
+"""Plugins: Claude Code's installed plugins and local folders.
+
+A plugin is a directory with `.claude-plugin/plugin.json` and, by convention,
+`skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Two
+sources are read:
+
+* Claude Code's `~/.claude/plugins/installed_plugins.json` (version 2), filtered
+  by `enabledPlugins` in its settings files - only with `CLAUDE_COMPAT`, and
+  never written;
+* folders added with `/plugin add`, kept in `~/.aetheris/plugins.json`.
+
+A plugin runs hooks and MCP servers, so nothing from one is used until the
+person has said yes (`trust.plugin_decision`, keyed by name and version: a new
+version is asked about again). A plugin whose folder is gone is listed with a
+problem and is otherwise skipped quietly.
+"""
+
+import json
+import os
+from dataclasses import dataclass
+
+from aetheris import atomic
+from aetheris import config
+from aetheris import paths
+from aetheris import trust
+
+CONVENTION = {"skills": "skills", "commands": "commands", "agents": "agents",
+              "hooks": os.path.join("hooks", "hooks.json"), "mcp": ".mcp.json"}
+
+
+@dataclass
+class Plugin:
+    name: str
+    version: str
+    root: str
+    source: str                 # "claude" | "local"
+    enabled: bool = True        # Claude Code's switch; a local plugin is always enabled
+    problem: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"plugin:{self.name}@{self.version}"
+
+
+def _json(path: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def local_file() -> str:
+    return paths.state("plugins.json")
+
+
+def _manifest(root: str) -> dict:
+    for name in (os.path.join(".claude-plugin", "plugin.json"), "plugin.json"):
+        data = _json(os.path.join(root, name))
+        if data:
+            return data
+    return {}
+
+
+def _enabled_map() -> dict:
+    """`enabledPlugins` from Claude Code's settings; a later file overrides an earlier."""
+    merged: dict = {}
+    for path in (os.path.join(os.path.expanduser("~"), ".claude", "settings.json"),
+                 os.path.abspath(os.path.join(".claude", "settings.json")),
+                 os.path.abspath(os.path.join(".claude", "settings.local.json"))):
+        table = _json(path).get("enabledPlugins")
+        if isinstance(table, dict):
+            merged.update({str(k): v is True for k, v in table.items()})
+    return merged
+
+
+def _same(left, right) -> bool:
+    return bool(left) and bool(right) and os.path.normcase(os.path.realpath(str(left))) \
+        == os.path.normcase(os.path.realpath(str(right)))
+
+
+def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "") -> Plugin:
+    manifest = _manifest(root) if os.path.isdir(root) else {}
+    version = str(manifest.get("version") or fallback or "0")
+    problem = "" if os.path.isdir(root) else f"{root} is not there"
+    return Plugin(name, version, root, source, enabled, problem)
+
+
+def discover() -> list[Plugin]:
+    """Every plugin that applies to this project, trusted or not. Never raises."""
+    found: list[Plugin] = []
+    if config.CLAUDE_COMPAT:
+        home = os.path.expanduser("~")
+        installed = _json(os.path.join(home, ".claude", "plugins", "installed_plugins.json"))
+        enabled = _enabled_map()
+        table = installed.get("plugins")
+        for key, entries in (table.items() if isinstance(table, dict) else ()):
+            for entry in entries if isinstance(entries, list) else ():
+                if not isinstance(entry, dict) or not isinstance(entry.get("installPath"), str):
+                    continue
+                if entry.get("scope", "user") != "user" and not _same(entry.get("projectPath"),
+                                                                     os.getcwd()):
+                    continue
+                found.append(_build(str(key).split("@")[0], entry["installPath"], "claude",
+                                    enabled.get(str(key), False), str(entry.get("version") or "")))
+                break
+    listed = _json(local_file()).get("local")
+    for path in listed if isinstance(listed, list) else ():
+        if isinstance(path, str):
+            found.append(_build(_manifest(path).get("name") or os.path.basename(path.rstrip("/\\")),
+                                path, "local", True))
+    return found
+
+
+def state(plugin: Plugin) -> str:
+    """problem | off | untrusted | on."""
+    if plugin.problem:
+        return "problem"
+    if not plugin.enabled or trust.plugin_decision(plugin.key) is False:
+        return "off"
+    return "on" if trust.plugin_decision(plugin.key) is True else "untrusted"
+
+
+def active() -> list[Plugin]:
+    return [p for p in discover() if state(p) == "on"]
+
+
+def undecided() -> list[Plugin]:
+    return [p for p in discover() if state(p) == "untrusted"]
+
+
+def contributes(plugin: Plugin) -> list[str]:
+    return [kind for kind, rel in CONVENTION.items()
+            if os.path.exists(os.path.join(plugin.root, rel))]
+
+
+def contributions(kind: str) -> list[tuple[str, str]]:
+    """(source label, path) of what trusted plugins contribute, e.g. dirs("skills")."""
+    return [(f"plugin:{p.name}", os.path.join(p.root, CONVENTION[kind])) for p in active()]
+
+
+def add_local(path: str) -> str:
+    """Record a plugin folder. "" on success, otherwise what is wrong."""
+    path = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isdir(path):
+        return f"{path} is not a folder"
+    listed = _json(local_file()).get("local")
+    listed = [p for p in listed if isinstance(p, str)] if isinstance(listed, list) else []
+    if path not in listed:
+        listed.append(path)
+    return _save_local(listed)
+
+
+def remove_local(name: str) -> bool:
+    """Forget the local plugin called `name`. False when there is none."""
+    mine = [p for p in discover() if p.source == "local" and p.name == name]
+    if not mine:
+        return False
+    keep = [p.root for p in discover() if p.source == "local" and p.name != name]
+    _save_local(keep)
+    return True
+
+
+def _save_local(listed: list) -> str:
+    try:
+        paths.ensure_home()
+        atomic.write_json(local_file(), {"local": listed})
+    except Exception as error:
+        return f"{local_file()} could not be written ({error})"
+    return ""

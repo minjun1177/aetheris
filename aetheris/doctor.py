@@ -117,6 +117,16 @@ def _mcp() -> list:
     return lines
 
 
+def _plugins() -> list:
+    from aetheris import plugins
+    found = plugins.discover()
+    lines = [Line("warn", f"plugin {p.name}", p.problem, "/plugin remove it, or reinstall it")
+             for p in found if p.problem]
+    if found:
+        lines.insert(0, Line("ok", "plugins", f"{len(plugins.active())} in use of {len(found)}", ""))
+    return lines
+
+
 _TOOLS = (
     ("git", "warn", "/undo and auto-commit need it: install git"),
     ("rg", "warn", "search is faster with ripgrep: install ripgrep"),
@@ -161,7 +171,7 @@ def _status_line() -> list:
     return [Line("ok", "statusline", command, "")]
 
 
-CHECKS = [_python, _version, _provider, _config_files, _mcp, _external_tools,
+CHECKS = [_python, _version, _provider, _config_files, _mcp, _plugins, _external_tools,
           _clipboard, _terminal, _status_line]
 
 

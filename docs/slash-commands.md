@@ -67,6 +67,10 @@ Two prefixes act on the message itself rather than being commands:
 | `/perms deny <rule>` | Add a deny rule |
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
+| `/plugin` | List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
+| `/plugin add <dir>` | Use a plugin folder; kept in `~/.aetheris/plugins.json`. Asks once before anything of it runs |
+| `/plugin remove <name>` | Stop using a plugin folder you added (Claude Code's own are never touched) |
+| `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris |
 | `/agents` | Show the other harnesses running in this project, what they hold, and what has been said |
 | `/agents defined` | List the sub-agents defined by agent files (`.claude/agents`, `.aetheris/agents`) |
 | `/agents say <text>` | Say something to all of them yourself |

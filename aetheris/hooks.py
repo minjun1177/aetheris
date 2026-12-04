@@ -76,7 +76,8 @@ def config_paths() -> list:
     found.append(("project", os.path.abspath(PROJECT_CONFIG_FILE)))
     for name in ("settings.json", "settings.local.json"):
         found.append(("claude-project", os.path.abspath(os.path.join(".claude", name))))
-    return found
+    from aetheris import plugins
+    return found + plugins.contributions("hooks")
 
 
 def defines_hooks(path: str) -> bool:

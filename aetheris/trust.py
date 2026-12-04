@@ -105,8 +105,41 @@ def remember(path: str, trusted: bool) -> str:
         return ""
     try:
         paths.ensure_home()
-        atomic.write_json(trust_file(), {"files": files}, private=True)
+        atomic.write_json(trust_file(), {"files": files, "plugins": _plugins()}, private=True)
     except Exception as error:          # the answer still holds for the session
+        return f"{trust_file()} could not be written ({error})"
+    return ""
+
+
+def _plugins() -> dict:
+    import json
+    try:
+        with open(trust_file(), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    table = data.get("plugins") if isinstance(data, dict) else None
+    return table if isinstance(table, dict) else {}
+
+
+def plugin_decision(key: str):
+    """True, False or None (never asked) for `plugin:<name>@<version>`.
+
+    Unlike a file, a plugin's "no" is kept on disk: it is asked about once, and
+    `/plugin enable` is how a person changes their mind.
+    """
+    saved = _plugins().get(key)
+    return saved if isinstance(saved, bool) else None
+
+
+def remember_plugin(key: str, trusted: bool) -> str:
+    """Record the answer for a plugin. "" on success, otherwise what went wrong."""
+    table = _plugins()
+    table[key] = bool(trusted)
+    try:
+        paths.ensure_home()
+        atomic.write_json(trust_file(), {"files": _load(), "plugins": table}, private=True)
+    except Exception as error:
         return f"{trust_file()} could not be written ({error})"
     return ""
 

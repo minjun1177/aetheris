@@ -87,6 +87,17 @@ most serious first, and change nothing.
 
 ---
 
+## Plugins
+
+A plugin is a folder with `.claude-plugin/plugin.json` (`name`, `version`) and, optionally, `skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Each of those is added after your own: skills, commands, agents, hooks and MCP servers work as if they were in the usual places. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder in its hook commands and MCP configs. A plugin command whose name is already taken is called `/<plugin>:<command>`.
+
+Two sources:
+
+- **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. Aetheris never writes these files.
+- **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
+
+A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version changes, Aetheris shows its hook commands and MCP servers and asks once; the answer is kept in `trusted-configs.json`. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
+
 ## MCP Servers
 
 [MCP](https://modelcontextprotocol.io) is the standard way to hand an assistant
