@@ -145,10 +145,12 @@ failure).
   muted, `#928374` gray, `#8ec07c` ok, `#fb4934` err). Layout:
   `Window(FormattedTextControl(...), wrap_lines=False)`.
   `Application(full_screen=False, erase_when_done=True)` with
-  `KeyBindings` mapping to `press`, and `<any>` for text. Esc needs
-  `ttimeoutlen` set low (0.05) so a bare Esc does not wait. Ctrl+C →
+  `KeyBindings` mapping to `press`, and `<any>` for text. prompt_toolkit's
+  default `ttimeoutlen` (0.5s) is kept: the 0.05 first planned here made an
+  arrow whose bytes arrive apart (ssh, tmux) read as Esc and cancel every
+  answer, so a lone Esc waits half a second and the hint offers Ctrl+C first. Ctrl+C →
   cancelled. The hint line under the body: `↑↓ move · Enter choose ·
-  ←→ tabs · Esc cancel` (drop "←→ tabs" for one question, and say
+  ←→ tabs · Ctrl+C/Esc cancel` (drop "←→ tabs" for one question, and say
   "Space/Enter toggle" on multi questions).
 
 - [ ] **Step 4: Run it.** → passes.

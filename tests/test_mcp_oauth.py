@@ -183,6 +183,15 @@ check("with it, it connects", keyed.connect(), keyed.error)
 keyed.close()
 check("the key never sits in the spec", "typed-key" not in json.dumps(keyed.spec))
 check("it is hidden from tool output", "typed-key" not in vault.redact("key typed-key here"))
+from aetheris import config as cfg  # noqa: E402
+cfg.SECRET_MIN_LENGTH, kept_min = 6, cfg.SECRET_MIN_LENGTH
+mcp_oauth.set_user_config("short", keyed.config_file, {"api_token": "k7short"})
+try:
+    check("a key shorter than 8 is hidden once SECRET_MIN_LENGTH allows it",
+          "k7short" not in vault.redact("key k7short here"))
+finally:
+    cfg.SECRET_MIN_LENGTH = kept_min
+    mcp_oauth.forget_user_config("short", keyed.config_file)
 check("a name that says where, not what proves it, is not a secret",
       [n for n in ("server_url", "api_base", "client_id", "region", "URL", "api_token", "key",
                    "secret", "urlkey") if mcp_oauth.is_secret(n)]

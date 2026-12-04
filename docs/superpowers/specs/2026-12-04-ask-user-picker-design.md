@@ -40,7 +40,7 @@ people already know.
        One file, no server; fine for a single node
     3. Other: █
 
-  ↑↓ move · Enter choose · ←→ tabs · Esc cancel
+  ↑↓ move · Enter choose · ←→ tabs · Ctrl+C/Esc cancel
 ```
 
 Once answered, the widget is erased and one line per question stays in the

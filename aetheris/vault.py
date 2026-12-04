@@ -56,11 +56,6 @@ FILENAMES = (".env", ".env.local", ".env.development", ".env.production",
              ".env.test", ".envrc")
 NEVER = ("example", "sample", "template", "dist", "default")
 
-# A value shorter than this is not worth hiding and is dangerous to hide: a
-# `.env` with `ENV=dev` would otherwise turn every "dev" in every tool result
-# into a placeholder.
-MIN_LENGTH = 8
-
 # ...and neither is a value that is plainly not a secret, however long.
 _NOT_SECRET = frozenset((
     "true", "false", "yes", "no", "on", "off", "none", "null", "nil",
@@ -228,7 +223,10 @@ def own() -> dict:
         found = {**found, **mcp_oauth.credentials()}
     except Exception:
         pass
-    return {label: value for label, value in found.items() if len(value) >= MIN_LENGTH}
+    # The same floor as a `.env` value: shorter is a word like "dev", and
+    # hiding it would rewrite every tool result that mentions it.
+    shortest = max(1, int(_cfg("SECRET_MIN_LENGTH")))
+    return {label: value for label, value in found.items() if len(value) >= shortest}
 
 
 # Names in the person's environment that hold a credential. `run_cmd` keeps

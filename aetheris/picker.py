@@ -252,9 +252,9 @@ def render(p: Picker, width: int, height: int) -> list:
         body, at = _option_rows(p)
     top.append([])
     if p.on_submit or len(p.questions) == 1:
-        keys = "↑↓ move · Enter choose · Esc cancel"
+        keys = "↑↓ move · Enter choose · Ctrl+C/Esc cancel"
     else:
-        keys = "↑↓ move · Enter choose · ←→ tabs · Esc cancel"
+        keys = "↑↓ move · Enter choose · ←→ tabs · Ctrl+C/Esc cancel"
     if not p.on_submit and p.questions[p.tab].get("multi"):
         keys = keys.replace("Enter choose", "Space/Enter toggle · → next")
     bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]

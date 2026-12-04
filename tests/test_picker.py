@@ -131,6 +131,10 @@ check("the Submit tab lists each answer and the missing one",
       any("Database" in line and "A" in line for line in shown)
       and any("Auth" in line and "not answered" in line for line in shown), shown)
 
+shown = lines(picker.render(pressed([question()]), 80, 40))
+check("the hint offers Ctrl+C first: Esc waits half a second for an arrow's bytes",
+      "Ctrl+C/Esc cancel" in shown[-1], shown[-1])
+
 print("\n--- the run, through a pipe ---")
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402
