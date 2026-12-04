@@ -312,6 +312,14 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
             if state.done:
                 event.app.exit()
 
+    @keys.add("<bracketed-paste>")
+    def _(event):
+        if not state.on_submit and state.cursor == state.other_row():
+            # Into Other as typed text; a pasted line break is a space.
+            for ch in event.data.replace("\r\n", " ").replace("\n", " ").replace("\r", " "):
+                if ch.isprintable():
+                    state.press("space" if ch == " " else ch)
+
     def draw():
         size = get_app().output.get_size()
         return render(state, size.columns, size.rows - 1)

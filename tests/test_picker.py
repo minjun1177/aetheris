@@ -138,13 +138,17 @@ from prompt_toolkit.output import DummyOutput  # noqa: E402
 
 def run_with(keys, questions):
     with create_pipe_input() as pipe:
-        pipe.send_text(keys)
+        # A trailing Esc: a picker the keys left waiting cancels - a failure,
+        # not a test that hangs. Once it has answered, the Esc is never read.
+        pipe.send_text(keys + "\x1b")
         return picker.run(questions, input=pipe, output=DummyOutput())
 
 
 check("arrow down and Enter answer it", run_with("\x1b[B\r", [question()]) == ["B"])
 check("Esc cancels", run_with("\x1b", [question()]) is None)
 check("Ctrl+C cancels", run_with("\x03", [question()]) is None)
+check("a paste goes into Other whole",
+      run_with("4\x1b[200~pasted text\x1b[201~\r", [question()]) == ["pasted text"])
 check("typing on Other, space included",
       run_with("4my pick\r", [question()]) == ["my pick"])
 check("two questions and the Submit tab",
@@ -192,6 +196,30 @@ check("the old what_do/prompt form still works, with a default header",
       [o["label"] for o in items[0]["options"]] == ["x", "y"] and items[0]["header"] == "Q1",
       items)
 
+items = tools._normalise_questions(None, None, "just a sentence?")
+check("questions given as one string is a free-text question",
+      items == [{"question": "just a sentence?", "header": "Q1", "options": [], "multi": False}],
+      items)
+saved_out = sys.__stdout__
+
+
+class _Pipe(io.StringIO):
+    def isatty(self):
+        return False
+
+
+class _Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+sys.__stdout__ = _Pipe()
+saved_in, sys.stdin = sys.stdin, _Tty()
+try:
+    check("no picker when the output is a pipe, even from a terminal", not tools._can_pick())
+finally:
+    sys.__stdout__, sys.stdin = saved_out, saved_in
+
 asked = {"q": [{"question": "q", "header": "H", "multiSelect": True, "options": ["A", "B"]}]}
 real_run, real_can, real_input = picker.run, tools._can_pick, builtins.input
 
@@ -230,6 +258,14 @@ try:
 finally:
     builtins.input = real_input
 check("numbered multi-choice takes numbers separated by commas", result == "A, B", result)
+said_in = iter([",", "2"])
+builtins.input = lambda prompt="": next(said_in)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = tools.handle_get_input(questions=asked["q"])
+finally:
+    builtins.input = real_input
+check("and a bare comma is asked again, not taken as an empty answer", result == "B", result)
 
 if os.name != "nt":
     print("\n--- through a real terminal, from inside a running event loop ---")

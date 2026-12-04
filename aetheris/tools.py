@@ -2089,7 +2089,7 @@ def _normalise_questions(what_do, prompt, questions) -> list[dict]:
                 items.append({"question": text, "header": header, "options": options,
                               "multi": multi})
     elif isinstance(questions, str) and questions.strip():
-        items.append({"question": questions.strip(), "options": []})
+        items.append({"question": questions.strip(), "header": "", "options": [], "multi": False})
 
     if not items:
         # The old form: one question in `what_do`, its choices in `prompt`.
@@ -2115,7 +2115,9 @@ def _can_pick() -> bool:
     """Whether the arrow-key picker can be shown: a terminal here, driven from here."""
     try:
         return (config.PROMPT_TOOLKIT_AVAILABLE and not config.SUBAGENT_DEPTH
-                and bool(sys.stdin) and sys.stdin.isatty() and not _driven_remotely())
+                and bool(sys.stdin) and sys.stdin.isatty()
+                and bool(sys.__stdout__) and sys.__stdout__.isatty()
+                and not _driven_remotely())
     except Exception:
         return False
 
@@ -2177,7 +2179,10 @@ def _ask_one(item: dict, index: int, total: int) -> str | None:
         if not options:
             return raw
         if multi:
-            return _from_numbers(raw, options)
+            picked = _from_numbers(raw, options)
+            if picked:
+                return picked
+            continue
         if raw.isdigit():
             choice = int(raw)
             if 1 <= choice <= len(options):
