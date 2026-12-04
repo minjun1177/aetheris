@@ -49,7 +49,7 @@ def agent_file(name, description="does a job", tools_line="", model="", body="BO
     return head + f"---\n{body}\n"
 
 
-work = tempfile.mkdtemp(prefix="agents-work-")
+work = os.path.realpath(tempfile.mkdtemp(prefix="agents-work-"))   # macOS: /var is /private/var
 os.chdir(work)
 P_AET = os.path.join(work, ".aetheris", "agents")
 P_CLA = os.path.join(work, ".claude", "agents")

@@ -258,7 +258,7 @@ else:
         result = tools.safe_run_cmd(f'echo x > "{marker}"')
         shutil.which = real_which
         check("with the tool hidden the call is refused, with the hint, and never run bare",
-              "[Error]" in result and "install" in result and not os.path.exists(marker), result)
+              "[Error]" in result and "not available" in result and not os.path.exists(marker), result)
 
     result = tools.safe_run_cmd('echo inside > inside.txt && echo done')
     check("a write inside the project works", os.path.isfile(os.path.join(PROJECT, "inside.txt")), result)
@@ -344,7 +344,10 @@ else:
         job.wait(20)
         check("and finishes with its output", "from-background" in job.output(), job.output())
     ticker = os.path.join(PROJECT, "ticker.txt")
-    tools.safe_run_cmd(f'{py} -c "import time\nwhile True:\n    open(\'ticker.txt\', \'a\').write(\'x\')\n    time.sleep(0.1)"', "", True)
+    # In a file, not `-c`: cmd.exe ends a command line at its first newline.
+    with open(os.path.join(PROJECT, "tick.py"), "w", encoding="utf-8") as f:
+        f.write("import time\nwhile True:\n    open('ticker.txt', 'a').write('x')\n    time.sleep(0.1)\n")
+    tools.safe_run_cmd(f'{py} tick.py', "", True)
     time.sleep(1.0)
     job = background.jobs()[-1]
     tools.handle_end_process(job.id)
@@ -352,7 +355,7 @@ else:
     size = os.path.getsize(ticker) if os.path.exists(ticker) else -1
     time.sleep(1.0)
     check("end_process stops the whole tree inside the sandbox",
-          size > 0 and os.path.getsize(ticker) == size, f"{size} -> {os.path.getsize(ticker)}")
+          size > 0 and os.path.getsize(ticker) == size, f"{size} -> {os.path.exists(ticker) and os.path.getsize(ticker)}")
 
     print("\n--- run_python and auto-verify ---")
     config.SANDBOX = True
