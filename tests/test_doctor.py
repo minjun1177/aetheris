@@ -72,6 +72,57 @@ finally:
 check("missing git is reported with a fix",
       any(line.name == "git" and line.status != "ok" and line.fix for line in lines))
 
+print("\n--- the network paths ---")
+import threading  # noqa: E402
+from aetheris import providers  # noqa: E402
+
+
+class Stalled:
+    name, label, model = "fake", "Fake", "m"
+
+    def ready(self):
+        return ""
+
+    def list_models(self):
+        time.sleep(30)
+
+
+class Refusing(Stalled):
+    def list_models(self):
+        raise ConnectionError("refused")
+
+
+real_current, real_timeout = providers.current, doctor.PROBE_TIMEOUT
+doctor.PROBE_TIMEOUT = 0.3
+doctor._probe = True
+try:
+    providers.current = Stalled
+    started = time.monotonic()
+    found = [line for line in doctor._provider() if line.name == "provider"]
+    took = time.monotonic() - started
+    check("a provider that never answers is a fail, on time",
+          found and found[0].status == "fail" and took < 2, f"{found} {took:.1f}s")
+    stuck = [t for t in threading.enumerate() if t.is_alive() and not t.daemon
+             and t is not threading.main_thread()]
+    check("and the stalled probe cannot hold the program open at exit", not stuck, repr(stuck))
+    providers.current = Refusing
+    found = doctor._provider()
+    check("a provider that refuses is a fail with the reason",
+          found[0].status == "fail" and "refused" in found[0].detail, repr(found))
+finally:
+    providers.current, doctor.PROBE_TIMEOUT = real_current, real_timeout
+
+with open(update.STATE_FILE, "w", encoding="utf-8") as handle:
+    json.dump({"checked": 0, "latest": ""}, handle)
+real_latest = update.latest
+update.latest = lambda timeout=0: (_ for _ in ()).throw(OSError("no network"))
+try:
+    found = doctor._version()
+finally:
+    update.latest = real_latest
+check("PyPI unreachable is a warning, not a crash",
+      found[0].status == "warn" and "no network" in found[0].detail, repr(found))
+
 shown = doctor.render(lines)
 check("render shows each name and every fix",
       all(line.name in shown for line in lines)

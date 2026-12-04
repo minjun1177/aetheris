@@ -107,26 +107,46 @@ def _clean(text: str, width: int) -> str:
     return "".join(out) + ("\x1b[0m" if "\x1b[" in "".join(out) else "")
 
 
+def _reap(process) -> None:
+    try:
+        process.wait(timeout=1)
+    except Exception:
+        pass
+
+
 def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:
     """The command's first line, made safe to draw; "" if it failed. Never raises."""
     global last_error
     from aetheris import providers
     try:
-        done = subprocess.run(command_line, shell=True, input=json.dumps(data),
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout,
-                              env=providers.child_environment(), cwd=os.getcwd())
-    except subprocess.TimeoutExpired:
-        last_error = f"'{command_line}' took longer than {timeout:g}s"
-        return ""
+        process = subprocess.Popen(
+            command_line, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            env=providers.child_environment(), cwd=os.getcwd(),
+            # Its own group, so a timeout takes what the shell started with it.
+            start_new_session=(os.name != "nt"),
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     except Exception as error:
         last_error = f"'{command_line}' could not start: {error}"
         return ""
-    if done.returncode != 0:
-        last_error = f"'{command_line}' exited {done.returncode}"
+    try:
+        stdout, _ = process.communicate(json.dumps(data), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        from aetheris import shell_session
+        shell_session.kill_process_tree(process)
+        _reap(process)
+        last_error = f"'{command_line}' took longer than {timeout:g}s"
+        return ""
+    except Exception as error:
+        from aetheris import shell_session
+        shell_session.kill_process_tree(process)
+        last_error = f"'{command_line}' failed: {error}"
+        return ""
+    if process.returncode != 0:
+        last_error = f"'{command_line}' exited {process.returncode}"
         return ""
     last_error = ""
-    first = (done.stdout or "").splitlines()[0] if (done.stdout or "").strip() else ""
+    first = (stdout or "").splitlines()[0] if (stdout or "").strip() else ""
     return _clean(first, max(10, shutil.get_terminal_size().columns - 2))
 
 

@@ -102,6 +102,39 @@ check("alt+v does the same (windows terminal keeps ctrl+v)", line == f"see {labe
 line = typed_with("", ["see ", "\x16", "\r"])
 check("no picture: the box is left as it was", line == "see ", repr(line))
 
+line = promptkeys.expand_pastes(f"what is this?{label}")
+check("a label right after a word still becomes a mention",
+      mentions.expand(line)[2] == [path], repr(line))
+
+from aetheris import screen  # noqa: E402
+real_clip = screen.clipboard
+screen.clipboard = lambda: "copied text"
+real_readers = clipimage.readers
+clipimage.readers = lambda: [["fake-reader"]]
+try:
+    line = typed_with("", ["see ", "\x16", "\r"])
+finally:
+    screen.clipboard, clipimage.readers = real_clip, real_readers
+check("no picture but text on the clipboard: ctrl+v pastes the text",
+      line == "see copied text", repr(line))
+
+print("\n--- vim mode keeps its own ctrl+v ---")
+from prompt_toolkit.enums import EditingMode  # noqa: E402
+config.VIM_MODE = True
+out = []
+with create_pipe_input() as pipe:
+    session = PromptSession(input=pipe, output=DummyOutput(), editing_mode=EditingMode.VI,
+                            key_bindings=promptkeys.bindings())
+    thread = threading.Thread(target=lambda: out.append(session.prompt("> ")), daemon=True)
+    thread.start()
+    for keys in ("abc", "\x1b", "0", "\x16", "l", "d", "\r"):
+        time.sleep(0.2)
+        pipe.send_text(keys)
+    thread.join(5)
+config.VIM_MODE = False
+check("normal-mode ctrl+v is visual block, not a picture",
+      bool(out) and out[0] in ("c", "bc"), repr(out))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

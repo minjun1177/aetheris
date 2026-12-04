@@ -48,6 +48,13 @@ started = time.monotonic()
 check("a command that hangs shows nothing",
       statusline.run(f'{PY} -c "import time; time.sleep(5)"', {}, timeout=0.5) == "")
 check("and is given up on quickly", time.monotonic() - started < 3)
+if os.name != "nt":
+    import subprocess  # noqa: E402
+    marker = f"orphan-check-{os.getpid()}"
+    statusline.run(f'sh -c "sleep 37 # {marker}" ; echo done', {}, timeout=0.5)
+    time.sleep(0.3)
+    left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
+    check("a command that times out leaves nothing running", not left, repr(left))
 check("a failing command shows nothing",
       statusline.run(f'{PY} -c "import sys; print(1); sys.exit(3)"', {}) == "")
 shown = statusline.run(f'{PY} -c "print(chr(27)+\'[2J\'+chr(27)+\'[1mbold\'+chr(7))"', {})

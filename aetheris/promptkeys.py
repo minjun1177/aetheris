@@ -75,7 +75,11 @@ def expand_pastes(line: str) -> str:
     """
     for label in sorted((label for label in _pastes if label in line), key=len,
                         reverse=True):
-        line = line.replace(label, _pastes[label])
+        value = _pastes[label]
+        if value.startswith("@"):
+            # A mention only counts after a space: "what is this?[Image #1]".
+            line = re.sub(r"(?<=\S)" + re.escape(label), lambda _: " " + value, line)
+        line = line.replace(label, value)
     return line
 
 
@@ -627,6 +631,7 @@ def bindings(interrupt=None):
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.key_binding.bindings.mouse import load_mouse_bindings
     from prompt_toolkit.keys import Keys
+    from prompt_toolkit.filters import vi_navigation_mode, vi_selection_mode
 
     stock = {binding.keys[0]: binding.handler for binding in load_mouse_bindings().bindings}
     keys = KeyBindings()
@@ -645,7 +650,8 @@ def bindings(interrupt=None):
     # a reader can take seconds, and the prompt must keep drawing meanwhile.
     # Not Alt+V in vim mode: there Esc is normal mode, and a binding that starts
     # with it would hold every Esc waiting for a `v`.
-    @keys.add("c-v")
+    # Not Ctrl+V in vi normal or visual mode either: there it is visual block.
+    @keys.add("c-v", filter=~(vi_navigation_mode | vi_selection_mode))
     @keys.add("escape", "v", filter=config.Condition(lambda: not config.VIM_MODE))
     def picture(event):
         buffer = event.current_buffer
@@ -658,7 +664,12 @@ def bindings(interrupt=None):
                 None, lambda: clipimage.grab(directory))
             if path:
                 buffer.insert_text(image_label(path))
-            elif not clipimage.readers():
+            elif clipimage.readers():
+                # No picture: the text on the clipboard, as the key always meant.
+                text = await asyncio.get_running_loop().run_in_executor(None, screen.clipboard)
+                if text:
+                    insert(event, text)
+            else:
                 say("⧉ nothing here can reach the clipboard", NOTE_SECONDS)
             event.app.invalidate()
 

@@ -6,9 +6,9 @@ thing that breaks. Read-only: nothing here changes a setting or a file.
 Later features add their own checks by appending to `CHECKS`.
 """
 
-import concurrent.futures
 import shutil
 import sys
+import threading
 import time
 from collections import namedtuple
 
@@ -21,6 +21,28 @@ PROBE_TIMEOUT = 5.0
 VERSION_TIMEOUT = 3.0
 
 _probe = True           # set by `checks`: whether the provider is really asked
+
+
+def _within(call, seconds: float):
+    """`call()`'s result, the exception it raised, or None if it took too long.
+
+    A daemon thread rather than an executor: a pool's worker is joined at exit,
+    so a provider that never answers would hold `/exit` for as long as it hangs.
+    """
+    box = []
+    worker = threading.Thread(target=lambda: box.append(_attempt(call)), daemon=True,
+                              name="doctor-probe")
+    worker.start()
+    worker.join(seconds)
+    return box[0] if box else None
+
+
+def _attempt(call):
+    try:
+        call()
+        return True
+    except BaseException as error:
+        return error
 
 
 def _python() -> list:
@@ -57,16 +79,12 @@ def _provider() -> list:
         return [Line("fail", "provider", f"{name}: {problem}", "/connect to set it up")]
     if not _probe:
         return [Line("ok", "provider", f"{name} (not contacted)", "")]
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        pool.submit(provider.list_models).result(timeout=PROBE_TIMEOUT)
-    except concurrent.futures.TimeoutError:
+    outcome = _within(provider.list_models, PROBE_TIMEOUT)
+    if outcome is None:
         return [Line("fail", "provider", f"{name}: no answer in {PROBE_TIMEOUT:g}s",
                      "check the network or the server, or /connect another")]
-    except Exception as error:
-        return [Line("fail", "provider", f"{name}: {error}", "/connect to fix the key or model")]
-    finally:
-        pool.shutdown(wait=False)
+    if isinstance(outcome, BaseException):
+        return [Line("fail", "provider", f"{name}: {outcome}", "/connect to fix the key or model")]
     return [Line("ok", "provider", f"{name} answered", "")]
 
 
