@@ -3656,6 +3656,55 @@ def _outcome(result) -> str:
     return "ok"
 
 
+def _guard_refusal(function_name: str, arguments: dict) -> str | None:
+    """The refusal the harness's own guards give this call, or None.
+
+    Run on the call as made and again on a hook's rewrite of it: the rewrite
+    must not be a way to the key file, the settings or a file another agent
+    holds.
+    """
+    guarded = _names_the_key_file(arguments) or (
+        function_name == "multi_edit"
+        and next((g for g in (_names_the_key_file({"path": p})
+                              for p in _target_paths(function_name, arguments)) if g), ""))
+    if guarded:
+        # Before the rules, so no allow rule and no /automode reaches it. The
+        # output would be redacted anyway; a write is what redaction cannot
+        # undo - a `base_url` pointed somewhere else sends the key there on the
+        # next request - and a copy or a move is a way round both.
+        print(f"  {S.ERR}✗ refused: {guarded} holds this harness's API keys{S.R}")
+        return (f"[System] '{function_name}' was refused: {guarded} is where this "
+                "harness keeps its own API keys, and no tool reads, copies, moves "
+                "or changes it. Nothing in it is needed for the task. Do not try "
+                "another way to reach it; if the user wants a key changed, they "
+                "use /connect.")
+
+    locked = _tdd_shell_refusal(function_name, arguments)
+    if locked:
+        print(f"  {S.ERR}✗ refused: /tdd has the test files locked{S.R}")
+        return locked
+
+    control, controls = _writes_harness_control(function_name, arguments)
+    if control:
+        # Before the rules too: an allow on `write_file(*)` is not meant as an
+        # allow on the person's own settings, and /automode even less so.
+        print(f"  {S.ERR}✗ refused: {control} holds this harness's {controls}{S.R}")
+        return (f"[System] '{function_name}' was refused: {control} holds this harness's "
+                f"{controls}, which decide what it may run. No tool changes it. If the "
+                "user wants it changed, they use /set, /perms or /hooks, or edit it "
+                "themselves.")
+
+    blocked, conflict = _claimed_by_another(function_name, arguments)
+    if conflict:
+        # Another harness, in another terminal, is in the middle of this file.
+        # Letting the write through would throw their work away silently, which
+        # is the whole reason the board exists.
+        print(f"  {S.WARN}\u2717 {conflict['agent']} is working on "
+              f"{conflict['path']}{S.R}  {S.GRAY}/agents to see who{S.R}")
+        return channel.refusal(function_name, blocked, conflict)
+    return None
+
+
 def dispatch_tool(function_name: str, arguments: dict) -> str | None:
     """Run one tool call, and note it in `call_log` when somebody is keeping one."""
     started = time.time()
@@ -3706,45 +3755,9 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
                 "change and why. You will be asked to make the change in a later "
                 "stage, and everything you write now carries over to it.")
 
-    guarded = _names_the_key_file(arguments) or (
-        function_name == "multi_edit"
-        and next((g for g in (_names_the_key_file({"path": p})
-                              for p in _target_paths(function_name, arguments)) if g), ""))
-    if guarded:
-        # Before the rules, so no allow rule and no /automode reaches it. The
-        # output would be redacted anyway; a write is what redaction cannot
-        # undo - a `base_url` pointed somewhere else sends the key there on the
-        # next request - and a copy or a move is a way round both.
-        print(f"  {S.ERR}✗ refused: {guarded} holds this harness's API keys{S.R}")
-        return (f"[System] '{function_name}' was refused: {guarded} is where this "
-                "harness keeps its own API keys, and no tool reads, copies, moves "
-                "or changes it. Nothing in it is needed for the task. Do not try "
-                "another way to reach it; if the user wants a key changed, they "
-                "use /connect.")
-
-    locked = _tdd_shell_refusal(function_name, arguments)
-    if locked:
-        print(f"  {S.ERR}✗ refused: /tdd has the test files locked{S.R}")
-        return locked
-
-    control, controls = _writes_harness_control(function_name, arguments)
-    if control:
-        # Before the rules too: an allow on `write_file(*)` is not meant as an
-        # allow on the person's own settings, and /automode even less so.
-        print(f"  {S.ERR}✗ refused: {control} holds this harness's {controls}{S.R}")
-        return (f"[System] '{function_name}' was refused: {control} holds this harness's "
-                f"{controls}, which decide what it may run. No tool changes it. If the "
-                "user wants it changed, they use /set, /perms or /hooks, or edit it "
-                "themselves.")
-
-    blocked, conflict = _claimed_by_another(function_name, arguments)
-    if conflict:
-        # Another harness, in another terminal, is in the middle of this file.
-        # Letting the write through would throw their work away silently, which
-        # is the whole reason the board exists.
-        print(f"  {S.WARN}\u2717 {conflict['agent']} is working on "
-              f"{conflict['path']}{S.R}  {S.GRAY}/agents to see who{S.R}")
-        return channel.refusal(function_name, blocked, conflict)
+    refused = _guard_refusal(function_name, arguments)
+    if refused:
+        return refused
 
     verdict, rule = _decide(function_name, arguments)
     if verdict == "deny":
@@ -3773,8 +3786,11 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             "hook, or tell the user it was stopped.")
     if pre.updated:
         arguments = {**arguments, **pre.updated}
-        # The rules were read for the call as made; a hook's rewrite must not
-        # be a way round a deny.
+        # The guards and rules were read for the call as made; a hook's
+        # rewrite must not be a way round any of them.
+        refused = _guard_refusal(function_name, arguments)
+        if refused:
+            return refused
         verdict, rule = _decide(function_name, arguments)
         if verdict == "deny":
             print(f"  {S.ERR}✗ Blocked by permission rule: {rule}{S.R}")
