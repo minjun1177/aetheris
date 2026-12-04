@@ -1,0 +1,109 @@
+"""Clipboard images: Ctrl+V puts a copied picture in the box as `[Image #N]`.
+
+The reader is faked - this runs where there is no clipboard - so what is
+checked is everything around it: a PNG from the reader is saved and recognised,
+no image or a reader that hangs gives nothing (the key then pastes text as
+before), a machine without a display has no reader at all, and the label in the
+box turns into a mention that `mentions.expand` attaches as a picture.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="clip-home-")
+from aetheris import config  # noqa: E402
+
+config.SAVE_CHAT_HISTORY = False
+
+from aetheris import clipimage, images, mentions, promptkeys  # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 64
+
+
+def fake(stdout=b"", returncode=0, hang=False):
+    def run(argv, **kwargs):
+        if hang:
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr=b"")
+    return run
+
+
+tmp = tempfile.mkdtemp(prefix="clip-")
+reader = [["fake-reader"]]
+
+path = clipimage.grab(tmp, runner=fake(PNG), candidates=reader)
+check("a png from the reader is saved", path.endswith(".png") and images.is_image(path), path)
+check("no image -> nothing", clipimage.grab(tmp, runner=fake(b""), candidates=reader) == "")
+check("text in the clipboard -> nothing",
+      clipimage.grab(tmp, runner=fake(b"hello"), candidates=reader) == "")
+check("reader failing -> nothing",
+      clipimage.grab(tmp, runner=fake(PNG, returncode=1), candidates=reader) == "")
+check("reader hanging -> nothing", clipimage.grab(tmp, runner=fake(hang=True), candidates=reader) == "")
+check("no reader -> nothing", clipimage.grab(tmp, runner=fake(PNG), candidates=[]) == "")
+
+saved = {k: os.environ.pop(k, None) for k in ("DISPLAY", "WAYLAND_DISPLAY")}
+check("linux without a display has no readers",
+      not sys.platform.startswith("linux") or clipimage.readers() == [])
+for key, value in saved.items():
+    if value is not None:
+        os.environ[key] = value
+
+label = promptkeys.image_label(path)
+check("the box shows [Image #1]", label == "[Image #1]", label)
+check("a second image is #2", promptkeys.image_label(path + "x") == "[Image #2]")
+line = promptkeys.expand_pastes(f"what is this {label}")
+check("the label expands to a mention", line == f'what is this @"{path}"', line)
+check("and the mention is attached as a picture", mentions.expand(line)[2] == [path],
+      repr(mentions.expand(line)[2]))
+
+print("\n--- the key, through a pipe ---")
+import threading  # noqa: E402
+import time  # noqa: E402
+from prompt_toolkit import PromptSession  # noqa: E402
+from prompt_toolkit.input import create_pipe_input  # noqa: E402
+from prompt_toolkit.output import DummyOutput  # noqa: E402
+
+
+def typed_with(grabbed, pieces):
+    real = clipimage.grab
+    clipimage.grab = lambda directory, **_: grabbed
+    out = []
+    try:
+        with create_pipe_input() as pipe:
+            session = PromptSession(input=pipe, output=DummyOutput(),
+                                    key_bindings=promptkeys.bindings())
+            thread = threading.Thread(target=lambda: out.append(session.prompt("> ")),
+                                      daemon=True)
+            thread.start()
+            for keys in pieces:
+                time.sleep(0.3)
+                pipe.send_text(keys)
+            thread.join(5)
+    finally:
+        clipimage.grab = real
+    return out[0] if out else None
+
+
+line = typed_with(path, ["see ", "\x16", "\r"])
+check("ctrl+v puts the clipboard picture in the box", line == f"see {label}", repr(line))
+line = typed_with(path, ["see ", "\x1bv", "\r"])
+check("alt+v does the same (windows terminal keeps ctrl+v)", line == f"see {label}", repr(line))
+line = typed_with("", ["see ", "\x16", "\r"])
+check("no picture: the box is left as it was", line == "see ", repr(line))
+
+print()
+if failures:
+    print(f"{len(failures)} FAILURE(S): {failures}")
+    sys.exit(1)
+print("clipboard image checks passed")

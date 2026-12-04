@@ -52,6 +52,18 @@ def paste_label(text: str) -> str:
     return label
 
 
+def image_label(path: str) -> str:
+    """`[Image #N]` for a pasted picture; it goes out as an `@` mention of it."""
+    mention = f'@"{path}"'
+    for label, value in _pastes.items():
+        if value == mention and label.startswith("[Image #"):
+            return label
+    number = 1 + sum(1 for label in _pastes if label.startswith("[Image #"))
+    label = f"[Image #{number}]"
+    _pastes[label] = mention
+    return label
+
+
 def is_long(text: str) -> bool:
     return text.count("\n") + 1 >= PASTE_LINES or len(text) > PASTE_CHARS
 
@@ -627,6 +639,30 @@ def bindings(interrupt=None):
     @keys.add(Keys.BracketedPaste)
     def pasted(event):
         insert(event, event.data)
+
+    # A copied picture (`clipimage`). Alt+V too, because Windows Terminal keeps
+    # Ctrl+V for its own text paste and never sends it. Read off the event loop:
+    # a reader can take seconds, and the prompt must keep drawing meanwhile.
+    # Not Alt+V in vim mode: there Esc is normal mode, and a binding that starts
+    # with it would hold every Esc waiting for a `v`.
+    @keys.add("c-v")
+    @keys.add("escape", "v", filter=config.Condition(lambda: not config.VIM_MODE))
+    def picture(event):
+        buffer = event.current_buffer
+
+        async def fetch():
+            import asyncio
+            from aetheris import clipimage, paths
+            directory = paths.state("clipboard")
+            path = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: clipimage.grab(directory))
+            if path:
+                buffer.insert_text(image_label(path))
+            elif not clipimage.readers():
+                say("⧉ nothing here can reach the clipboard", NOTE_SECONDS)
+            event.app.invalidate()
+
+        event.app.create_background_task(fetch())
 
     def mouse(read, key):
         def handler(event):

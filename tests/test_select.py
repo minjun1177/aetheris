@@ -439,9 +439,10 @@ check("so the row the prompt leaves behind draws nothing over it", prompt.output
 if config.PROMPT_TOOLKIT_AVAILABLE:
     from prompt_toolkit.keys import Keys
     bound = {binding.keys[0] for binding in promptkeys.bindings().bindings}
-    check("the prompt is given a paste, both kinds of mouse report, Ctrl+O and Shift+Tab",
+    check("the prompt is given a paste, both kinds of mouse report, Ctrl+O, Shift+Tab "
+          "and Ctrl+V / Alt+V for a picture",
           bound == {Keys.BracketedPaste, Keys.Vt100MouseEvent, Keys.WindowsMouseEvent,
-                    Keys.ControlO, Keys.BackTab},
+                    Keys.ControlO, Keys.BackTab, Keys.ControlV, Keys.Escape},
           str(bound))
 check("a setting, on unless switched off", config.MOUSE_SELECT is True
       and "MOUSE_SELECT" in config.settable())
