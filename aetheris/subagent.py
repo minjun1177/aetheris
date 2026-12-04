@@ -129,6 +129,7 @@ async def _work(task: str, context: str, depth: int) -> str:
     budget = int(config.SUBAGENT_MAX_TURNS)
     last = ""
     nudged = False
+    stop_blocks = 0
 
     use_native = native_enabled()
     denied = withheld(depth)
@@ -160,6 +161,13 @@ async def _work(task: str, context: str, depth: int) -> str:
         messages.append({"role": "assistant", "content": last})
 
         if not parsed:
+            from aetheris import hooks
+            ended = hooks.run_event("SubagentStop", {"stop_hook_active": stop_blocks > 0})
+            hooks.say(ended)
+            if ended.block and stop_blocks < hooks.STOP_LIMIT:
+                stop_blocks += 1
+                messages.append({"role": "user", "content": f"[Hook] {ended.reason}"})
+                continue
             return last.strip()
 
         for name, arguments in parsed:

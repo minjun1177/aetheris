@@ -251,11 +251,14 @@ def _get_conv_pairs(messages: list[dict]) -> list[list[dict]]:
 _SUMMARY_BLOCK = re.compile(r'\n\n<SUMMARY>\n?(.*?)\n?</SUMMARY>', re.DOTALL)
 
 
-async def _compress_context(messages: list[dict], focus: str = "") -> bool:
+async def _compress_context(messages: list[dict], focus: str = "",
+                            trigger: str = "auto") -> bool:
     conv_msgs = [m for m in messages if m.get("role") != "system"]
     if not conv_msgs:
         return False
 
+    from aetheris import hooks
+    hooks.say(hooks.run_event("PreCompact", {"trigger": trigger}))
     predict_tokens = _get_summary_predict_tokens()
     prompt = summarizeprompt()
     if focus:
@@ -317,6 +320,9 @@ async def _compress_context(messages: list[dict], focus: str = "") -> bool:
     sys_content = re.sub(r'\n\n<SUMMARY>.*?</SUMMARY>', '', sys_content, flags=re.DOTALL).strip()
     new_sys = f"{sys_content}\n\n<SUMMARY>\n{summary}\n</SUMMARY>"
     messages[0]["content"] = new_sys
+    # What a SessionStart hook has to say after compaction; it reaches the
+    # prompt the next time that is rebuilt.
+    hooks.say(hooks.session_start("compact"))
     return True
 
 
@@ -335,7 +341,7 @@ async def compact(messages: list[dict], focus: str = "", keep: int = 1) -> dict 
     # At least one exchange is summarised, or there was nothing to compact.
     keep = max(0, min(keep, len(pairs) - 1))
     before = _estimate_tokens(messages)
-    if not await _compress_context(messages, focus=focus):
+    if not await _compress_context(messages, focus=focus, trigger="manual"):
         return None
     kept = pairs[-keep:] if keep > 0 else []
     messages[:] = [messages[0]] + [msg for pair in kept for msg in pair]

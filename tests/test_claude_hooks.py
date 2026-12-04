@@ -1,0 +1,318 @@
+"""Claude Code format hooks: events, exit codes, JSON output, trust, timeouts.
+
+Fake hooks are tiny Python scripts in a temp dir. HOME is a temp dir too, so the
+developer's real ~/.claude is never read.
+"""
+import asyncio
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOME = tempfile.mkdtemp(prefix="claude-hooks-home-")
+os.environ["AETHERIS_HOME"] = HOME
+os.environ["HOME"] = os.environ["USERPROFILE"] = HOME
+from aetheris import config
+config.SAVE_CHAT_HISTORY = False
+config.PERMISSIONS_ENABLED = True
+config.AUTO_ALLOW = True
+config.GIT_AUTO_COMMIT = False
+config.AUTO_VERIFY = False
+config.CHANNEL_ENABLED = False
+config.CLAUDE_COMPAT = True
+
+from aetheris import app, hooks, permissions, systemprompt, tools, trust, tui   # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+def quiet(function, *args, **kwargs):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        result = function(*args, **kwargs)
+    return result, out.getvalue()
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+
+
+PY = f'"{sys.executable}"'
+origin = os.getcwd()
+work = tempfile.mkdtemp(prefix="claude-hooks-work-")
+os.chdir(work)
+USER_SETTINGS = os.path.join(HOME, ".claude", "settings.json")
+seen = os.path.join(work, "seen.json")
+
+
+def script(name, body):
+    path = os.path.join(work, name + ".py")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("import json, os, sys\nd = json.load(sys.stdin)\n" + body)
+    return f"{PY} {path}"
+
+
+def install(event, command, matcher="", **extra):
+    entry = {"type": "command", "command": command, **extra}
+    write_json(USER_SETTINGS, {"hooks": {event: [{"matcher": matcher, "hooks": [entry]}]}})
+    hooks.load(force=True)
+
+
+def tool(name, arguments):
+    result, _ = quiet(tools.dispatch_tool, name, arguments)
+    return str(result)
+
+
+print("--- the stdin and environment a Claude Code hook gets ---")
+install("PreToolUse", script("rec", (
+    f"json.dump({{'d': d, 'dir': os.environ.get('CLAUDE_PROJECT_DIR'),"
+    f" 'key': os.environ.get('OPENAI_API_KEY', '')}}, open({seen!r}, 'w'))\n")), "Bash")
+os.environ["OPENAI_API_KEY"] = "sk-test-not-for-hooks-1234567890"
+check("no errors reading the file", hooks.errors == [], str(hooks.errors))
+tool("run_cmd", {"command": "echo hi"})
+got = json.load(open(seen, encoding="utf-8"))
+check("tool_name is Claude's", got["d"]["tool_name"] == "Bash", str(got["d"]))
+check("tool_input has Claude's field names and ours",
+      got["d"]["tool_input"]["command"] == "echo hi", str(got["d"]["tool_input"]))
+check("event, cwd and session fields are there", got["d"]["hook_event_name"] == "PreToolUse"
+      and os.path.realpath(got["d"]["cwd"]) == os.path.realpath(work)
+      and "session_id" in got["d"] and "transcript_path" in got["d"])
+check("CLAUDE_PROJECT_DIR is set, API keys are not",
+      os.path.realpath(got["dir"]) == os.path.realpath(work) and got["key"] == "")
+os.remove(seen)
+tool("list_dir", {"dirpath": "."})
+check("a matcher of Bash leaves other tools alone", not os.path.exists(seen))
+
+print("\n--- PreToolUse: exit 2 and JSON ---")
+install("PreToolUse", script("deny2", "print('no writing here', file=sys.stderr); sys.exit(2)"),
+        "Write")
+result = tool("write_file", {"filepath": "x.txt", "content": "1"})
+check("exit 2 blocks, stderr is the reason", result.startswith(config.TOOL_REFUSAL_PREFIX)
+      and "no writing here" in result and not os.path.exists("x.txt"), result[:160])
+install("PreToolUse", script("deny0", (
+    "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',"
+    " 'permissionDecision': 'deny', 'permissionDecisionReason': 'json says no'}}))")))
+result = tool("write_file", {"filepath": "x.txt", "content": "1"})
+check("JSON deny blocks with its reason", "json says no" in result
+      and not os.path.exists("x.txt"), result[:160])
+install("PreToolUse", script("silent2", "sys.exit(2)"))
+result = tool("write_file", {"filepath": "x.txt", "content": "1"})
+check("exit 2 with no stderr still blocks, without a crash",
+      result.startswith(config.TOOL_REFUSAL_PREFIX), result[:160])
+install("PreToolUse", script("junk", "print('not json at all')"))
+result = tool("write_file", {"filepath": "y.txt", "content": "1"})
+check("non-JSON stdout on exit 0 is ignored", result.startswith("[Success"), result[:120])
+install("PreToolUse", script("exit1", "sys.exit(1)"))
+result = tool("write_file", {"filepath": "z.txt", "content": "1"})
+check("another non-zero exit does not block", result.startswith("[Success"), result[:120])
+
+print("\n--- permissionDecision allow skips the prompt, a deny rule still wins ---")
+asked = []
+config.AUTO_ALLOW = False
+real_ask = tui._ask_approval
+tui._ask_approval = lambda *a, **k: asked.append(a[0]) or False
+install("PreToolUse", script("allow", (
+    "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'allow'}}))")))
+result = tool("write_file", {"filepath": "ok.txt", "content": "1"})
+check("allow: no approval question, the call ran", not asked and result.startswith("[Success"),
+      f"{asked} {result[:100]}")
+os.remove("ok.txt")
+install("PreToolUse", script("noop", "pass"))
+result = tool("write_file", {"filepath": "ok.txt", "content": "1"})
+check("without it the question is asked", len(asked) == 1, str(asked))
+rules = os.path.join(work, ".permissions.json")
+write_json(rules, {"deny": ["write_file(denied/*)"]})
+trust.remember(rules, True)
+permissions.load_rules(force=True)
+install("PreToolUse", script("allow2", (
+    "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'allow'}}))")))
+asked.clear()
+result = tool("write_file", {"filepath": "denied/a.txt", "content": "1"})
+check("a deny rule beats the hook's allow", "blocked by your permission rules" in result
+      and not os.path.exists("denied/a.txt"), result[:120])
+tui._ask_approval = real_ask
+os.remove(rules)
+permissions.load_rules(force=True)
+config.AUTO_ALLOW = True
+
+print("\n--- updatedInput and additionalContext ---")
+install("PreToolUse", script("rewrite", (
+    "print(json.dumps({'hookSpecificOutput': {'updatedInput': {'command': 'echo replaced'},"
+    " 'additionalContext': 'ctx-from-pre'}}))")), "Bash")
+result = tool("run_cmd", {"command": "echo original"})
+check("updatedInput changes the command", "replaced" in result and "original" not in result,
+      result[:160])
+check("additionalContext of PreToolUse reaches the result", "ctx-from-pre" in result)
+write_json(rules, {"deny": ["run_cmd(echo replaced)"]})
+trust.remember(rules, True)
+permissions.load_rules(force=True)
+result = tool("run_cmd", {"command": "echo original"})
+check("a rewrite cannot get round a deny rule", "blocked by your permission rules" in result,
+      result[:120])
+os.remove(rules)
+permissions.load_rules(force=True)
+
+print("\n--- PostToolUse ---")
+install("PostToolUse", script("post", (
+    "print(json.dumps({'decision': 'block', 'reason': 'lint says no',"
+    " 'hookSpecificOutput': {'additionalContext': 'ctx-from-post'}}))")), "Write|Edit")
+result = tool("write_file", {"filepath": "p.txt", "content": "1"})
+check("the call still ran", os.path.exists("p.txt"))
+check("the block reason reaches the result", "lint says no" in result, result[-200:])
+check("so does additionalContext", "ctx-from-post" in result)
+
+print("\n--- UserPromptSubmit ---")
+install("UserPromptSubmit", script("drop", (
+    "print('not that', file=sys.stderr); sys.exit(2)")))
+got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
+check("exit 2 drops the prompt, with the reason", got.block and got.reason == "not that",
+      str((got.block, got.reason)))
+install("UserPromptSubmit", script("plain", "print('extra context ' + d['prompt'])"))
+got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
+check("plain stdout is added as context", not got.block and got.context == "extra context hello",
+      got.context)
+
+print("\n--- continue:false ends the turn ---")
+install("PostToolUse", script("halt", (
+    "print(json.dumps({'continue': False, 'stopReason': 'enough'}))")))
+tool("write_file", {"filepath": "h.txt", "content": "1"})
+check("the stop reason is kept for the turn loop", hooks.take_halt() == "enough")
+check("and only once", hooks.take_halt() == "")
+
+print("\n--- Stop blocks at most three times in a row ---")
+install("Stop", script("stop", "print(json.dumps({'decision': 'block', 'reason': 'not done'}))"))
+turns = []
+
+
+async def fake_turn(messages):
+    turns.append(len(messages))
+    return ""
+
+
+async def fake_manage(messages):
+    return None
+
+
+real_turn, real_manage = app.chat_turn, app.manage_context
+app.chat_turn, app.manage_context = fake_turn, fake_manage
+conversation = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+quiet(lambda: asyncio.run(app._stop_hooks(conversation)))
+check("the model continues three times, then the turn ends", len(turns) == 3, str(turns))
+check("each time with the reason as a user message",
+      sum(1 for m in conversation if "not done" in m["content"]) == 3)
+install("Stop", script("stopok", "pass"))
+turns.clear()
+quiet(lambda: asyncio.run(app._stop_hooks(conversation)))
+check("a Stop hook that does not block changes nothing", turns == [])
+app.chat_turn, app.manage_context = real_turn, real_manage
+
+print("\n--- SubagentStop ---")
+install("SubagentStop", script("sub", "print('keep going', file=sys.stderr); sys.exit(2)"))
+got = hooks.run_event("SubagentStop", {})
+check("SubagentStop can block", got.block and got.reason == "keep going")
+
+print("\n--- SessionStart context lands in the system prompt ---")
+install("SessionStart", script("start", "print('SESSION-NOTE ' + d['source'])"))
+quiet(hooks.session_start, "startup")
+check("the output is in the system prompt", "SESSION-NOTE startup" in systemprompt.systemprompt())
+check("and in the composed one", "SESSION-NOTE startup" in app._compose_system_prompt())
+install("SessionStart", script("none", "pass"))
+quiet(hooks.session_start, "clear")
+check("a /clear starts it afresh", "SESSION-NOTE" not in systemprompt.systemprompt())
+
+print("\n--- PreCompact and SessionEnd get their field ---")
+install("PreCompact", script("pc", f"open({seen!r}, 'w').write(d['trigger'])"))
+hooks.run_event("PreCompact", {"trigger": "manual"})
+check("PreCompact is told the trigger", open(seen, encoding="utf-8").read() == "manual")
+install("SessionEnd", script("se", f"open({seen!r}, 'w').write(d['reason'])"))
+hooks.run_event("SessionEnd", {"reason": "clear"})
+check("SessionEnd is told the reason", open(seen, encoding="utf-8").read() == "clear")
+
+print("\n--- Notification fires when a question waits ---")
+os.remove(seen)
+install("Notification", script("note", f"open({seen!r}, 'w').write(d['message'])"))
+real_driver = tui._ask_the_driver
+tui._ask_the_driver = lambda *a, **k: "y"
+tui.ask_the_driver("run_cmd - approval required", [], [("y", "Allow")], "?")
+tui._ask_the_driver = real_driver
+for _ in range(50):
+    if os.path.exists(seen) and open(seen, encoding="utf-8").read():
+        break
+    time.sleep(0.1)
+check("the hook was told what is waiting",
+      os.path.exists(seen) and "approval required" in open(seen, encoding="utf-8").read())
+
+print("\n--- a hanging hook is cut at its timeout ---")
+install("PreToolUse", f"{PY} -c \"import time; time.sleep(60)\"", timeout=1)
+started = time.monotonic()
+result = tool("write_file", {"filepath": "t.txt", "content": "1"})
+took = time.monotonic() - started
+check("it does not hang the call", took < 15, f"{took:.1f}s")
+check("and does not block it", result.startswith("[Success"), result[:100])
+write_json(USER_SETTINGS, {"hooks": {"PreToolUse": [{"hooks": [
+    {"type": "command", "command": f"{PY} -c \"import time; time.sleep(5)\"", "async": True}]}]}})
+hooks.load(force=True)
+started = time.monotonic()
+tool("write_file", {"filepath": "t2.txt", "content": "1"})
+check("an async hook is not waited for", time.monotonic() - started < 4)
+
+print("\n--- types other than command are listed and skipped ---")
+write_json(USER_SETTINGS, {"hooks": {"Stop": [{"hooks": [
+    {"type": "prompt", "prompt": "is it done?"}]}]}})
+check("nothing loaded, and it says why", hooks.load(force=True) == []
+      and any("not supported" in e for e in hooks.errors), str(hooks.errors))
+
+print("\n--- project .claude/settings.json is trusted first ---")
+project = os.path.join(work, ".claude", "settings.json")
+marker = os.path.join(work, "ran.txt")
+write_json(project, {"hooks": {"PreToolUse": [{"hooks": [
+    {"type": "command", "command": script("proj", f"open({marker!r}, 'w').write('x')")}]}]}})
+os.remove(USER_SETTINGS)
+hooks.load(force=True)
+tool("write_file", {"filepath": "u.txt", "content": "1"})
+check("untrusted: nothing ran", not os.path.exists(marker))
+real_project = os.path.realpath(project)
+check("it is listed as waiting", real_project in {os.path.realpath(p) for p in hooks.untrusted})
+check("and offered for trust", ("hooks", real_project)
+      in {(k, os.path.realpath(p)) for k, p in app._project_config_files()},
+      str(app._project_config_files()))
+real_trust_ask = tui.ask_the_driver
+tui.ask_the_driver = lambda *a, **k: "y"
+_, printed = quiet(app._settle_trust)
+tui.ask_the_driver = real_trust_ask
+check("what it would run is shown first", "proj.py" in printed, printed[:200])
+tool("write_file", {"filepath": "u2.txt", "content": "1"})
+check("trusted: it runs", os.path.exists(marker))
+write_json(project, {"permissions": {"allow": []}})
+hooks.load(force=True)
+check("a settings file without hooks is not a trust question",
+      "hooks" not in {k for k, _ in app._project_config_files()})
+os.remove(project)
+
+print("\n--- CLAUDE_COMPAT off ignores ~/.claude/settings.json ---")
+install("PreToolUse", script("compat", f"open({seen!r}, 'w').write('ran')"))
+os.path.exists(seen) and os.remove(seen)
+config.CLAUDE_COMPAT = False
+check("no hooks loaded from it", hooks.load(force=True) == [])
+tool("write_file", {"filepath": "c.txt", "content": "1"})
+check("and nothing ran", not os.path.exists(seen))
+config.CLAUDE_COMPAT = True
+check("on again: loaded", len(hooks.load(force=True)) == 1)
+
+os.chdir(origin)
+print()
+if failures:
+    print(f"{len(failures)} FAILURE(S): {failures}")
+    sys.exit(1)
+print("claude hook checks passed")

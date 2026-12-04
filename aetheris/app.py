@@ -622,6 +622,27 @@ def _run_turn_end_hooks(outcome: str) -> None:
                 print(f"  {S.GRAY}{line}{S.R}")
 
 
+async def _stop_hooks(messages: list) -> None:
+    """Stop hooks. One that blocks gives the model its reason and the turn goes on.
+
+    At most `hooks.STOP_LIMIT` blocks in a row: a hook that always says no
+    must not keep the model working forever.
+    """
+    for blocked in range(hooks.STOP_LIMIT + 1):
+        ended = hooks.run_event("Stop", {"stop_hook_active": blocked > 0})
+        hooks.say(ended)
+        if ended.stop or not ended.block:
+            return
+        if blocked == hooks.STOP_LIMIT:
+            print(f"  {S.WARN}⚠ A Stop hook blocked {hooks.STOP_LIMIT} times in a row; "
+                  f"ending the turn.{S.R}")
+            return
+        print(f"  {S.MUTED}◆ a Stop hook asks for more: {ended.reason}{S.R}")
+        messages.append({"role": "user", "content": f"[Hook] A Stop hook says: {ended.reason}"})
+        await manage_context(messages)
+        await chat_turn(messages)
+
+
 def _project_config_files() -> list:
     """(kind, path) for each project config file that is here and would be read.
 
@@ -635,7 +656,8 @@ def _project_config_files() -> list:
             found.append(("permission rules", path))
             break
     for source, path in hooks.config_paths():
-        if source == "project" and os.path.isfile(path):
+        if source in ("project", "claude-project") and os.path.isfile(path) \
+                and hooks.defines_hooks(path):
             found.append(("hooks", path))
     return found
 
@@ -979,6 +1001,7 @@ def _ring_if_long(seconds: float, out=None) -> bool:
     out = out or sys.stdout
     if not threshold or seconds < threshold:
         return False
+    hooks.notify(f"The turn took {seconds:.0f}s and has finished")
     try:
         if not out.isatty():
             return False
@@ -1650,6 +1673,7 @@ def _own_ctrl_c():
 
 def _shut_down() -> None:
     """What leaving does, however it was asked for."""
+    hooks.say(hooks.run_event("SessionEnd", {"reason": "exit"}))
     channel.leave()
     remote.stop()
     mcp_client.shutdown()
@@ -2563,7 +2587,10 @@ async def _cmd_help(chat, user_input: str, cmd: str):
 
 
 async def _cmd_clear(chat, user_input: str, cmd: str):
+    hooks.say(hooks.run_event("SessionEnd", {"reason": "clear"}))
     config.LOADED_MCP_SERVERS.clear()
+    hooks.current_session = ""
+    hooks.say(hooks.session_start("clear"))
     chat.messages = [{"role": "system", "content": _compose_system_prompt()}]
     chat.session_id = None
     config.SESSION_TITLE = ""
@@ -3258,7 +3285,8 @@ def _show_hooks() -> None:
             continue
         print(f"  {S.WHITE}{event}{S.R}")
         for hook in chosen:
-            match = "" if event == "turn_end" else f"{S.ACCENT}{hook.match}{S.R}  "
+            match = ("" if event == "turn_end" or hook.match == "*" and hook.claude
+                     else f"{S.ACCENT}{hook.match}{S.R}  ")
             print(f"    {match}{S.GRAY}{hook.command}{S.R}  {S.MUTED}({hook.source}){S.R}")
     for path in hooks.untrusted:
         print(f"  {S.WARN}⚠ {path} is not trusted, so none of its hooks run.{S.R}")
@@ -3823,6 +3851,9 @@ async def main(resume_id: str = "") -> None:
         current_session_id = resume_id
 
     _welcome()
+    hooks.say(hooks.session_start("resume" if resumed else "startup"))
+    if hooks.session_section():
+        _refresh_system_prompt(messages)
     update.start_check()
     _report_mcp_problems(failed_mcp)
     _report_strays()
@@ -4056,6 +4087,16 @@ async def main(resume_id: str = "") -> None:
                 "code it tests. If you conclude the test itself is wrong, say "
                 "so and stop; do not work around it.]")
 
+        # Claude Code's UserPromptSubmit: a hook may drop the prompt or add to it.
+        submitted = hooks.run_event("UserPromptSubmit", {"prompt": user_input})
+        hooks.say(submitted)
+        if submitted.block or submitted.stop:
+            print(f"  {S.WARN}✗ prompt dropped by a hook: {submitted.reason}{S.R}\n")
+            continue
+        if submitted.context:
+            user_input += f"\n\n[Hook context]\n{submitted.context}"
+        hooks.take_halt()
+
         # Loading an MCP server changes what belongs in the system prompt: the
         # index should stop announcing a server whose tools are now listed, and
         # over the text protocol the prompt is where those tools live. The
@@ -4142,6 +4183,7 @@ async def main(resume_id: str = "") -> None:
             else:
                 await manage_context(messages)
                 await chat_turn(messages)
+                await _stop_hooks(messages)
 
             current_session_id = save_session(messages, current_session_id)
 
@@ -4357,6 +4399,11 @@ async def run_headless(prompt: str, resume_id: str = "") -> dict:
     expanded, custom = commands.expand(prompt, tui.reserved_names())
     if custom is not None:
         prompt = expanded
+    submitted = hooks.run_event("UserPromptSubmit", {"prompt": prompt})
+    if submitted.block or submitted.stop:
+        raise RuntimeError(f"a UserPromptSubmit hook dropped the prompt: {submitted.reason}")
+    if submitted.context:
+        prompt += f"\n\n[Hook context]\n{submitted.context}"
     config.next_turn()
     transcript.start(prompt)
     first_request = len(config.token_history)
@@ -4374,6 +4421,7 @@ async def run_headless(prompt: str, resume_id: str = "") -> dict:
         else:
             await manage_context(messages)
             text = await chat_turn(messages)
+            await _stop_hooks(messages)
         outcome = "done"
     finally:
         calls, tools.call_log = tools.call_log, None

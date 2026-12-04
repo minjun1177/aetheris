@@ -1122,6 +1122,8 @@ def hearing_ctrl_c():
 
 def ask_the_driver(title: str, details, choices, prompt: str,
                    free_text: bool = False, secret: bool = False) -> str | None:
+    from aetheris import hooks
+    hooks.notify(title)          # Notification hooks: something is waiting for the person
     with config.speaking():
         return _ask_the_driver(title, details, choices, prompt, free_text, secret)
 

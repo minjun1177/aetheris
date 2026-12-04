@@ -248,6 +248,8 @@ def save_session(messages: list[dict], session_id: str) -> str:
         # or from /title) renames the file as soon as there is one.
         session_id = _unique_session_id(slugify_title(config.SESSION_TITLE))
     filepath = os.path.join(config.SESSION_DIR, f"{session_id}.json")
+    from aetheris import hooks
+    hooks.current_session = session_id        # what a Claude format hook is told
 
     data = {
         "version": SESSION_FORMAT,

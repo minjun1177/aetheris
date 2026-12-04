@@ -32,17 +32,34 @@ the reason the model is given. A `post_tool` hook cannot take back what already
 ran, so a non-zero exit adds what it printed to the result instead - a formatter
 that found a syntax error is worth telling the model about. A `turn_end` hook is
 told the turn's outcome and only ever prints.
+
+Claude Code's hook files work as they are. A file with a top-level `"hooks"`
+object - `~/.claude/settings.json`, a project's `.claude/settings.json` and
+`.claude/settings.local.json`, a plugin's `hooks/hooks.json` - is read in
+Claude Code's format, with its events, its stdin and its exit codes and JSON
+output (`run_event`; docs/hooks.md). Its names are translated by `claudecompat`.
 """
 
 import json
 import os
 import subprocess
+import threading
 
+from aetheris import claudecompat
 from aetheris import config
 from aetheris import paths
 
-EVENTS = ("pre_tool", "post_tool", "turn_end")
+AETHERIS_EVENTS = ("pre_tool", "post_tool", "turn_end")
+CLAUDE_EVENTS = ("PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SubagentStop",
+                 "SessionStart", "SessionEnd", "PreCompact", "Notification")
+EVENTS = AETHERIS_EVENTS + CLAUDE_EVENTS
 PROJECT_CONFIG_FILE = ".hooks.json"
+# Where the exit code 2 of a Claude Code hook means "no", and the reason is stderr.
+_BLOCKING = ("PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SubagentStop")
+_TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+# Sources whose files need trust before a command in them runs.
+_PROJECT_SOURCES = ("project", "claude-project")
+STOP_LIMIT = 3          # blocks of a Stop hook in a row before the turn ends anyway
 
 
 def user_config_file() -> str:
@@ -52,15 +69,38 @@ def user_config_file() -> str:
 
 def config_paths() -> list:
     """(source, path) pairs, in the order their hooks run."""
-    return [("user", user_config_file()),
-            ("project", os.path.abspath(PROJECT_CONFIG_FILE))]
+    found = [("user", user_config_file())]
+    if config.CLAUDE_COMPAT:
+        found.append(("claude-user", os.path.join(os.path.expanduser("~"), ".claude",
+                                                  "settings.json")))
+    found.append(("project", os.path.abspath(PROJECT_CONFIG_FILE)))
+    for name in ("settings.json", "settings.local.json"):
+        found.append(("claude-project", os.path.abspath(os.path.join(".claude", name))))
+    return found
+
+
+def defines_hooks(path: str) -> bool:
+    """Whether a file would contribute hooks: `.claude/settings.json` mostly would not."""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except Exception:
+        return os.path.basename(path) == PROJECT_CONFIG_FILE     # say it cannot be read
+    if not isinstance(data, dict):
+        return False
+    return os.path.basename(path) == PROJECT_CONFIG_FILE or isinstance(data.get("hooks"), dict)
 
 
 class Hook:
-    __slots__ = ("event", "match", "command", "source")
+    __slots__ = ("event", "match", "command", "source", "claude", "timeout", "plugin_root",
+                 "background")
 
-    def __init__(self, event: str, match: str, command: str, source: str):
+    def __init__(self, event: str, match: str, command: str, source: str,
+                 claude: bool = False, timeout: int = 0, plugin_root: str = "",
+                 background: bool = False):
         self.event, self.match, self.command, self.source = event, match, command, source
+        self.claude, self.timeout, self.plugin_root = claude, timeout, plugin_root
+        self.background = background
 
 
 _hooks: list = []
@@ -82,8 +122,9 @@ def load(force: bool = False) -> list:
     for source, path in config_paths():
         if not os.path.isfile(path):
             continue
-        if source == "project" and not trust.is_trusted(path):
-            untrusted.append(path)
+        if source in _PROJECT_SOURCES and not trust.is_trusted(path):
+            if defines_hooks(path):
+                untrusted.append(path)
             continue
         try:
             with open(path, "r", encoding="utf-8-sig") as handle:
@@ -94,10 +135,15 @@ def load(force: bool = False) -> list:
         if not isinstance(data, dict):
             errors.append(f"{path}: does not hold a JSON object")
             continue
+        if isinstance(data.get("hooks"), dict):
+            _load_claude(data["hooks"], path, source)
+            continue
+        if source in ("claude-user", "claude-project") or source.startswith("plugin"):
+            continue                    # a settings file with no hooks in it
         for event, entries in data.items():
-            if event not in EVENTS:
+            if event not in AETHERIS_EVENTS:
                 errors.append(f"{path}: '{event}' is not an event - "
-                              f"use {', '.join(EVENTS)}")
+                              f"use {', '.join(AETHERIS_EVENTS)}")
                 continue
             if not isinstance(entries, list):
                 errors.append(f"{path}: {event} is not a list")
@@ -118,6 +164,40 @@ def load(force: bool = False) -> list:
                 _hooks.append(Hook(event, match, entry["command"].strip(), path))
     _loaded = True
     return _hooks
+
+
+def _load_claude(table: dict, path: str, source: str) -> None:
+    """Hooks in Claude Code's format: {event: [{matcher, hooks: [{type, command, ...}]}]}."""
+    root = os.path.dirname(os.path.dirname(path)) if source.startswith("plugin") else ""
+    for event, groups in table.items():
+        if event not in CLAUDE_EVENTS:
+            continue                    # an event Claude Code has and this does not
+        if not isinstance(groups, list):
+            errors.append(f"{path}: {event} is not a list")
+            continue
+        for group in groups:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if not isinstance(entries, list):
+                errors.append(f"{path}: a {event} entry has no hooks list")
+                continue
+            matcher = group.get("matcher", "")
+            matcher = matcher.strip() if isinstance(matcher, str) else ""
+            for entry in entries:
+                kind = entry.get("type", "command") if isinstance(entry, dict) else ""
+                if kind != "command":
+                    errors.append(f"{path}: a {event} hook of type '{kind}' is not supported "
+                                  "and is skipped")
+                    continue
+                command = entry.get("command")
+                if not isinstance(command, str) or not command.strip():
+                    errors.append(f"{path}: a {event} entry has no command")
+                    continue
+                timeout = entry.get("timeout")
+                _hooks.append(Hook(
+                    event, matcher or "*", command.strip(), path, claude=True,
+                    timeout=timeout if isinstance(timeout, (int, float))
+                    and not isinstance(timeout, bool) and timeout > 0 else 0,
+                    plugin_root=root, background=entry.get("async") is True))
 
 
 def hooks_for(event: str, tool: str = "", arguments: dict | None = None) -> list:
@@ -223,6 +303,233 @@ def turn_ended(outcome: str) -> list:
     return reports
 
 
+# --- Claude Code's events -------------------------------------------------
+
+current_session = ""        # id of the saved session (`session.save_session` keeps it)
+session_context = ""        # what SessionStart hooks printed; part of the system prompt
+_halt = ""                  # a hook said `continue: false`; the turn loop ends the turn
+
+
+class Outcome:
+    """What the Claude format hooks of one event said, all of them together."""
+
+    def __init__(self):
+        self.block = False
+        self.reason = ""
+        self.permission = ""            # "", "allow", "ask" ("deny" is a block)
+        self.updated: dict | None = None
+        self.context = ""
+        self.stop = False
+        self.messages: list = []
+
+
+def take_halt() -> str:
+    """The reason a hook ended the turn, once; "" when none did."""
+    global _halt
+    reason, _halt = _halt, ""
+    return reason
+
+
+def session_section() -> str:
+    return ("\n\n### SESSION CONTEXT (from SessionStart hooks)\n" + session_context.strip()
+            + "\n") if session_context.strip() else ""
+
+
+def _transcript_path() -> str:
+    if not current_session:
+        return ""
+    return os.path.join(config.SESSION_DIR, f"{current_session}.json")
+
+
+def _claude_for(event: str, subject: str) -> list:
+    if not config.HOOKS_ENABLED:
+        return []
+    chosen = []
+    for hook in load():
+        if hook.event != event:
+            continue
+        if hook.match != "*" and not claudecompat.matcher_matches(hook.match, subject):
+            continue
+        chosen.append(hook)
+    return chosen
+
+
+def _launch(hook: Hook, stdin: str, tool: str):
+    from aetheris import providers
+    environment = providers.child_environment()
+    environment.update({"CLAUDE_PROJECT_DIR": os.getcwd(), "AETHERIS_TOOL": tool})
+    if hook.plugin_root:
+        environment["CLAUDE_PLUGIN_ROOT"] = hook.plugin_root
+    return subprocess.Popen(
+        hook.command, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        env=environment, cwd=os.getcwd(), start_new_session=os.name != "nt")
+
+
+def _kill(process) -> None:
+    try:
+        if os.name == "nt":
+            process.kill()
+        else:
+            import signal
+            os.killpg(process.pid, signal.SIGKILL)     # the shell's children too
+    except OSError:
+        pass
+
+
+def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
+    """(status, stdout, stderr). Never hangs past the hook's timeout, never raises."""
+    seconds = hook.timeout or max(1, int(config.HOOK_TIMEOUT))
+    try:
+        process = _launch(hook, stdin, tool)
+    except OSError as error:
+        return 127, "", f"could not start: {error}"
+    if hook.background:
+        def feed():
+            try:
+                process.stdin.write(stdin)
+                process.stdin.close()
+            except (OSError, ValueError):
+                pass
+        threading.Thread(target=feed, daemon=True).start()
+        return 0, "", ""
+    try:
+        out, err = process.communicate(stdin, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        _kill(process)
+        try:
+            process.communicate(timeout=2)
+        except Exception:
+            pass
+        return 124, "", f"timed out after {seconds}s"
+    except OSError as error:
+        _kill(process)
+        return 127, "", f"could not run: {error}"
+    return process.returncode, out or "", err or ""
+
+
+def _json_object(text: str):
+    text = text.strip()
+    if not text.startswith("{"):
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
+          result: Outcome) -> None:
+    label = hook.command if len(hook.command) < 60 else hook.command[:57] + "..."
+    if hook.background:
+        return
+    if status == 2 and event in _BLOCKING:
+        result.block = True
+        result.reason = _trim(err) or _trim(out) or f"{label} exited 2 without saying why"
+        return
+    if status != 0:
+        shown = _trim(err) or _trim(out)
+        result.messages.append(f"{event} hook {label} exited {status}"
+                               + (f": {shown}" if shown else ""))
+        return
+    data = _json_object(out)
+    if data is None:
+        if event in ("UserPromptSubmit", "SessionStart") and out.strip():
+            result.context = (result.context + "\n" + _trim(out)).strip()
+        return
+    if data.get("continue") is False:
+        result.stop = True
+        result.reason = result.reason or str(data.get("stopReason") or "a hook ended the turn")
+    if isinstance(data.get("systemMessage"), str) and data["systemMessage"].strip():
+        result.messages.append(data["systemMessage"].strip())
+    specific = data.get("hookSpecificOutput")
+    specific = specific if isinstance(specific, dict) else {}
+    decision = data.get("decision")
+    why = str(data.get("reason") or "")
+    if decision == "block":
+        result.block, result.reason = True, why or "a hook blocked it"
+    elif decision == "approve" and event == "PreToolUse":
+        result.permission = result.permission or "allow"
+    permission = specific.get("permissionDecision")
+    if permission == "deny":
+        result.block = True
+        result.reason = str(specific.get("permissionDecisionReason") or why or "a hook denied it")
+    elif permission == "ask":
+        result.permission = "ask"
+    elif permission == "allow" and result.permission != "ask":
+        result.permission = "allow"
+    updated = specific.get("updatedInput")
+    if isinstance(updated, dict) and event == "PreToolUse":
+        result.updated = {**(result.updated or {}), **claudecompat.input_from_hook(tool, updated)}
+    extra = specific.get("additionalContext")
+    if isinstance(extra, str) and extra.strip():
+        result.context = (result.context + "\n" + _trim(extra)).strip()
+
+
+def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None = None) -> Outcome:
+    """Run the Claude format hooks of one event and fold what they said into one Outcome.
+
+    `payload` carries the event's own fields (prompt, source, reason, trigger,
+    message, tool_response, stop_hook_active); the session and tool fields are
+    added here. A hook that fails, hangs or prints nonsense costs the turn
+    nothing: that is a message for the person, not an exception.
+    """
+    result = Outcome()
+    try:
+        subject = tool if event in _TOOL_EVENTS else str(
+            payload.get("source") or payload.get("trigger") or payload.get("reason") or "")
+        chosen = _claude_for(event, subject)
+        if not chosen:
+            return result
+        body = {"session_id": current_session, "transcript_path": _transcript_path(),
+                "cwd": os.getcwd(), "hook_event_name": event, **payload}
+        if tool:
+            body["tool_name"] = claudecompat.to_claude(tool)
+            body["tool_input"] = claudecompat.input_for_hook(tool, arguments or {})
+        stdin = json.dumps(body, ensure_ascii=False, default=str)
+        for hook in chosen:
+            status, out, err = _run_claude(hook, stdin, tool)
+            _read(hook, event, tool, status, out, err, result)
+            if result.block or result.stop:
+                break
+    except Exception as error:               # a broken hook never ends a turn
+        result.messages.append(f"{event} hooks failed: {error}")
+    return result
+
+
+def say(result: Outcome) -> None:
+    """Show the person what hooks said to them."""
+    S = config.S
+    for message in result.messages:
+        print(f"  {S.WARN}⚠ {message}{S.R}")
+
+
+def session_start(source: str) -> Outcome:
+    """SessionStart: its output becomes the session context in the system prompt."""
+    global session_context
+    result = run_event("SessionStart", {"source": source})
+    session_context = result.context if source != "compact" or result.context else session_context
+    return result
+
+
+def notify(message: str) -> None:
+    """Notification hooks, started and not waited for: nobody should wait to be asked."""
+    try:
+        chosen = _claude_for("Notification", "")
+        if not chosen:
+            return
+        body = json.dumps({"session_id": current_session,
+                           "transcript_path": _transcript_path(), "cwd": os.getcwd(),
+                           "hook_event_name": "Notification", "message": message})
+        for hook in chosen:
+            quick = Hook(hook.event, hook.match, hook.command, hook.source, True,
+                         hook.timeout, hook.plugin_root, True)
+            _run_claude(quick, body, "")
+    except Exception:
+        pass
+
+
 def summary(path: str) -> list:
     """What trusting a hooks file would let it run, as approval-box rows."""
     try:
@@ -231,7 +538,14 @@ def summary(path: str) -> list:
     except Exception as error:
         return [("file", path), ("problem", f"cannot be read ({error})")]
     rows = [("file", path)]
-    if isinstance(data, dict):
+    if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
+        for event, groups in data["hooks"].items():
+            for group in groups if isinstance(groups, list) else ():
+                for entry in (group.get("hooks") or []) if isinstance(group, dict) else ():
+                    if isinstance(entry, dict) and entry.get("command"):
+                        rows.append((f"runs on {event} {group.get('matcher') or '*'}",
+                                     str(entry["command"])))
+    elif isinstance(data, dict):
         for event, entries in data.items():
             for entry in entries if isinstance(entries, list) else ():
                 if isinstance(entry, dict) and entry.get("command"):

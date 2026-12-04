@@ -3727,7 +3727,31 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
         print(f"  {S.ERR}✗ stopped by a pre_tool hook{S.R}")
         return vault.redact(stopped)
 
-    config.POLICY_AUTO_ALLOW = verdict == "allow" or _accepted_edit(function_name, arguments)
+    # Claude Code format hooks: they may refuse, rewrite the arguments, add
+    # context for the model, or decide the approval themselves.
+    pre = hooks.run_event("PreToolUse", {}, function_name, arguments)
+    hooks.say(pre)
+    if pre.stop:
+        hooks._halt = pre.reason
+    if pre.block or pre.stop:
+        print(f"  {S.ERR}✗ stopped by a PreToolUse hook{S.R}")
+        return vault.redact(
+            f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was stopped by a PreToolUse "
+            f"hook: {pre.reason}\nDo not retry the same call; change it to satisfy the "
+            "hook, or tell the user it was stopped.")
+    if pre.updated:
+        arguments = {**arguments, **pre.updated}
+        # The rules were read for the call as made; a hook's rewrite must not
+        # be a way round a deny.
+        verdict, rule = _decide(function_name, arguments)
+        if verdict == "deny":
+            print(f"  {S.ERR}✗ Blocked by permission rule: {rule}{S.R}")
+            return (f"[System] '{function_name}' is blocked by your permission rules "
+                    f"(rule: {rule}). Do not retry it; tell the user it is blocked.")
+    config.POLICY_AUTO_ALLOW = (verdict == "allow" or pre.permission == "allow"
+                                or _accepted_edit(function_name, arguments))
+    if pre.permission == "ask":
+        config.POLICY_AUTO_ALLOW = False
     # Counted here, past every refusal above, so that a tool which was blocked
     # does not read as work done. This is what tells the board the difference
     # between an agent getting on with the job and one talking about it - see
@@ -3771,14 +3795,14 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     finally:
         config.POLICY_AUTO_ALLOW = False
     try:
-        return _after_tool(function_name, arguments, result)
+        return _after_tool(function_name, arguments, result, pre.context)
     finally:
         # After the post_tool hooks: a formatter's rewrite is part of what the
         # call left, and /undo would otherwise refuse it as someone else's edit.
         checkpoint.seal(snapshot)
 
 
-def _after_tool(function_name: str, arguments: dict, result):
+def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
     """What follows a tool's run: auto-commit, hooks, lint, and redaction."""
     written = _paths_written(function_name, arguments, result)
     _commit_if_changed(function_name, arguments, result)
@@ -3794,6 +3818,15 @@ def _after_tool(function_name: str, arguments: dict, result):
     if said and isinstance(result, str):
         print(f"  {S.WARN}⚠ a post_tool hook failed{S.R}")
         result = f"{result}\n{said}"
+    if isinstance(result, str):
+        post = hooks.run_event("PostToolUse", {
+            "tool_response": vault.redact(result)}, function_name, arguments)
+        hooks.say(post)
+        if post.stop:
+            hooks._halt = post.reason
+        for note in (f"[Hook] {post.reason}" if post.block else "", post.context, context):
+            if note:
+                result = f"{result}\n{note}"
     # After the hooks, so a formatter's fixes are not reported as problems.
     linted = diagnostics.check(written)
     if linted and isinstance(result, str):

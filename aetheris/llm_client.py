@@ -20,6 +20,7 @@ from aetheris.tools import dispatch_tool
 from aetheris import tools as _tools
 from aetheris import background
 from aetheris import channel
+from aetheris import hooks
 from aetheris import images
 from aetheris import context
 from aetheris import events as turn_events
@@ -1312,6 +1313,12 @@ async def chat_turn(messages: list[dict]) -> str:
             messages.append(result_message)
             call_count += 1
 
+            halted = hooks.take_halt()
+            if halted:
+                # A hook said `continue: false`.
+                print(f"  {S.WARN}⚠  Stopped by a hook: {halted}{S.R}")
+                stop_after_tools = True
+                break
             verdict = guard.after(tool_result)
             if verdict == "stop":
                 # Told once already and still knocking. End the turn on what it

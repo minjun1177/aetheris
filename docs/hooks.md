@@ -77,3 +77,74 @@ as `run_cmd`'s. Arguments are passed as the model wrote them, so a
 
 A hook that runs longer than `HOOK_TIMEOUT` seconds (30 by default) counts as
 failed. At most `HOOK_OUTPUT_CHARS` characters of its output are kept.
+
+---
+
+## Claude Code hooks
+
+A file with a top-level `"hooks"` object is read in **Claude Code's format**, so
+hooks written for Claude Code work unchanged. The Aetheris format above keeps
+working as it is.
+
+```json
+{"hooks": {"PreToolUse": [
+  {"matcher": "Bash|Edit", "hooks": [
+    {"type": "command", "command": "./check.sh", "timeout": 60}]}]}}
+```
+
+| File | Used when | Trust |
+| :--- | :--- | :--- |
+| `~/.claude/settings.json` | `CLAUDE_COMPAT` is on (the default) | none, it is yours |
+| `.claude/settings.json`, `.claude/settings.local.json` | the project has them | asked once, like `.hooks.json` |
+| a plugin's `hooks/hooks.json` | the plugin is trusted | per plugin |
+
+Run order: `~/.aetheris/hooks.json`, `~/.claude/settings.json`, plugins,
+`.hooks.json`, `.claude/settings.json`, `.claude/settings.local.json`. A project
+file that is not trusted runs nothing, and a `.claude/settings.json` with no
+`hooks` in it is not a trust question at all.
+
+### Events
+
+| Event | Fires | Can block |
+| :--- | :--- | :--- |
+| `PreToolUse` | before a call, after the permission rules | yes |
+| `PostToolUse` | after a call | its reason is added to the result |
+| `UserPromptSubmit` | before a typed prompt is sent | yes, the prompt is dropped |
+| `Stop` | the turn ends | yes, the model goes on with the reason (3 times in a row at most) |
+| `SubagentStop` | a `spawn_agent` finishes | yes, same limit |
+| `SessionStart` | start, `/clear`, after compaction (`source`: startup, resume, clear, compact) | no |
+| `SessionEnd` | exit, `/clear` (`reason`) | no |
+| `PreCompact` | before auto or `/compact` (`trigger`: auto, manual) | no |
+| `Notification` | an approval or question waits | no |
+
+`matcher` is a regex tried against Claude Code's tool name (`Bash`, `Edit`,
+`Write`, `mcp__server__tool`) and Aetheris's (`run_cmd`); empty or `*` matches
+every call. Other events are not matched.
+
+### Input and output
+
+stdin is Claude Code's JSON: `session_id`, `transcript_path`, `cwd`,
+`hook_event_name`, and per event `tool_name`, `tool_input` (Claude's field names
+beside Aetheris's), `tool_response`, `prompt`, `source`, `reason`, `trigger`,
+`message`, `stop_hook_active`. The environment has `CLAUDE_PROJECT_DIR`, and
+`CLAUDE_PLUGIN_ROOT` for a plugin's hooks; the provider keys are not in it.
+
+| Exit | Meaning |
+| :--- | :--- |
+| 0 | success; stdout is read as JSON when it is JSON, and is context for `UserPromptSubmit` and `SessionStart` otherwise |
+| 2 | block; stderr is the reason the model is given |
+| other | not a block; shown to you |
+
+JSON honoured: `continue: false` with `stopReason` (end the turn), `systemMessage`
+(shown to you), `decision: "block"` with `reason`, and under `hookSpecificOutput`
+`permissionDecision` (`allow`, `deny`, `ask`) with `permissionDecisionReason`,
+`updatedInput` (the call's arguments are changed; the permission rules are read
+again, so a rewrite cannot get round a deny rule) and `additionalContext` (added
+to the tool result or the prompt). `allow` skips the approval question but never
+a `deny` rule. SessionStart output is added to the system prompt, after the
+instructions file.
+
+A hook's `timeout` (seconds) replaces `HOOK_TIMEOUT` for it; one that hangs is
+killed and never stops the turn. `"async": true` starts it without waiting.
+Hooks of a `type` other than `command` (`prompt`, `agent`) are listed as
+unsupported in `/hooks` and `/doctor` and skipped.
