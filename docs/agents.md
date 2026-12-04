@@ -23,7 +23,7 @@ So every harness started in a project joins one board:
   ────────────────────────
   a1 (you)     gemma4:e4b - Fixing the CSV parser
                started 20m ago, holding parser.py
-  a2           claude-opus-5 - Writing tests for the parser
+  a2           claude-opus-5-5 - Writing tests for the parser
                started 4m ago, holding nothing
 
   Recently said

@@ -21,7 +21,7 @@ from aetheris.claudecompat import to_aetheris
 
 # The newest model of each family this build knows. `/v1/models` is not asked:
 # resolving a name must not need the network.
-FAMILIES = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5", "haiku": "claude-haiku-5-5"}
+FAMILIES = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "haiku": "claude-haiku-5-5"}
 
 
 @dataclass

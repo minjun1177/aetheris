@@ -143,6 +143,9 @@ try:
     check("so are sonnet and opus",
           agents.resolve_model("Sonnet").startswith("anthropic:claude-sonnet-")
           and agents.resolve_model("opus").startswith("anthropic:claude-opus-"))
+    check("the family ids are the current models",
+          agents.FAMILIES == {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5",
+                              "haiku": "claude-haiku-5-5"}, repr(agents.FAMILIES))
 finally:
     os.environ.pop("ANTHROPIC_API_KEY")
 
