@@ -50,8 +50,19 @@ file tool, the URL for a network tool. Both halves accept `*` and `?`. A pattern
 with no wildcard also covers `<pattern> <anything>`, so `run_cmd(git status)`
 already allows `git status --short`.
 
-Claude Code's tool names work as well: `Bash(rm *)` is read as `run_cmd(rm *)`,
-`Read` as `read_file`, `Edit` as `edit_file`.
+Claude Code's rules work as well, read the way Claude Code reads them:
+
+| Claude Code rule | Covers here |
+| :--- | :--- |
+| `Bash(rm *)`, `Bash(rm:*)` | `run_cmd` (`rm:*` is `rm`, with or without arguments - not `rmdir`) |
+| `Edit(...)`, `Write(...)`, `MultiEdit(...)`, `NotebookEdit(...)` | every tool that writes a file: `write_file`, `edit_file`, `multi_edit`, `edit_notebook`, `delete_file`, `copy_file`, `move_file`. As an **allow**, not `delete_file` or `move_file` - Claude Code has no tool that deletes |
+| `Read(...)` | `read_file`, `read_notebook`, `view_image`, `get_code_skeleton`, `query_ast_node`, `list_dir` |
+| `WebFetch(domain:example.com)` | `get_url` to that host (`*.example.com` for its subdomains) |
+| `Agent`, `Task`, `TaskStop`, ... | the matching tool, by current or old name |
+
+In those path rules `//p` is absolute, `~/p` is in your home, `/p` is in the
+project, and `p` or `./p` is relative - so `Edit(/src/**)` is the project's
+`src`, not `/src`. A native rule (`write_file(/etc/*)`) keeps its plain meaning.
 
 A path is matched as the file it names, not as the text the model typed:
 relative to the working directory when it is inside it, absolute either way,

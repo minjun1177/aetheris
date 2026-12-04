@@ -77,6 +77,34 @@ check("Bash(rm *) denies run_cmd rm x", permissions.decide("run_cmd", {"command"
 check("and not ls", permissions.decide("run_cmd", {"command": "ls"})[0] != "deny")
 check("Read allows read_file", permissions.decide("read_file", {"filepath": "a"})[0] == "allow")
 check("rule_problem still works", permissions.rule_problem("Bash()") != "")
+
+print("\n--- Claude Code's path anchors and WebFetch domains ---")
+# In Claude Code `//p` is absolute, `~/p` is in the home, `/p` is in the
+# project, and WebFetch rules name a domain. Read as plain globs they matched
+# nothing, so a deny copied from there denied nothing and said nothing.
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump({"deny": ["Read(~/secret/**)", "Edit(/src/**)", "Read(//etc/aetheris-x)",
+                        "WebFetch(domain:example.com)"],
+               "allow": ["WebFetch(domain:*.python.org)"]}, handle)
+trust.remember(path, True)
+permissions.load_rules(force=True)
+os.makedirs(os.path.join(HOME, "secret"), exist_ok=True)
+check("Read(~/...) is the home", permissions.decide(
+    "read_file", {"filepath": os.path.join(HOME, "secret", "a")})[0] == "deny")
+check("Edit(/src/**) is the project's src", permissions.decide(
+    "write_file", {"filepath": "src/a.py"})[0] == "deny")
+check("and not a src deeper down", permissions.decide(
+    "write_file", {"filepath": "lib/src/a.py"})[0] != "deny")
+check("Read(//...) is absolute", permissions.decide(
+    "read_file", {"filepath": "/etc/aetheris-x"})[0] == "deny")
+for url in ("https://example.com", "https://example.com/a?b=1", "http://EXAMPLE.com:8080/x"):
+    check(f"domain:example.com denies {url}", permissions.decide("get_url", {"url": url})[0] == "deny")
+for url in ("https://notexample.com/", "https://example.com.evil.net/", "https://x.org/?u=example.com"):
+    check(f"and not {url}", permissions.decide("get_url", {"url": url})[0] != "deny")
+check("a domain allow with a wildcard allows a subdomain",
+      permissions.decide("get_url", {"url": "https://docs.python.org/3/"})[0] == "allow")
+check("but not the bare domain it does not name",
+      permissions.decide("get_url", {"url": "https://python.org.evil.net/"})[0] != "allow")
 os.chdir(origin)
 
 print()

@@ -280,13 +280,29 @@ _CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
 _REMOVING = ("delete_file", "move_file")
 
 
+def _claude_path(pattern: str) -> str:
+    """A Claude Code path pattern as a plain one: `//p` is absolute, `~/p` is in
+    the home, `/p` is in the project (where its settings file lives), and
+    anything else is relative already."""
+    if pattern.startswith("//"):
+        return pattern[1:]
+    if pattern.startswith("~/"):
+        return os.path.expanduser("~") + pattern[1:]
+    if pattern.startswith("/"):
+        return os.path.join(os.getcwd(), pattern[1:])
+    return pattern
+
+
 def _split_rule(rule: str) -> tuple[str, str]:
     from aetheris import claudecompat
     name, sep, pattern = rule.partition("(")
-    name = claudecompat.to_aetheris(name.strip())    # `Bash(git push*)` is `run_cmd(...)`
+    written = name.strip()
+    name = claudecompat.to_aetheris(written)    # `Bash(git push*)` is `run_cmd(...)`
     if not sep:
         return name, ""
     pattern = pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
+    if written in _CLAUDE_GROUPS:
+        pattern = _claude_path(pattern)
     if pattern.endswith(":*"):
         # Claude's older prefix form: `Bash(rm:*)` is "rm, with or without arguments".
         pattern = pattern[:-2].rstrip()
@@ -386,6 +402,14 @@ def matches(rule: str, tool: str, target: str, granting: bool = False) -> bool:
         return True
     if not target:
         return False
+    if name == "get_url" and pattern.startswith("domain:"):
+        # Claude Code's `WebFetch(domain:example.com)`: the URL's host, nothing else.
+        from urllib.parse import urlsplit
+        try:
+            host = (urlsplit(target).hostname or "").lower()
+        except ValueError:
+            return False
+        return bool(host) and fnmatch(host, pattern[len("domain:"):].strip().lower())
     subject, wanted = _normalise(target), _normalise(pattern)
     if wanted.startswith("./") and len(wanted) > 2:
         wanted = wanted[2:]
