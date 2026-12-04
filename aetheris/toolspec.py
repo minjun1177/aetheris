@@ -113,6 +113,7 @@ TOOLS = (
             Param(name='command', description="Shell command. On Windows, use 'cmd /c <command>' for built-in commands like echo, dir, etc. On Linux/macOS, use commands directly. The command cannot reach the user's keyboard - you answer its prompts yourself."),
             Param(name='stdin', description='Answers to type in up front, one per line, in a <stdin> raw block.', aliases=('input',), block=True, optional=True, native_description='(Optional) Answers to type in up front, one per line, if you already know what the command will ask.'),
             Param(name='background', description="(Optional) true to start the command and return at once with a job id instead of waiting for it - for a dev server, a watcher, or a build or test run that takes minutes. You are told when it ends, with the end of its output; read_background shows its output meanwhile and end_process stops it. It gets no input.", optional=True),
+            Param(name='sandbox', description="(Optional) false to run this one command outside the sandbox, when it must write outside the project or use the network. The user is always asked first, so use it only when a sandboxed run failed for that reason.", optional=True),
         ),
     ),
     Tool(

@@ -1,0 +1,313 @@
+"""The sandbox: model-run commands write only where they should, and never run bare.
+
+Three things have to hold on every OS, and the platform tool cannot be assumed:
+
+* what is built for the tool (bubblewrap's argv, macOS's SBPL profile, the
+  Windows labels) is plain text and bookkeeping, so it is checked everywhere;
+* with the tool present, a command really is confined - it writes in the
+  project, cannot write elsewhere, cannot reach a local server (Linux and
+  macOS), and a `sandbox: false` call asks even in auto mode;
+* with the tool missing and `SANDBOX` on, the command is refused with an
+  install hint and is never run unsandboxed.
+
+The real runs happen where the tool exists; CI's macOS and Windows jobs run
+them there.
+"""
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOME = tempfile.mkdtemp(prefix="sandbox-home-")
+os.environ["AETHERIS_HOME"] = HOME
+os.environ["HOME"] = HOME
+os.environ["USERPROFILE"] = HOME
+from aetheris import config
+config.MCP_ENABLED = False
+config.SAVE_CHAT_HISTORY = False
+config.PERMISSIONS_ENABLED = False
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+from aetheris import sandbox, shell_session, tools, toolspec, tui, doctor, background, vm, verify
+from aetheris import winsandbox
+
+WINDOWS = sys.platform == "win32"
+PROJECT = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-project-"))
+os.chdir(PROJECT)
+
+print("\n--- the settings exist and are off ---")
+check("SANDBOX is off by default", config.SANDBOX is False)
+check("SANDBOX_NETWORK is off by default (network blocked)", config.SANDBOX_NETWORK is False)
+check("both are settable", {"SANDBOX", "SANDBOX_NETWORK"} <= set(config.settable()))
+
+print("\n--- bubblewrap's argv ---")
+argv = sandbox.linux_argv("echo hi", ["/work/p", "/work/q"], "/scratch/s", network=False)
+check("starts with bwrap and a read-only root", argv[:4] == ["bwrap", "--ro-bind", "/", "/"], str(argv[:5]))
+check("each writable dir is bound onto itself",
+      all(argv[i:i + 3] in ([argv[i], d, d] for d in ["/work/p", "/work/q"])
+          for i, a in enumerate(argv) if a == "--bind" and argv[i + 1] in ("/work/p", "/work/q"))
+      and argv.count("--bind") == 3, str(argv))
+check("the scratch dir is /tmp", ["--bind", "/scratch/s", "/tmp"] == argv[argv.index("/scratch/s") - 1:argv.index("/scratch/s") + 2])
+check("/tmp is mounted before the project, so a project under /tmp stays visible",
+      argv.index("/tmp") < argv.index("/work/p"))
+check("network, pid and parent death", all(f in argv for f in ("--unshare-net", "--unshare-pid", "--die-with-parent")))
+check("the command goes to /bin/sh -c last", argv[-4:] == ["--", "/bin/sh", "-c", "echo hi"], str(argv[-4:]))
+check("SANDBOX_NETWORK keeps the network",
+      "--unshare-net" not in sandbox.linux_argv("x", ["/w"], "/s", network=True))
+check("an argv command is passed through without a shell",
+      sandbox.linux_argv(["python", "-c", "1"], ["/w"], "/s", network=False)[-4:] == ["--", "python", "-c", "1"])
+
+print("\n--- macOS's profile ---")
+profile = sandbox.sbpl_profile(["/work/p", '/work/"q'], "/scratch/s", network=False)
+check("allow default, then deny every write", "(allow default)" in profile and "(deny file-write*)" in profile)
+check("then allow the writable dirs and scratch",
+      '(subpath "/work/p")' in profile and '(subpath "/scratch/s")' in profile)
+check("a quote in a path is escaped", '(subpath "/work/\\"q")' in profile, profile)
+check("/dev/null and the ttys stay writable", '(literal "/dev/null")' in profile and "/dev/tty" in profile)
+check("network is denied except unix sockets", "(deny network*)" in profile and "(allow network* (local unix))" in profile)
+check("SANDBOX_NETWORK drops the network deny",
+      "network" not in sandbox.sbpl_profile(["/w"], "/s", network=True))
+mac = sandbox.mac_argv("echo hi", ["/w"], "/s", network=False)
+check("run as sandbox-exec -p <profile> /bin/sh -c", mac[:2] == ["sandbox-exec", "-p"] and mac[3:] == ["/bin/sh", "-c", "echo hi"], str(mac[3:]))
+
+print("\n--- wrap ---")
+config.SANDBOX = False
+check("off: the command is returned as it was", sandbox.wrap("echo hi") == ("echo hi", {}))
+real_which, real_platform = shutil.which, sandbox.PLATFORM
+sandbox.PLATFORM = "linux"
+shutil.which = lambda name, *a, **k: None
+config.SANDBOX = True
+try:
+    sandbox.wrap("echo hi")
+    refused = None
+except sandbox.Unavailable as error:
+    refused = str(error)
+check("on with the tool missing: Unavailable, never an unwrapped command", refused is not None)
+check("the hint says what to install", refused and "bubblewrap" in refused and "install" in refused, str(refused))
+ok, hint = sandbox.available()
+check("available() agrees", ok is False and "bubblewrap" in hint)
+sandbox.PLATFORM = "darwin"
+ok, hint = sandbox.available()
+check("macOS names sandbox-exec", ok is False and "sandbox-exec" in hint, hint)
+sandbox.PLATFORM = "freebsd"
+check("an OS with no sandbox is refused too", sandbox.available()[0] is False)
+shutil.which = real_which
+sandbox.PLATFORM = real_platform
+config.SANDBOX = False
+
+print("\n--- the Windows labels ---")
+labels = {}
+log = []
+store = os.path.join(HOME, "labels.json")
+
+
+def make():
+    return winsandbox.Labels(store, get=lambda p: labels.get(p), set=lambda p, v: (log.append((p, v)), labels.__setitem__(p, v) if v else labels.pop(p, None)))
+
+
+a, b = os.path.join(HOME, "a"), os.path.join(HOME, "b")
+os.makedirs(a, exist_ok=True)
+os.makedirs(b, exist_ok=True)
+labels[b] = "M"
+first = make()
+first.apply([a, b])
+check("both dirs are labelled low", labels.get(a) == "L" and labels.get(b) == "L", str(labels))
+check("the previous labels are remembered on disk", os.path.isfile(store))
+first.apply([a])
+check("applying twice labels once", [e for e in log if e[0] == a].count((a, "L")) == 1, str(log))
+first.restore()
+check("restore puts back what was there, and nothing where there was nothing",
+      a not in labels and labels.get(b) == "M", str(labels))
+check("the memory file is gone after a restore", not os.path.isfile(store))
+second = make()
+second.apply([a, b])
+labels.clear()                    # the harness died: labels are still low, the memory file stays
+labels.update({a: "L", b: "L"})
+third = make()
+third.restore()
+check("a leftover from a crashed run is restored at the next start", a not in labels and labels.get(b) == "M", str(labels))
+check("the Windows command line", winsandbox.command_line("echo hi").lower().endswith("/c echo hi")
+      and winsandbox.command_line(["a b", "c"]) == '"a b" c', winsandbox.command_line("echo hi"))
+
+print("\n--- doctor ---")
+config.SANDBOX = False
+sandbox.PLATFORM = "linux"
+shutil.which = lambda name, *a, **k: None
+lines = doctor._sandbox()
+check("off and no tool: a warning with the install hint", lines[0].status == "warn" and "bubblewrap" in lines[0].fix, str(lines))
+config.SANDBOX = True
+lines = doctor._sandbox()
+check("on and no tool: a failure", lines[0].status == "fail", str(lines))
+shutil.which = real_which
+sandbox.PLATFORM = "win32"
+config.SANDBOX = True
+lines = doctor._sandbox()
+check("Windows says the network is not blocked", "network is not blocked" in lines[0].detail.lower(), str(lines))
+sandbox.PLATFORM = real_platform
+config.SANDBOX = False
+check("doctor lists the check", doctor._sandbox in doctor.CHECKS)
+
+print("\n--- run_cmd's sandbox parameter ---")
+spec = toolspec.get("run_cmd")
+check("run_cmd has an optional sandbox parameter",
+      any(p.name == "sandbox" and p.optional for p in spec.params))
+bound = spec.bind({"command": "x", "sandbox": False})
+check("it reaches the handler", False in bound or "false" in [str(v).lower() for v in bound], str(bound))
+
+if not sandbox.available()[0] and not WINDOWS:
+    print(f"\n--- no sandbox tool here: {sandbox.available()[1]} ---")
+    config.SANDBOX = True
+    marker = os.path.join(PROJECT, "ran.txt")
+    result = tools.safe_run_cmd(f'echo x > "{marker}"')
+    check("with the tool missing the call is refused", "[Error]" in result and not os.path.exists(marker), result)
+    config.SANDBOX = False
+else:
+    print(f"\n--- real runs ({sys.platform}) ---")
+    config.SANDBOX = True
+    config.AUTO_ALLOW = True
+    outside = tempfile.mkdtemp(prefix="sandbox-outside-",
+                               dir="/var/tmp" if not WINDOWS and os.path.isdir("/var/tmp") else None)
+    py = f'"{sys.executable}"'
+
+    if not WINDOWS:
+        shutil.which = lambda name, *x, **k: None
+        sandbox.PLATFORM = "linux" if sys.platform.startswith("linux") else sys.platform
+        marker = os.path.join(PROJECT, "bare.txt")
+        result = tools.safe_run_cmd(f'echo x > "{marker}"')
+        shutil.which = real_which
+        check("with the tool hidden the call is refused, with the hint, and never run bare",
+              "[Error]" in result and "install" in result and not os.path.exists(marker), result)
+
+    result = tools.safe_run_cmd('echo inside > inside.txt && echo done')
+    check("a write inside the project works", os.path.isfile(os.path.join(PROJECT, "inside.txt")), result)
+    result = tools.safe_run_cmd(f'echo nope > "{os.path.join(outside, "x.txt")}"')
+    check("a write to a directory outside the project fails",
+          not os.path.exists(os.path.join(outside, "x.txt")), result)
+    check("and the failure carries a hint about sandbox: false",
+          "sandbox" in result.lower() and "[Error]" in result, result)
+    if not WINDOWS:
+        result = tools.safe_run_cmd('echo scratch > /tmp/sandbox-marker-file')
+        check("/tmp is the session's scratch dir, not the real one",
+              not os.path.exists("/tmp/sandbox-marker-file"), result)
+        result = tools.safe_run_cmd(f'{py} -c "import tempfile; t = tempfile.NamedTemporaryFile(); print(\'tmp-ok\')"')
+        check("the temp dir is writable", "tmp-ok" in result, result)
+
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(5)
+        port = server.getsockname()[1]
+        threading.Thread(target=lambda: [server.accept() for _ in range(4)], daemon=True).start()
+        probe = f'{py} -c "import socket; socket.create_connection((\'127.0.0.1\', {port}), 2); print(\'con\'+\'nected\')"'
+        config.SANDBOX = False
+        result = tools.safe_run_cmd(probe)
+        check("control: unsandboxed, the connection works", "connected" in result, result)
+        config.SANDBOX = True
+        result = tools.safe_run_cmd(probe)
+        check("sandboxed, the network connection fails", "connected" not in result and "[Error]" in result, result)
+        config.SANDBOX_NETWORK = True
+        result = tools.safe_run_cmd(probe)
+        check("SANDBOX_NETWORK lets it through", "connected" in result, result)
+        config.SANDBOX_NETWORK = False
+        server.close()
+
+    print("\n--- sandbox: false ---")
+    asked = []
+    real_driver = tui.ask_the_driver
+    answers = ["y"]
+
+
+    def fake_driver(title, details, choices, prompt, *a, **k):
+        asked.append((title, dict(details), [c[0] for c in choices]))
+        return answers[0]
+
+
+    tui.ask_the_driver = fake_driver
+    config.AUTO_ALLOW = True
+    config.POLICY_AUTO_ALLOW = True
+    tools.safe_run_cmd("echo plain")
+    check("auto mode and an allow rule: a sandboxed call does not ask", asked == [], str(asked))
+    target = os.path.join(outside, "free.txt")
+    result = tools.safe_run_cmd(f'echo free > "{target}"', "", "", False)
+    check("sandbox: false asks even in auto mode with an allow rule", len(asked) == 1, str(asked))
+    check("and the prompt says it runs outside the sandbox",
+          asked and "outside the sandbox" in " ".join(asked[0][1].values()).lower(), str(asked))
+    check("and offers no 'always allow'", asked and "a" not in asked[0][2], str(asked))
+    check("once approved it really runs unconfined", os.path.isfile(target), result)
+    answers[0] = "n"
+    refused_target = os.path.join(outside, "refused.txt")
+    result = tools.safe_run_cmd(f'echo no > "{refused_target}"', "", "", "false")
+    check("a no stops it", not os.path.exists(refused_target) and "denied" in result.lower(), result)
+    config.SANDBOX = False
+    asked.clear()
+    tools.safe_run_cmd("echo plain", "", "", False)
+    check("with SANDBOX off the parameter changes nothing and asks nothing", asked == [], str(asked))
+    config.SANDBOX = True
+    tui.ask_the_driver = real_driver
+    config.POLICY_AUTO_ALLOW = False
+
+    print("\n--- interactive and background commands still work ---")
+    script = os.path.join(PROJECT, "ask.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write("name = input('name? ')\nprint('hello ' + name)\n")
+    result = tools.safe_run_cmd(f'{py} -u ask.py')
+    check("an interactive command waits for input", "[Waiting]" in result, result)
+    sid = shell_session.active()[0].id if shell_session.active() else ""
+    result = tools.handle_send_input(sid, "world")
+    check("send_input answers it", "hello world" in result, result)
+
+    result = tools.safe_run_cmd(f'{py} -c "print(\'from-background\')"', "", True)
+    job = background.jobs()[-1] if background.jobs() else None
+    check("a background job starts", job is not None and "Started" in result, result)
+    if job:
+        job.wait(20)
+        check("and finishes with its output", "from-background" in job.output(), job.output())
+    ticker = os.path.join(PROJECT, "ticker.txt")
+    tools.safe_run_cmd(f'{py} -c "import time\nwhile True:\n    open(\'ticker.txt\', \'a\').write(\'x\')\n    time.sleep(0.1)"', "", True)
+    time.sleep(1.0)
+    job = background.jobs()[-1]
+    tools.handle_end_process(job.id)
+    time.sleep(0.5)
+    size = os.path.getsize(ticker) if os.path.exists(ticker) else -1
+    time.sleep(1.0)
+    check("end_process stops the whole tree inside the sandbox",
+          size > 0 and os.path.getsize(ticker) == size, f"{size} -> {os.path.getsize(ticker)}")
+
+    print("\n--- run_python and auto-verify ---")
+    config.SANDBOX = True
+    stray = os.path.join(outside, "py.txt")
+    out = vm.run(f"print(2 + 3)\ntry:\n    open({stray!r}, 'w').write('x')\n    print('wrote')\nexcept OSError as e:\n    print('blocked')")
+    text = str(out)
+    check("run_python still runs", "5" in text, text)
+    check("and cannot write outside its scratch dir", "blocked" in text and not os.path.exists(stray), text)
+    vm.shutdown()
+
+    res = sandbox.run([sys.executable, "-c", f"open({os.path.join(outside, 'v.txt')!r}, 'w')"],
+                      writable=[PROJECT], capture_output=True, text=True, timeout=30, cwd=PROJECT)
+    check("a verify-style run is confined as well", res.returncode != 0 and not os.path.exists(os.path.join(outside, "v.txt")))
+    res = sandbox.run([sys.executable, "-c", "print('ok')"], writable=[PROJECT],
+                      capture_output=True, text=True, timeout=30, cwd=PROJECT)
+    check("and an allowed one returns its output", "ok" in res.stdout, str(res))
+    config.SANDBOX = False
+    config.AUTO_ALLOW = False
+    shell_session.shutdown()
+
+shutil.rmtree(PROJECT, ignore_errors=True)
+print()
+if failures:
+    print(f"{len(failures)} check(s) failed:")
+    for label in failures:
+        print(f"  - {label}")
+    sys.exit(1)
+print("all sandbox checks passed")

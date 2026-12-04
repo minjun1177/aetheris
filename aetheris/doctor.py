@@ -161,8 +161,23 @@ def _status_line() -> list:
     return [Line("ok", "statusline", command, "")]
 
 
+def _sandbox() -> list:
+    from aetheris import sandbox
+    ok, hint = sandbox.available()
+    on = bool(config.SANDBOX)
+    if not ok:
+        return [Line("fail" if on else "warn", "sandbox",
+                     "on, but not available: commands are refused" if on else
+                     "not available here: /set SANDBOX on would refuse commands", hint)]
+    if sandbox.PLATFORM == "win32":
+        return [Line("ok", "sandbox", ("on" if on else "available, off") +
+                     " (low-integrity token; the network is not blocked)", "")]
+    net = "network allowed" if config.SANDBOX_NETWORK else "network blocked"
+    return [Line("ok", "sandbox", ("on" if on else "available, off") + f" ({net})", "")]
+
+
 CHECKS = [_python, _version, _provider, _config_files, _mcp, _external_tools,
-          _clipboard, _terminal, _status_line]
+          _clipboard, _terminal, _status_line, _sandbox]
 
 
 def checks(probe_provider: bool = True) -> list:

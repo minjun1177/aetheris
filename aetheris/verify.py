@@ -46,6 +46,7 @@ from collections import namedtuple
 
 from aetheris import config
 from aetheris import git_ops
+from aetheris import sandbox
 from aetheris.config import S
 
 # `suffixes` is what decides which check a written file belongs to, not the
@@ -354,10 +355,10 @@ def _run(check: Check, root: str, paths: list) -> Report:
         # to ask something would otherwise hold the timeout open with nothing
         # on screen. `timeout` kills the child - a suite that forks and detaches
         # can outlive it, which is the deal every other runner offers too.
-        done = subprocess.run(check.command, cwd=root, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace",
-                              stdin=subprocess.DEVNULL, env=_environment(),
-                              timeout=timeout)
+        done = sandbox.run(check.command, [root], cwd=root, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           stdin=subprocess.DEVNULL, env=_environment(),
+                           timeout=timeout)
     except subprocess.TimeoutExpired:
         return report(None, "", f"it ran for more than {timeout}s without finishing")
     except (OSError, ValueError) as error:

@@ -165,12 +165,12 @@ def get(job_id: str) -> "Job | None":
     return _jobs.get(str(job_id or "").strip())
 
 
-def start(command: str, env: dict | None = None) -> Job:
+def start(command: str, env: dict | None = None, confined: bool = True) -> Job:
     """Start `command` in the background. Raises OSError, or RuntimeError when full."""
     limit = max(1, int(_cfg("BACKGROUND_MAX_JOBS")))
     if len(running()) >= limit:
         raise RuntimeError(f"{limit} background commands are already running")
-    session = shell_session.start(command, env=env)
+    session = shell_session.start(command, env=env, confined=confined)
     try:
         if session.process.stdin is not None:
             session.process.stdin.close()

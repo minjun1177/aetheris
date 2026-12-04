@@ -25,6 +25,7 @@ from aetheris import events
 from aetheris import git_ops
 from aetheris import hooks
 from aetheris import permissions
+from aetheris import sandbox
 from aetheris import shell_session
 from aetheris import todos
 from aetheris import toolspin
@@ -71,7 +72,9 @@ def _session_result(session, output: str, ended: bool, timed_out: bool) -> str:
     if ended:
         code = session.close()
         if code:
-            return f"[Error] Command failed (exit code {code}).\n{output}" if output \
+            note = sandbox.failure_hint(output) if getattr(session, "confined", False) else ""
+            note = f"\n{note}" if note else ""
+            return f"[Error] Command failed (exit code {code}).\n{output}{note}" if output \
                 else f"[Error] Command failed (exit code {code})."
         return output or "(the command produced no output)"
 
@@ -103,7 +106,24 @@ def run_user_cmd(command: str) -> str:
         _keep_keys = False
 
 
-def safe_run_cmd(command_string: str, stdin_text: str = "", background="") -> str:
+def _falsy(value) -> bool:
+    """Whether a model's `sandbox` argument says no: false, "false", "no", "0", "off"."""
+    return value is False or str(value).strip().lower() in ("false", "no", "0", "off")
+
+
+def _ask_even_in_auto(label: str, details: list) -> bool:
+    """`_approval_prompt` with auto mode and allow rules held back: the one
+    question nothing may answer on the person's behalf. No "always allow" either."""
+    saved = config.AUTO_ALLOW, config.POLICY_AUTO_ALLOW
+    config.AUTO_ALLOW = config.POLICY_AUTO_ALLOW = False
+    try:
+        return bool(_approval_prompt(label, details))
+    finally:
+        config.AUTO_ALLOW, config.POLICY_AUTO_ALLOW = saved
+
+
+def safe_run_cmd(command_string: str, stdin_text: str = "", background="",
+                 sandbox_flag="") -> str:
     """Run a shell command, and stay connected to it while it runs.
 
     The command is handed to the shell as written. It used to be split with
@@ -133,19 +153,29 @@ def safe_run_cmd(command_string: str, stdin_text: str = "", background="") -> st
     if stdin_text.strip():
         preview = stdin_text if len(stdin_text) <= 200 else stdin_text[:200] + "...[truncated]"
         details.append(("input", preview.replace("\n", " ⏎ ").strip()))
-    if not _approval_prompt("Run Command", details, rule=f"run_cmd({command})"):
+    # The person's own `!command` is never confined; the model's is, when the
+    # sandbox is on, unless it asks out - and asking out always asks the person.
+    leave = config.SANDBOX and not _keep_keys and _falsy(sandbox_flag)
+    confined = config.SANDBOX and not _keep_keys and not leave
+    if leave:
+        details.append(("sandbox", "OFF - this command runs outside the sandbox: it can write "
+                                   "anywhere and use the network"))
+        if not _ask_even_in_auto("Run Command Outside The Sandbox", details):
+            return "[System] User denied command execution."
+    elif not _approval_prompt("Run Command", details, rule=f"run_cmd({command})"):
         return "[System] User denied command execution."
 
     from aetheris import providers      # here, not at the top: see `_handlers`
     if in_background:
         return _start_background(command, stdin_text,
-                                 None if _keep_keys else providers.child_environment())
+                                 None if _keep_keys else providers.child_environment(), confined)
     try:
         # The model's command runs without the provider keys in its
         # environment (`providers.child_environment`). A command the person
         # typed with `!` is theirs, and keeps their whole shell.
         session = shell_session.start(
-            command, env=None if _keep_keys else providers.child_environment())
+            command, env=None if _keep_keys else providers.child_environment(),
+            confined=confined)
     except Exception as e:
         return f"[Error] Failed to execute command: {e}"
 
@@ -195,11 +225,11 @@ def handle_send_input(session_id: str, text: str) -> str:
     return _session_result(session, output, ended, timed_out)
 
 
-def _start_background(command: str, stdin_text: str, env) -> str:
+def _start_background(command: str, stdin_text: str, env, confined: bool = True) -> str:
     """`run_cmd` with `background`: started, and handed back as a job id."""
     from aetheris import background
     try:
-        job = background.start(command, env=env)
+        job = background.start(command, env=env, confined=confined)
     except RuntimeError as full:
         listing = ", ".join(f"{j.id} ({j.command})" for j in background.running())
         return (f"[Error] Not started: {full} ({listing}). Stop one with "
