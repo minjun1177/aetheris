@@ -39,7 +39,9 @@ own, and out to a package of its own only when someone needs it there.
   and pastes still work in insert mode.
 - **Pasting a picture.** Ctrl+V (Alt+V in Windows Terminal) reads a copied
   image from the system clipboard and puts it in the box as `[Image #1]`; it
-  goes to the model the way `@shot.png` does. No clipboard - over SSH, or no
+  goes to the model the way `@shot.png` does. With no picture on the
+  clipboard it pastes the clipboard's text instead; in vi normal or visual
+  mode Ctrl+V stays visual block. No clipboard at all - over SSH, or no
   display - and the key says so and leaves the box alone.
 - **`/doctor`.** One screen of what is wrong and how to fix it: Python and the
   version, whether the provider answers, config files that will not read or
