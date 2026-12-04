@@ -208,6 +208,61 @@ finally:
     builtins.input = real_input
 check("numbered multi-choice takes numbers separated by commas", result == "A, B", result)
 
+if os.name != "nt":
+    print("\n--- through a real terminal, from inside a running event loop ---")
+    import pty
+    import select
+    import time
+    child = ("import asyncio, sys; sys.path.insert(0, %r)\n"
+             "from aetheris import tools\n"
+             "async def turn():\n"
+             "    return tools.handle_get_input(questions=[\n"
+             "        {'question': 'Which database?', 'header': 'Database',\n"
+             "         'options': [{'label': 'Postgres', 'description': 'already run'}, 'SQLite']},\n"
+             "        {'question': 'Which login?', 'header': 'Auth', 'options': ['OAuth', 'Key']}])\n"
+             "print('GOT', repr(asyncio.run(turn())))\n"
+             ) % os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="picker-child-")
+        os.execv(sys.executable, [sys.executable, "-c", child])
+    output = b""
+
+    def pump(until, seconds=10):
+        """Read until `until` shows up, answering the cursor-position queries
+        prompt_toolkit sends - a terminal would, and unanswered they stall it."""
+        global output
+        deadline = time.time() + seconds
+        while until not in output and time.time() < deadline:
+            ready, _, _ = select.select([fd], [], [], 0.2)
+            if not ready:
+                continue
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                return
+            if b"\x1b[6n" in chunk:
+                os.write(fd, b"\x1b[1;1R")
+            output += chunk
+
+    pump(b"Submit")
+    for keys, shows in ((b"\x1b[B", b"SQLite"), (b"\r", b"Which login?"), (b"1", b"Review"),
+                        (b"\r", b"GOT")):
+        os.write(fd, keys)
+        pump(shows)
+    pump(b"\n")
+    if b"GOT" not in output:
+        os.kill(pid, 9)            # stuck waiting for keys it lost: fail, do not hang
+    os.waitpid(pid, 0)
+    text = output.decode(errors="replace")
+    got = text[text.find("GOT"):]
+    check("arrow, Enter, a digit and Submit answer both questions",
+          "-> SQLite" in got and "-> OAuth" in got, repr(text[-300:]))
+    import re
+    plain = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
+    check("and the summary lines stay on the screen",
+          "? Database › SQLite" in plain and "? Auth › OAuth" in plain, repr(plain[-200:]))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

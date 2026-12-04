@@ -113,6 +113,15 @@ own, and out to a package of its own only when someone needs it there.
 - **Esc stops a reply** so you can say what to do instead, the way one Ctrl+C
   does, but it never counts towards quitting. Ctrl+O and Esc during a reply
   work on Windows too.
+- **The model's questions are a picker, the way Claude Code asks.**
+  `get_user_input` used to be a numbered list: type a number, press Enter,
+  and pick "Custom Input" first to type an answer of your own. Now ↑/↓ and
+  Enter (or a digit) choose, each option can carry a one-line description,
+  the last row, Other, is typed into in place, a `multiSelect` question has
+  checkboxes, and several questions are tabs that end in a Submit tab showing
+  every answer before it is sent. Old-style calls with plain string options
+  still work. From a phone, a pipe, or without prompt_toolkit the questions
+  stay a numbered list.
 - **`/undo` takes back a write a `post_tool` formatter touched.** The
   checkpoint noted the file before the hook ran, so `/undo` refused it as
   changed by someone else. And `/sessions` search no longer stops on a

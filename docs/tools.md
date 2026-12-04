@@ -311,7 +311,7 @@ Markdown notes about *this* project, kept separately from memory - memory is abo
 - `list_notes`: List this project's notes - id, size and when each was last written.
 - `edit_note`: Replace the body of a note that already exists. `write_note` is what starts a new one.
 - `delete_note`: Remove a note from disk.
-- `get_user_input`: Ask the user one or more questions, each with its own list of options plus a free-text choice.
+- `get_user_input`: Ask the user one to four questions. Each option is `{"label", "description"}` (a plain string works too); `header` names the question's tab (12 characters at most) and `multiSelect` allows more than one answer. At a terminal the questions are a picker: ↑/↓ move, Enter or a digit chooses, the last row, **Other**, is typed into in place, Space or Enter ticks a multi-choice option, and several questions are tabs (←/→, Tab) ending in a Submit tab that lists every answer and will not send an unanswered one. Esc or Ctrl+C cancels. Once answered, the picker is erased and one `? header › answer` line per question stays. From a phone, a pipe, or without prompt_toolkit, the same questions are a numbered list; a multi-choice one takes numbers or answers separated by commas.
 
 ### MCP Tools
 Present only when an MCP server is attached (see MCP Servers below).
