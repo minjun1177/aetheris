@@ -97,6 +97,7 @@ class Session:
         self.id = f"s{next(_counter)}"
         self.command = command
         self.process = process
+        self.confined = False       # started inside the sandbox (`start`)
         self.started = time.time()
         self.encoding = _default_child_encoding()
         self._encoding_settled = False
@@ -400,17 +401,23 @@ class Session:
 # registry
 # ---------------------------------------------------------------------------
 
-def start(command: str, env: dict | None = None):
+def start(command: str, env: dict | None = None, confined: bool = True):
     """Launch a command with its pipes wired up. Raises OSError on failure.
 
-    `env` None inherits this process's environment as it is.
+    `env` None inherits this process's environment as it is. With `SANDBOX` on
+    the command runs in the sandbox unless `confined` is False; with the
+    sandbox's tool missing this raises `sandbox.Unavailable` instead.
     """
-    process = subprocess.Popen(
-        command, shell=True, env=env,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        start_new_session=(os.name != "nt"),
-    )
-    return Session(command, process)
+    from aetheris import config, sandbox
+    streams = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   start_new_session=(os.name != "nt"))
+    if config.SANDBOX and confined:
+        process = sandbox.popen(command, env=env, **streams)
+    else:
+        process = subprocess.Popen(command, shell=True, env=env, **streams)
+    session = Session(command, process)
+    session.confined = bool(config.SANDBOX and confined)
+    return session
 
 
 def register(session: Session) -> None:

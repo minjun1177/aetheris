@@ -1,0 +1,249 @@
+"""An OS sandbox for what the model runs: `run_cmd`, `run_python` and auto-verify.
+
+Reads are allowed everywhere. Writes are allowed in the project, in every
+`/add-dir` directory and in a scratch directory made for the session, which
+also stands in for the OS temp dir. Everything else is read-only. On Linux and
+macOS the network is blocked as well; Windows has no cheap way to do that, so
+there it is not, and `/doctor` says so.
+
+* Linux: bubblewrap (`bwrap`), a read-only bind of `/` with the writable
+  directories bound over it.
+* macOS: `sandbox-exec` with a generated SBPL profile.
+* Windows: a low-integrity token (`winsandbox.py`, ctypes), with the writable
+  directories given a low mandatory label for as long as the sandbox is used.
+
+The one rule that matters: with `SANDBOX` on and the tool missing, the command
+is refused (`Unavailable`). It is never run bare - a sandbox that quietly
+turns itself off is worse than none, because the person believes in it.
+
+Stdlib only. The pure builders (`linux_argv`, `sbpl_profile`, `mac_argv`) take
+everything as arguments so they can be checked on any OS.
+"""
+
+import atexit
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from aetheris import config
+
+PLATFORM = sys.platform          # a module variable so tests can ask about the others
+
+INSTALL_HINT = {
+    "linux": ("bubblewrap (bwrap) is not installed: install it (apt install "
+              "bubblewrap, dnf install bubblewrap or pacman -S bubblewrap)"),
+    "darwin": "sandbox-exec was not found; it ships with macOS in /usr/bin",
+}
+
+
+class Unavailable(OSError):
+    """The sandbox is on and cannot be had. An OSError so a caller that starts
+    a command and already handles that never mistakes it for 'too many jobs'."""
+
+
+# -- what a sandboxed command may write ------------------------------------
+
+_scratch = ""
+
+
+def scratch() -> str:
+    """The session's scratch directory, made on first use and removed at exit."""
+    global _scratch
+    if not _scratch or not os.path.isdir(_scratch):
+        _scratch = os.path.realpath(tempfile.mkdtemp(prefix="aetheris-sandbox-"))
+        atexit.register(shutil.rmtree, _scratch, ignore_errors=True)
+    return _scratch
+
+
+def writable_dirs(extra=()) -> list:
+    """The project, the `/add-dir` directories and `extra`, resolved and distinct."""
+    found = []
+    candidates = [os.getcwd(), *[d for d in config.ADDED_DIRS if isinstance(d, str)], *extra]
+    for directory in candidates:
+        try:
+            real = os.path.realpath(directory)
+        except (OSError, ValueError):
+            continue
+        if os.path.isdir(real) and real not in found:
+            found.append(real)
+    return found
+
+
+# -- the three builders ------------------------------------------------------
+
+def linux_argv(command, writable, scratch_dir: str, network: bool) -> list:
+    """`bwrap` around `command`: a string goes through `/bin/sh -c`, a list as it is.
+
+    /tmp comes first so that a project that lives under it is bound over the
+    scratch dir rather than hidden by it.
+    """
+    argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--bind", scratch_dir, "/tmp"]
+    for directory in writable:
+        argv += ["--bind", directory, directory]
+    if not network:
+        argv.append("--unshare-net")
+    argv += ["--unshare-pid", "--die-with-parent", "--new-session", "--"]
+    return argv + (["/bin/sh", "-c", command] if isinstance(command, str) else list(command))
+
+
+def _quoted(path: str) -> str:
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def sbpl_profile(writable, scratch_dir: str, network: bool) -> str:
+    """The Seatbelt profile: allow everything, then take writing back."""
+    allowed = " ".join(f"(subpath {_quoted(d)})" for d in [*writable, scratch_dir])
+    profile = ("(version 1)(allow default)(deny file-write*)"
+               f"(allow file-write* {allowed} (literal \"/dev/null\") "
+               "(subpath \"/dev/fd\") (regex #\"^/dev/tty\"))")
+    if not network:
+        profile += "(deny network*)(allow network* (local unix))"
+    return profile
+
+
+def mac_argv(command, writable, scratch_dir: str, network: bool) -> list:
+    argv = ["sandbox-exec", "-p", sbpl_profile(writable, scratch_dir, network)]
+    return argv + (["/bin/sh", "-c", command] if isinstance(command, str) else list(command))
+
+
+# -- is there a sandbox here -------------------------------------------------
+
+_probed: dict = {}
+
+
+def _bwrap_works(path: str) -> str:
+    """"" if bwrap can make a sandbox here, else why not. Asked once per path.
+
+    Installed is not enough: a kernel or a container with user namespaces
+    switched off has the binary and cannot use it.
+    """
+    if path not in _probed:
+        try:
+            done = subprocess.run([path, "--ro-bind", "/", "/", "true"], capture_output=True,
+                                  text=True, timeout=10, stdin=subprocess.DEVNULL)
+            lines = (done.stderr or "").strip().splitlines()
+            _probed[path] = "" if done.returncode == 0 else (lines[-1] if lines else "it exited with an error")
+        except (OSError, subprocess.SubprocessError) as error:
+            _probed[path] = str(error)
+    return _probed[path]
+
+
+def available() -> tuple:
+    """(True, "") when this OS's tool is here and works, else (False, what to do)."""
+    if PLATFORM.startswith("linux"):
+        path = shutil.which("bwrap")
+        if not path:
+            return False, INSTALL_HINT["linux"]
+        why = _bwrap_works(path)
+        if why:
+            return False, (f"bwrap is installed but cannot make a sandbox here ({why}); "
+                           "user namespaces may be disabled")
+        return True, ""
+    if PLATFORM == "darwin":
+        if shutil.which("sandbox-exec"):
+            return True, ""
+        return False, INSTALL_HINT["darwin"]
+    if PLATFORM == "win32":
+        return True, ""
+    return False, f"there is no sandbox for {PLATFORM}"
+
+
+def enabled() -> bool:
+    return bool(config.SANDBOX)
+
+
+def wrap(command, writable=None) -> tuple:
+    """(what to run, extra settings) for `command`.
+
+    Off: the command unchanged and nothing extra. On: the tool's command line
+    and `{"shell": False, "env_add": {...}}`, or on Windows `{"low_integrity": True}`.
+    Raises `Unavailable` when it is on and cannot be had - never an unwrapped command.
+    """
+    if not enabled():
+        return command, {}
+    ok, hint = available()
+    if not ok:
+        raise Unavailable(f"the sandbox is on but not available: {hint}. The command was not run. "
+                          "Turn the sandbox off with /set SANDBOX off to run it unconfined.")
+    directories = writable_dirs(writable or ())
+    place = scratch()
+    if PLATFORM == "win32":
+        return command, {"low_integrity": True, "writable": directories + [place],
+                         "env_add": {"TEMP": place, "TMP": place}}
+    if PLATFORM == "darwin":
+        argv = mac_argv(command, directories, place, bool(config.SANDBOX_NETWORK))
+        return argv, {"shell": False, "env_add": {"TMPDIR": place}}
+    return (linux_argv(command, directories, place, bool(config.SANDBOX_NETWORK)),
+            {"shell": False, "env_add": {"TMPDIR": "/tmp"}})
+
+
+def popen(command, writable=None, env=None, **kwargs):
+    """`subprocess.Popen`, confined when `SANDBOX` is on. `command` is a string
+    (run by the shell) or a list. Raises `Unavailable` rather than run bare."""
+    wrapped, extra = wrap(command, writable)
+    if not extra:
+        return subprocess.Popen(command, shell=isinstance(command, str), env=env, **kwargs)
+    merged = dict(os.environ if env is None else env)
+    merged.update(extra["env_add"])
+    if extra.get("low_integrity"):
+        from aetheris import winsandbox
+        return winsandbox.popen(command, extra["writable"], merged, **kwargs)
+    return subprocess.Popen(wrapped, shell=False, env=merged, **kwargs)
+
+
+def run(command, writable=None, *, capture_output=False, text=False, encoding=None,
+        errors=None, timeout=None, input=None, **kwargs):
+    """`subprocess.run`, confined when `SANDBOX` is on. Same timeout rule: the
+    child is killed and `TimeoutExpired` raised."""
+    if not enabled():
+        return subprocess.run(command, shell=isinstance(command, str), capture_output=capture_output,
+                              text=text, encoding=encoding, errors=errors, timeout=timeout,
+                              input=input, **kwargs)
+    if capture_output:
+        kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+    process = popen(command, writable, **kwargs)
+    try:
+        out, err = process.communicate(input.encode(encoding or "utf-8") if isinstance(input, str) else input,
+                                       timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        raise
+    if text or encoding or errors:
+        out = out.decode(encoding or "utf-8", errors or "strict") if out is not None else None
+        err = err.decode(encoding or "utf-8", errors or "strict") if err is not None else None
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
+# -- when a command fails, was it the sandbox ---------------------------------
+
+_SIGNS = ("read-only file system", "permission denied", "operation not permitted",
+          "network is unreachable", "could not resolve host", "name or service not known",
+          "temporary failure in name resolution", "errno 30", "errno 13", "errno 101",
+          "access is denied", "winerror 5", "connection refused", "no route to host")
+
+HINT = ("[Sandbox] This may be the sandbox: commands here can write only in the project and "
+        "cannot reach the network. If it really has to write elsewhere or go online, call "
+        "run_cmd again with \"sandbox\": false - the user is asked first.")
+
+
+def failure_hint(output: str) -> str:
+    """The note to add to a failed sandboxed command's output, or "" if it does not look like it."""
+    lowered = (output or "").lower()
+    return HINT if any(sign in lowered for sign in _SIGNS) else ""
+
+
+def release() -> None:
+    """Undo what the sandbox did to the machine: the Windows labels. A no-op elsewhere."""
+    if PLATFORM == "win32":
+        from aetheris import winsandbox
+        winsandbox.restore_all()
+
+
+if PLATFORM == "win32":
+    atexit.register(release)

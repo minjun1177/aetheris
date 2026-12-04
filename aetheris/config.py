@@ -466,6 +466,16 @@ LINT_ON_EDIT = True
 LINT_TIMEOUT = 15           # seconds one linter run gets
 LINT_OUTPUT_CHARS = 1500    # of the diagnostics, what the model is shown
 
+# Run what the model starts (`run_cmd`, `run_python`, auto-verify) in an OS
+# sandbox: readable everywhere, writable only in the project, `/add-dir` dirs
+# and a scratch dir that stands in for /tmp. bubblewrap on Linux, sandbox-exec
+# on macOS, a low-integrity token on Windows. With the tool missing the command
+# is refused, never run bare. See sandbox.py and docs/running-commands.md.
+SANDBOX = False
+# Let a sandboxed command reach the network. Off blocks it on Linux and macOS;
+# Windows cannot block it either way.
+SANDBOX_NETWORK = False
+
 # Hooks: the person's own commands, run before a tool call, after one, and when
 # a turn ends - from ~/.aetheris/hooks.json and a trusted .hooks.json. See hooks.py.
 HOOKS_ENABLED = True

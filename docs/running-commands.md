@@ -176,3 +176,30 @@ Any of the three ways it can die - the `VM_TIMEOUT` kill, a crash, an
 `os._exit()` - loses the namespace, and the result says so in as many words.
 Silence there would leave the model referring to variables that no longer
 exist, and the next error would be a `NameError` explaining nothing.
+
+### Sandbox
+
+`/set SANDBOX on` runs everything the model starts - `run_cmd`, `run_python`
+and the auto-verify check - inside an OS sandbox. Your own `!command` is never
+confined.
+
+| | |
+|---|---|
+| Reads | anywhere |
+| Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) |
+| Network | blocked on Linux and macOS unless `SANDBOX_NETWORK` is on. **Not blocked on Windows** |
+
+| OS | Tool |
+|---|---|
+| Linux | `bubblewrap` (`bwrap`): `apt install bubblewrap` |
+| macOS | `sandbox-exec`, which ships with the system |
+| Windows | a low-integrity token. The writable directories are labelled low while the sandbox is in use; the labels they had are remembered in `sandbox-labels.json` and put back on `/set SANDBOX off`, on exit and at the next start |
+
+**Important:** with `SANDBOX` on and the tool missing, the command is refused
+with an install hint. It is never run unconfined. `/doctor` shows which case
+you are in.
+
+`run_cmd` takes `sandbox: false` for the one command that must write elsewhere
+or use the network. That call **always asks you**, even in auto mode or with an
+allow rule, and offers no "always allow". A failed command that looks like a
+sandbox denial carries a hint telling the model about it.

@@ -13,6 +13,7 @@ from datetime import datetime
 from aetheris import __version__
 from aetheris import config
 from aetheris import paths
+from aetheris import sandbox
 from aetheris import terms
 from aetheris import channel
 from aetheris import commands
@@ -2407,6 +2408,8 @@ def _set_command(rest: str, messages: list[dict]) -> None:
         return
 
     name = name.strip().upper()
+    if name == "SANDBOX" and not config.SANDBOX:
+        sandbox.release()           # Windows: put back the labels it changed
     print(f"  {S.OK}✓ {name} = {_fmt_setting(getattr(config, name))}{S.R} "
           f"{S.MUTED}({detail}){S.R}")
     # Some of them are part of the system prompt - NATIVE_TOOLS decides whether
@@ -3966,6 +3969,7 @@ async def main(resume_id: str = "") -> None:
     global _session_start_head
     _session_start_head = git_ops.head()
     paths.close_home()
+    sandbox.release()           # labels a crashed Windows run left low
     providers.apply_startup()
     _settle_trust()
     failed_mcp = _connect_mcp_servers()

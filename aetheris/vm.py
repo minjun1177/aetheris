@@ -57,6 +57,7 @@ import threading
 import time
 
 from aetheris import paths
+from aetheris import sandbox
 from aetheris import shell_session
 
 
@@ -415,8 +416,8 @@ class Kernel:
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
             environment["PYTHONIOENCODING"] = "utf-8"
 
-            self.process = subprocess.Popen(
-                [sys.executable, "-u", kernel, self.capture],
+            self.process = sandbox.popen(
+                [sys.executable, "-u", kernel, self.capture], [scratch, runtime],
                 cwd=scratch, env=environment,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
