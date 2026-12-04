@@ -149,9 +149,10 @@ failure).
   default `ttimeoutlen` (0.5s) is kept: the 0.05 first planned here made an
   arrow whose bytes arrive apart (ssh, tmux) read as Esc and cancel every
   answer, so a lone Esc waits half a second and the hint offers Ctrl+C first. Ctrl+C →
-  cancelled. The hint line under the body: `↑↓ move · Enter choose ·
-  ←→ tabs · Ctrl+C/Esc cancel` (drop "←→ tabs" for one question, and say
-  "Space/Enter toggle" on multi questions).
+  cancelled. The hint line under the body: `Ctrl+C/Esc cancel · ↑↓ move ·
+  Enter choose · ←→ tabs`, cancel first so a narrow terminal cuts the rest
+  (drop "←→ tabs" for one question, and say "Space/Enter toggle" on multi
+  questions).
 
 - [ ] **Step 4: Run it.** → passes.
 

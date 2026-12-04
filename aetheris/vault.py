@@ -224,8 +224,9 @@ def own() -> dict:
     except Exception:
         pass
     # The same floor as a `.env` value: shorter is a word like "dev", and
-    # hiding it would rewrite every tool result that mentions it.
-    shortest = max(1, int(_cfg("SECRET_MIN_LENGTH")))
+    # hiding it would rewrite every tool result that mentions it. Lowered by
+    # the setting, never raised past 8: these keys are hidden whatever it says.
+    shortest = max(1, min(int(_cfg("SECRET_MIN_LENGTH")), 8))
     return {label: value for label, value in found.items() if len(value) >= shortest}
 
 

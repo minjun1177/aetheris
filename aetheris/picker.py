@@ -251,12 +251,14 @@ def render(p: Picker, width: int, height: int) -> list:
         top.append([("class:info", "  ? "), ("class:bold", p.questions[p.tab]["question"])])
         body, at = _option_rows(p)
     top.append([])
-    if p.on_submit or len(p.questions) == 1:
-        keys = "↑↓ move · Enter choose · Ctrl+C/Esc cancel"
-    else:
-        keys = "↑↓ move · Enter choose · ←→ tabs · Ctrl+C/Esc cancel"
+    # How to get out comes first: a narrow terminal cuts the line from the end.
+    keys = "Ctrl+C/Esc cancel · ↑↓ move · "
     if not p.on_submit and p.questions[p.tab].get("multi"):
-        keys = keys.replace("Enter choose", "Space/Enter toggle · → next")
+        keys += "Space/Enter toggle · → next"
+    else:
+        keys += "Enter choose"
+    if not p.on_submit and len(p.questions) > 1:
+        keys += " · ←→ tabs"
     bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]
     bottom.append([("class:muted", f"  {keys}")])
     # A list taller than the terminal scrolls, keeping the cursor row and the

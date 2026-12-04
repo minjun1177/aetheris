@@ -122,6 +122,10 @@ own, and out to a package of its own only when someone needs it there.
   every answer before it is sent. Old-style calls with plain string options
   still work. From a phone, a pipe, or without prompt_toolkit the questions
   stay a numbered list.
+- **`SECRET_MIN_LENGTH` reaches the harness's own keys.** A provider or MCP
+  key was hidden from tool output only at 8 characters or more, whatever the
+  setting said. Lowering the setting now lowers that floor too; raising it
+  above 8 does not, so those keys stay hidden.
 - **`/undo` takes back a write a `post_tool` formatter touched.** The
   checkpoint noted the file before the hook ran, so `/undo` refused it as
   changed by someone else. And `/sessions` search no longer stops on a

@@ -135,6 +135,10 @@ shown = lines(picker.render(pressed([question()]), 80, 40))
 check("the hint offers Ctrl+C first: Esc waits half a second for an arrow's bytes",
       "Ctrl+C/Esc cancel" in shown[-1], shown[-1])
 
+shown = lines(picker.render(picker.Picker([question("One", multi=True), question("Two")]), 60, 40))
+check("on a narrow terminal the busiest hint still says how to cancel",
+      "Ctrl+C/Esc cancel" in shown[-1], shown[-1])
+
 print("\n--- the run, through a pipe ---")
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402

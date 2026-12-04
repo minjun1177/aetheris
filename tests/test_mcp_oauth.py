@@ -192,6 +192,12 @@ try:
 finally:
     cfg.SECRET_MIN_LENGTH = kept_min
     mcp_oauth.forget_user_config("short", keyed.config_file)
+cfg.SECRET_MIN_LENGTH = 40
+try:
+    check("raising SECRET_MIN_LENGTH never un-hides the harness's own keys",
+          "typed-key" not in vault.redact("key typed-key here"))
+finally:
+    cfg.SECRET_MIN_LENGTH = kept_min
 check("a name that says where, not what proves it, is not a secret",
       [n for n in ("server_url", "api_base", "client_id", "region", "URL", "api_token", "key",
                    "secret", "urlkey") if mcp_oauth.is_secret(n)]
