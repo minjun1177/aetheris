@@ -853,6 +853,8 @@ def _plugin_command(rest: str) -> None:
                 print(f"  {S.OK}✓ removed {argument}{S.R}")
         elif not mine[0].enabled and verb == "enable":
             print(f"  {S.WARN}{argument} is disabled in Claude Code; enable it there first.{S.R}\n")
+        elif verb == "enable" and trust.plugin_decision(mine[0].key) is None:
+            _ask_plugin(mine[0])        # never asked: show its hooks and MCP servers first
         else:
             trust.remember_plugin(mine[0].key, verb == "enable")
             print(f"  {S.OK}✓ {argument} {'on' if verb == 'enable' else 'off'}{S.R}")
