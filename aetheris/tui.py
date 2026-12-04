@@ -265,6 +265,7 @@ COMMANDS = (
 
     # -- the other agents, and the scratch VM ------------------------------
     ("/agents", "The other AI agents working in this project, and what each holds"),
+    ("/agents defined", "The sub-agents defined by .md files, and what each may use"),
     ("/agents say <text>", "Say something to all of them yourself"),
     ("/agents release <path>", "Take a file back from the agent holding it"),
     ("/agents clear [dm|everyone]", "Wipe messages off the board - it is shared, so for everyone"),

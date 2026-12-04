@@ -68,6 +68,7 @@ Two prefixes act on the message itself rather than being commands:
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
 | `/agents` | Show the other harnesses running in this project, what they hold, and what has been said |
+| `/agents defined` | List the sub-agents defined by agent files (`.claude/agents`, `.aetheris/agents`) |
 | `/agents say <text>` | Say something to all of them yourself |
 | `/agents release <path>` | Take a file back from the agent holding it |
 | `/agents [on/off]` | Whether this session appears on the board at all |

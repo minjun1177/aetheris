@@ -420,6 +420,7 @@ TOOLS = (
             Param(name='context', description="(Optional) Facts it needs that it could not find on its own - what has already been tried, a decision you have made, the shape of an answer you want.", optional=True),
             Param(name='model', description="(Optional) A different model to run it on, e.g. a smaller one for a long mechanical search. A model of this provider by name, or another provider's as provider:model (anthropic:claude-haiku-5-5, ollama:qwen3:4b). If your instructions list sub-agent models, choose from those. Defaults to the model you are running on.", optional=True),
             Param(name='isolation', description="(Optional) 'worktree' to give it a git worktree of its own: a new branch from the last commit, so its edits cannot touch the files you are working in. When it is done you are told the branch its changes are on, to diff, merge or drop. Use it to try a risky change, or two approaches side by side.", optional=True),
+            Param(name='agent', description="(Optional) The name of a pre-written agent from AVAILABLE AGENTS. Its instructions, tool limits and model are used; 'task' is still the brief.", optional=True),
         ),
     ),
     Tool(

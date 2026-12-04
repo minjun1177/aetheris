@@ -3084,7 +3084,7 @@ def handle_read_mcp_resource(uri: str, server_name: str = "") -> str:
 
 
 def handle_spawn_agent(task: str, context: str = "", model: str = "",
-                       isolation: str = "") -> str:
+                       isolation: str = "", agent: str = "") -> str:
     """Delegate a self-contained job to a fresh agent. See subagent.py.
 
     Approval is asked for here rather than left to the sub-agent's own tool
@@ -3103,10 +3103,12 @@ def handle_spawn_agent(task: str, context: str = "", model: str = "",
     details = [("task", first_line), ("model", model or "same as this one")]
     if str(isolation or "").strip():
         details.append(("isolation", str(isolation).strip()))
+    if str(agent or "").strip():
+        details.append(("agent", str(agent).strip()))
     if not _approval_prompt("Hire Sub-agent", details, rule="spawn_agent"):
         return ("[System] The user declined to start a sub-agent. Do this part of "
                 "the work yourself.")
-    return subagent.run(task, context, model, isolation)
+    return subagent.run(task, context, model, isolation, agent)
 
 
 # ---------------------------------------------------------------------------

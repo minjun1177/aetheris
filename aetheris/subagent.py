@@ -42,14 +42,25 @@ from aetheris.systemprompt import tool_rules
 DENIED = ("get_user_input", "submit_plan_for_approval", "spawn_agent")
 
 
-def withheld(depth: int) -> tuple:
+def withheld(depth: int, allowed: list | None = None) -> tuple:
     """The tools this sub-agent does not get. One definition, three users:
-    the listing it is given, the schemas it is sent, and the refusal it meets."""
-    return tuple(DENIED if depth >= config.SUBAGENT_MAX_DEPTH else DENIED[:2])
+    the listing it is given, the schemas it is sent, and the refusal it meets.
+
+    `allowed` is a custom agent's tool list: everything else is withheld too.
+    `DENIED` stays withheld whatever it lists.
+    """
+    denied = DENIED if depth >= config.SUBAGENT_MAX_DEPTH else DENIED[:2]
+    if allowed is not None:
+        denied = denied + tuple(t.name for t in toolspec.TOOLS
+                                if t.name not in allowed and t.name not in denied)
+    return tuple(denied)
 
 
-def prompt(depth: int, native: bool | None = None) -> str:
-    """The sub-agent's system prompt: the same protocol, a different job."""
+def prompt(depth: int, native: bool | None = None, persona: str = "",
+           allowed: list | None = None) -> str:
+    """The sub-agent's system prompt: the same protocol, a different job.
+
+    `persona` is a custom agent's own instructions, put in front."""
     from aetheris.systemprompt import native_tools_active
     if native is None:
         native = native_tools_active()
@@ -57,8 +68,8 @@ def prompt(depth: int, native: bool | None = None) -> str:
                  "names and parameters exactly as they are given there."
                  if native else
                  "### AVAILABLE TOOLS:\n"
-                 + toolspec.prompt_schema(exclude=withheld(depth)))
-    return f"""\
+                 + toolspec.prompt_schema(exclude=withheld(depth, allowed)))
+    return persona.strip() + ("\n\n" if persona.strip() else "") + f"""\
 You are a sub-agent. Another AI is in the middle of a task for a user, hit a
 piece of work that stands on its own, and hired you to do just that piece.
 
@@ -115,7 +126,8 @@ def brief(task: str, context: str = "") -> str:
 # the loop
 # ---------------------------------------------------------------------------
 
-async def _work(task: str, context: str, depth: int) -> str:
+async def _work(task: str, context: str, depth: int, persona: str = "",
+                allowed: list | None = None) -> str:
     # Imported here because `tools` imports this module to reach `run`, and at
     # module level that would close a circle.
     from aetheris.llm_client import (stream_reply, parse_tool_calls, strip_thinking,
@@ -124,7 +136,8 @@ async def _work(task: str, context: str, depth: int) -> str:
     from aetheris.tools import dispatch_tool
     from aetheris.tui import _fmt_tool_result
 
-    messages = [{"role": "system", "content": prompt(depth, native_enabled())},
+    messages = [{"role": "system",
+                 "content": prompt(depth, native_enabled(), persona, allowed)},
                 {"role": "user", "content": brief(task, context)}]
     budget = int(config.SUBAGENT_MAX_TURNS)
     last = ""
@@ -132,8 +145,11 @@ async def _work(task: str, context: str, depth: int) -> str:
     stop_blocks = 0
 
     use_native = native_enabled()
-    denied = withheld(depth)
+    denied = withheld(depth, allowed)
     schemas = native_tools(exclude=denied) if use_native else None
+    if schemas is not None and allowed is not None:
+        # MCP tools are not in `denied`; an agent gets only the ones it lists.
+        schemas = [s for s in schemas if s["name"] in allowed]
 
     for turn in range(budget):
         calls: list = []
@@ -174,7 +190,7 @@ async def _work(task: str, context: str, depth: int) -> str:
             if NATIVE_ERROR in arguments:
                 result = (f"[Error] Your call to '{name}' could not be read: "
                           f"{arguments[NATIVE_ERROR]}. Nothing was run. Try again.")
-            elif name in denied:
+            elif name in denied or (allowed is not None and name not in allowed):
                 # `withheld(depth)`, not `DENIED`: that function exists so the
                 # listing, the schemas and the refusal cannot disagree, and
                 # this was the one of the three still reading the raw tuple.
@@ -214,7 +230,8 @@ async def _work(task: str, context: str, depth: int) -> str:
     return strip_thinking(reply).strip() or last.strip() or "[No report.]"
 
 
-def _run_off_thread(task: str, context: str, depth: int, model: str) -> str:
+def _run_off_thread(task: str, context: str, depth: int, model: str,
+                    persona: str = "", allowed: list | None = None) -> str:
     """Run the sub-agent's loop on its own thread, and wait for it here.
 
     Tool handlers are ordinary blocking functions called from inside the
@@ -230,7 +247,7 @@ def _run_off_thread(task: str, context: str, depth: int, model: str) -> str:
             # provider for the length of this job, and one that cannot be used
             # is refused before the first request rather than on it.
             with providers.using_agent_model(model):
-                outcome["value"] = asyncio.run(_work(task, context, depth))
+                outcome["value"] = asyncio.run(_work(task, context, depth, persona, allowed))
         except ValueError as refused:
             outcome["refused"] = str(refused)
         except BaseException as error:      # reported, never raised into the loop
@@ -251,7 +268,8 @@ def _run_off_thread(task: str, context: str, depth: int, model: str) -> str:
 ISOLATIONS = ("", "none", "worktree")
 
 
-def run(task: str, context: str = "", model: str = "", isolation: str = "") -> str:
+def run(task: str, context: str = "", model: str = "", isolation: str = "",
+        agent: str = "") -> str:
     """The `spawn_agent` tool. Returns the sub-agent's report as the tool result.
 
     `isolation="worktree"` runs it in a git worktree of its own (`worktree.py`):
@@ -266,6 +284,18 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "") -> s
     isolation = str(isolation or "").strip().lower()
     if isolation not in ISOLATIONS:
         return (f"[Error] isolation must be 'worktree' or left out, not '{isolation}'.")
+
+    persona, allowed = "", None
+    if str(agent or "").strip():
+        from aetheris import agents
+        defined = agents.discover()[0]
+        chosen = defined.get(str(agent).strip())
+        if chosen is None:
+            return (f"[Error] There is no agent named '{agent}'. "
+                    f"Available: {', '.join(defined) or 'none'}. Leave 'agent' out for a general one.")
+        persona, allowed = chosen.body, chosen.tools
+        if not model:
+            model = agents.resolve_model(chosen.model)
 
     depth = int(config.SUBAGENT_DEPTH)
     limit = int(config.SUBAGENT_MAX_DEPTH)
@@ -292,7 +322,7 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "") -> s
     try:
         if tree is not None:
             os.chdir(tree.path)
-        report = _run_off_thread(task, context, depth + 1, model)
+        report = _run_off_thread(task, context, depth + 1, model, persona, allowed)
     finally:
         os.chdir(here)
         config.SUBAGENT_DEPTH = depth

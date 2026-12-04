@@ -4,6 +4,7 @@ import os
 from aetheris import toolspec
 
 from aetheris.skills import skills_catalog_prompt
+from aetheris.agents import catalog_prompt as agents_catalog_prompt
 from aetheris.mcp_client import mcp_tools_prompt
 from aetheris import hooks as _hooks
 from aetheris import vault
@@ -302,5 +303,5 @@ Your goal is to be maximally helpful by leveraging your tools when needed.
 Finally, You must reply in the language of the given text/sentence/question.
 """
     return (base_prompt + mcp_tools_prompt(tools_json=not native)
-            + skills_catalog_prompt() + vault.prompt_section()
+            + skills_catalog_prompt() + agents_catalog_prompt() + vault.prompt_section()
             + load_context_file() + _hooks.session_section())

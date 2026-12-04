@@ -307,3 +307,54 @@ entirely, and `CHANNEL_ENABLED = False` in `config.py` never puts it on.
 
 Working alone, none of this happens: the board is empty, nothing is claimed,
 nothing is delivered, and the only cost is four extra tools in the prompt.
+
+---
+
+## Agent files
+
+`spawn_agent` can run a pre-written sub-agent. Aetheris reads Claude Code's
+agent files unchanged: one Markdown file per agent, frontmatter then the
+agent's system prompt.
+
+```markdown
+---
+name: code-reviewer
+description: Reviews a diff for bugs. Use after a change.
+tools: Read, Grep, Glob, Bash
+model: sonnet
+---
+You review diffs. Report only real bugs, with file and line.
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | What the model passes as `agent`. Defaults to the file name. |
+| `description` | Listed to the model under `AVAILABLE AGENTS`, like a skill. |
+| `tools` | Optional, comma list or YAML list. Omitted means everything the parent has. |
+| `model` | Optional: `inherit`, `sonnet`, `opus`, `haiku`, or `provider:model`. |
+
+**Where they live** (the first match for a name wins):
+
+1. `.aetheris/agents/*.md` (project)
+2. `.claude/agents/*.md` (project)
+3. `~/.aetheris/agents/*.md`
+4. `~/.claude/agents/*.md` (only while `CLAUDE_COMPAT` is on)
+
+**Tools.** Claude Code names are translated (`Bash` is `run_cmd`, `Read` is
+`read_file`, and so on); `mcp__*` names are kept. A name with no Aetheris
+equivalent is dropped and shown by `/agents defined`. The agent is offered only
+the tools it lists, and a call to any other is refused. The usual limits
+still apply on top: no `get_user_input`, no `submit_plan_for_approval`, and no
+`spawn_agent` at the depth limit.
+
+**Model.** Absent or `inherit` uses the current model. `sonnet`, `opus` and
+`haiku` use the newest Anthropic model of that family when an Anthropic API key
+is configured, and otherwise the current model with a one-line note.
+`provider:model` is used as given. A `model` passed to `spawn_agent` wins.
+
+**Trust.** A repository's agent files are somebody else's instructions, so each
+file in `.aetheris/agents` or `.claude/agents` is ignored until you trust it
+(the same question as `.mcp.json`). A file that changes is asked about again.
+
+`/agents defined` lists the agents found, their tools and models, and any file
+that was skipped and why.

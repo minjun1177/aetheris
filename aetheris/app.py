@@ -21,6 +21,7 @@ from aetheris import notes
 from aetheris import deepthink
 from aetheris import git_ops
 from aetheris import checkpoint
+from aetheris import agents
 from aetheris import hooks
 from aetheris import skills
 from aetheris import mcp_client
@@ -659,11 +660,14 @@ def _project_config_files() -> list:
         if source in ("project", "claude-project") and os.path.isfile(path) \
                 and hooks.defines_hooks(path):
             found.append(("hooks", path))
+    found += [("subagents", path) for path in agents.project_files()]
     return found
 
 
 def _trust_summary(kind: str, path: str) -> list:
     """What trusting the file would let it do, as approval-box rows."""
+    if kind == "subagents":
+        return agents.summary(path)
     try:
         with open(path, "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
@@ -717,6 +721,8 @@ def _settle_trust(ask: bool = True) -> None:
             note = "Trusting it starts these commands now and every time it is unchanged."
         elif kind == "hooks":
             note = "Trusting it runs these commands around the model's tool calls, as you."
+        elif kind == "subagents":
+            note = "Trusting it lets the model hire this agent, with these instructions and tools."
         else:
             note = "Trusting it lets these calls run without asking. Its deny rules apply either way."
         print(f"  {S.MUTED}{note}{S.R}")
@@ -2040,6 +2046,20 @@ def _agents_command(rest: str) -> None:
                 on_note=f"This session is {agent_id or 'unregistered'}.",
                 off_note="Other agents can no longer see this session, and its "
                          "claims are released.")
+        return
+
+    if verb == "defined":
+        found, problems = agents.discover()
+        print(f"  {S.BOLD}{S.ACCENT}Defined agents{S.R}")
+        for agent in found.values():
+            print(f"  {agent.name}  {S.MUTED}{agent.description}{S.R}")
+            print(f"    {S.MUTED}tools: {', '.join(agent.tools) if agent.tools is not None else 'all'}"
+                  f"  model: {agent.model or 'inherit'}  {agent.path}{S.R}")
+        if not found:
+            print(f"  {S.MUTED}none - add .md files to .claude/agents or ~/.claude/agents{S.R}")
+        for problem in problems:
+            print(f"  {S.WARN}⚠ {problem}{S.R}")
+        print()
         return
 
     if verb == "say":
