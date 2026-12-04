@@ -149,6 +149,31 @@ check("Esc cancels", run_with("\x1b", [question()]) is None)
 check("Ctrl+C cancels", run_with("\x03", [question()]) is None)
 check("a paste goes into Other whole",
       run_with("4\x1b[200~pasted text\x1b[201~\r", [question()]) == ["pasted text"])
+check("a paste on an option row moves to Other and goes in there",
+      run_with("\x1b[200~typed\x1b[201~\r", [question()]) == ["typed"])
+
+
+def run_split(pieces, questions):
+    """Keys sent in pieces with pauses between, as over ssh or a slow link."""
+    import threading
+    import time
+    out = []
+    with create_pipe_input() as pipe:
+        thread = threading.Thread(target=lambda: out.append(
+            picker.run(questions, input=pipe, output=DummyOutput())), daemon=True)
+        thread.start()
+        for pause, text in pieces:
+            time.sleep(pause)
+            pipe.send_text(text)
+        thread.join(5)
+        if thread.is_alive():
+            pipe.send_text("\x1b")
+            thread.join(5)
+    return out[0] if out else "hung"
+
+
+got = run_split([(0.3, "\x1b"), (0.2, "[B\r")], [question()])
+check("an arrow split in two 0.2s apart is still an arrow, not Esc", got == ["B"], got)
 check("typing on Other, space included",
       run_with("4my pick\r", [question()]) == ["my pick"])
 check("two questions and the Submit tab",
@@ -237,6 +262,24 @@ def via_picker(answer):
 result, said = via_picker(["A, B"])
 check("the picker's answer is the result", result == "A, B", result)
 check("and a summary line stays on the screen", "H" in said and "A, B" in said, said)
+from aetheris import tui  # noqa: E402
+real_aside, tui._set_aside_type_ahead = tui._set_aside_type_ahead, lambda: True
+try:
+    result, said = via_picker(["A"])
+finally:
+    tui._set_aside_type_ahead = real_aside
+check("half-typed text set aside is said, as at every other question", "set aside" in said, said)
+real_stdout = sys.stdout
+quiet_out = io.StringIO()
+picker.run, tools._can_pick = (lambda questions: ["A, B"]), (lambda: True)
+sys.stdout = config.HeadlessOutput(quiet_out)
+try:
+    tools.handle_get_input(questions=asked["q"])
+finally:
+    sys.stdout = real_stdout
+    picker.run, tools._can_pick = real_run, real_can
+check("under -p the answer line still gets through", "A, B" in quiet_out.getvalue(),
+      repr(quiet_out.getvalue()))
 result, _ = via_picker(None)
 check("cancelling the picker is the cancelled result", "cancelled" in result, result)
 

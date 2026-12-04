@@ -349,6 +349,16 @@ asked, got = answered_with("mysql, actually", lambda: tools._ask_one(
 check("words typed there instead of a number are the answer",
       got == "mysql, actually", str(got))
 
+asked, got = answered_with("1, 2", lambda: tools._ask_one(
+    tools._normalise_questions(None, None, [{
+        "question": "Which databases?", "multiSelect": True,
+        "options": ["postgres", {"label": "sqlite", "description": "one file"}]}])[0], 1, 1))
+shown = dict(map(tuple, asked["details"])) if asked else {}
+check("a multi-choice question shows its numbered options on the phone",
+      shown.get("1") == "postgres" and shown.get("2") == "sqlite - one file", str(shown))
+check("and says how to answer it", any("comma" in value for value in shown.values()), str(shown))
+check("numbers sent from there come back as the labels", got == "postgres, sqlite", str(got))
+
 remote.set_driver("remote")
 check("a phone may not close the session it is driving",
       app._refused_from_remote("/exit") and app._refused_from_remote("/quit"))

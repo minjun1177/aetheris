@@ -2133,6 +2133,12 @@ def _from_numbers(raw: str, options: list[dict]) -> str:
     return ", ".join(picked)
 
 
+def _offered_labels(options: list[dict]) -> list[tuple[str, str]]:
+    """(number, label - description) per option, as a phone shows them."""
+    return [(str(i), f"{o['label']} - {o['description']}" if o["description"] else o["label"])
+            for i, o in enumerate(options, 1)]
+
+
 def _ask_one(item: dict, index: int, total: int) -> str | None:
     """Ask one question as a numbered list. None means the user gave up.
 
@@ -2152,10 +2158,13 @@ def _ask_one(item: dict, index: int, total: int) -> str | None:
         print(f"  {S.MUTED}\u2502{S.R}  {S.GRAY}{custom_idx}.  Custom Input{S.R}")
     print(f"  {S.MUTED}\u2502{S.R}")
 
-    offered = [(str(i), f"{o['label']} - {o['description']}" if o["description"] else o["label"])
-               for i, o in enumerate(options, 1)]
+    offered = _offered_labels(options)
+    details = [("question", question)]
     if multi and options:
         offered = ()            # answered in words: a button is one answer
+        # ...so a phone, which sees no prompt line, is shown the list instead.
+        details += [(n, label) for n, label in _offered_labels(options)]
+        details.append(("answer", "numbers or answers, separated by commas"))
         prompt_line = (f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}Numbers or answers, "
                        f"separated by commas{S.R} {S.INFO}\u203a{S.R} ")
     elif options:
@@ -2166,8 +2175,7 @@ def _ask_one(item: dict, index: int, total: int) -> str | None:
 
     while True:
         try:
-            raw = _ask_the_driver(question, [("question", question)], offered,
-                                  prompt_line, free_text=True)
+            raw = _ask_the_driver(question, details, offered, prompt_line, free_text=True)
         except KeyboardInterrupt:      # as before: interrupting is giving up
             print()
             return None
@@ -2212,20 +2220,24 @@ def handle_get_input(what_do="", prompt=None, questions=None) -> str:
     if _can_pick():
         from aetheris import picker
         from aetheris.tui import _set_aside_type_ahead, hearing_ctrl_c
-        try:
-            with config.speaking(), hearing_ctrl_c():
-                _set_aside_type_ahead()
-                picked = picker.run(items)
-        except RuntimeError:
-            picked = False              # could not be shown: ask the old way
+        with config.speaking():
+            if _set_aside_type_ahead():
+                print(f"  {S.MUTED}\u25c6 what you were typing was set aside - this question "
+                      f"takes an answer of its own.{S.R}")
+            try:
+                with hearing_ctrl_c():
+                    picked = picker.run(items)
+            except RuntimeError:
+                picked = False          # could not be shown: ask the old way
+            if picked not in (None, False):
+                # The picker erases itself; what was answered stays, the way a
+                # typed answer stays under its prompt.
+                for item, answer in zip(items, picked):
+                    print(f"  {S.INFO}?{S.R} {S.BOLD}{item['header']}{S.R} "
+                          f"{S.MUTED}\u203a{S.R} {answer}")
         if picked is None:
             return "[System] User cancelled the questions without answering."
         if picked is not False:
-            # The picker erases itself; what was answered stays, the way a
-            # typed answer stays under its prompt.
-            for item, answer in zip(items, picked):
-                print(f"  {S.INFO}?{S.R} {S.BOLD}{item['header']}{S.R} "
-                      f"{S.MUTED}\u203a{S.R} {answer}")
             answers = [(item["question"], answer) for item, answer in zip(items, picked)]
             return answers[0][1] if len(answers) == 1 else _format_answers(answers)
 

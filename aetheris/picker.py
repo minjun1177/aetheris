@@ -314,8 +314,10 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
 
     @keys.add("<bracketed-paste>")
     def _(event):
-        if not state.on_submit and state.cursor == state.other_row():
-            # Into Other as typed text; a pasted line break is a space.
+        if not state.on_submit:
+            # Pasted text is an answer of one's own: into Other, wherever the
+            # cursor was, and a pasted line break is a space.
+            state.cursor = state.other_row()
             for ch in event.data.replace("\r\n", " ").replace("\n", " ").replace("\r", " "):
                 if ch.isprintable():
                     state.press("space" if ch == " " else ch)
@@ -337,7 +339,8 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
                       key_bindings=keys, style=Style.from_dict(STYLE),
                       full_screen=False, erase_when_done=True,
                       input=input, output=output)
-    app.ttimeoutlen = 0.05      # a lone Esc is a key, not the start of an arrow
+    # prompt_toolkit's own 0.5s wait after Esc is kept: shorter, an arrow whose
+    # bytes arrive apart (ssh, tmux) reads as Esc and cancels every answer.
     try:
         app.run(in_thread=True)
     except Exception as error:
