@@ -75,6 +75,43 @@ config.CLAUDE_COMPAT = False
 check("compat off: Claude Code's is not read", statusline.command() == "")
 config.CLAUDE_COMPAT = True
 
+print("\n--- reading settings once ---")
+import builtins  # noqa: E402
+opened = []
+real_open = builtins.open
+builtins.open = lambda f, *a, **k: (opened.append(str(f)), real_open(f, *a, **k))[1]
+try:
+    for _ in range(20):
+        statusline.command()
+finally:
+    builtins.open = real_open
+check("Claude Code's settings are read once, not on every redraw",
+      sum("settings.json" in f for f in opened) <= 1, str(len(opened)))
+with open(os.path.join(FAKE_HOME, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+    json.dump({"statusLine": {"type": "command", "command": "echo changed-and-longer"}}, handle)
+check("and again once the file changes", statusline.command() == "echo changed-and-longer",
+      repr(statusline.command()))
+
+print("\n--- wide characters ---")
+from prompt_toolkit.utils import get_cwidth  # noqa: E402
+cut = statusline._clean("한국어 상태줄 " * 10, 40)
+check("a Korean line is cut by cells, not characters", get_cwidth(cut) <= 40, str(get_cwidth(cut)))
+
+print("\n--- a refresh that blows up ---")
+statusline._running = True             # as `current` leaves it when it starts one
+real_payload = statusline.payload
+statusline.payload = lambda state: (_ for _ in ()).throw(RuntimeError("boom"))
+statusline.run, real_run = (lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))), statusline.run
+try:
+    try:
+        statusline._refresh("echo x")
+    except RuntimeError:
+        pass
+finally:
+    statusline.payload, statusline.run = real_payload, real_run
+check("a refresh that raises does not leave the line stuck", statusline._running is False)
+statusline._fresh_until = 0.0         # so the next section starts from a stale line
+
 print("\n--- refreshing, without a loop ---")
 runs, redraws = [], []
 statusline.redraw = lambda: redraws.append(1)

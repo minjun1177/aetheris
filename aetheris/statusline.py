@@ -47,6 +47,7 @@ _lock = threading.Lock()
 _line = ""
 _fresh_until = 0.0
 _running = False
+_settings_cache: dict = {}
 
 
 def command() -> str:
@@ -57,13 +58,22 @@ def command() -> str:
         return ""
     path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
     try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            setting = json.load(handle).get("statusLine")
-    except Exception:
+        stat = os.stat(path)
+    except OSError:
         return ""
-    if isinstance(setting, dict) and setting.get("type") == "command":
-        return str(setting.get("command") or "").strip()
-    return ""
+    # Read again only when the file changed: this runs on every redraw.
+    key = (path, stat.st_mtime_ns, stat.st_size)
+    if _settings_cache.get("key") != key:
+        found = ""
+        try:
+            with open(path, "r", encoding="utf-8-sig") as handle:
+                setting = json.load(handle).get("statusLine")
+            if isinstance(setting, dict) and setting.get("type") == "command":
+                found = str(setting.get("command") or "").strip()
+        except Exception:
+            pass
+        _settings_cache.update(key=key, command=found)
+    return _settings_cache["command"]
 
 
 def payload(state: dict) -> dict:
@@ -87,7 +97,8 @@ _ESCAPE = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)")
 
 
 def _clean(text: str, width: int) -> str:
-    """Colour kept; anything that moves the cursor or rings, out; cut to `width`."""
+    """Colour kept; anything that moves the cursor or rings, out; cut to `width` cells."""
+    from prompt_toolkit.utils import get_cwidth
     out, shown, at = [], 0, 0
     while at < len(text) and shown < width:
         colour = _SGR.match(text, at)
@@ -102,8 +113,11 @@ def _clean(text: str, width: int) -> str:
         char = text[at]
         at += 1
         if char >= " " and char != "\x7f":
+            cells = get_cwidth(char)
+            if shown + cells > width:
+                break
             out.append(char)
-            shown += 1
+            shown += cells
     return "".join(out) + ("\x1b[0m" if "\x1b[" in "".join(out) else "")
 
 
@@ -152,16 +166,21 @@ def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:
 
 def _refresh(command_line: str) -> None:
     global _line, _fresh_until, _running
+    changed = False
     try:
-        data = payload(info() or {})
-    except Exception:
-        data = payload({})
-    line = run(command_line, data)
-    with _lock:
-        changed = line != _line
-        _line = line
-        _fresh_until = time.monotonic() + INTERVAL
-        _running = False
+        try:
+            data = payload(info() or {})
+        except Exception:
+            data = payload({})
+        line = run(command_line, data)
+        with _lock:
+            changed = line != _line
+            _line = line
+    finally:
+        # Whatever happened, the next stale draw may try again.
+        with _lock:
+            _fresh_until = time.monotonic() + INTERVAL
+            _running = False
     if changed:
         redraw()
 

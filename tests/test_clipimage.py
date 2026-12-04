@@ -52,6 +52,17 @@ check("reader failing -> nothing",
 check("reader hanging -> nothing", clipimage.grab(tmp, runner=fake(hang=True), candidates=reader) == "")
 check("no reader -> nothing", clipimage.grab(tmp, runner=fake(PNG), candidates=[]) == "")
 
+def writes_then_fails(argv, **kwargs):
+    with open(argv[-1], "wb") as handle:
+        handle.write(b"partial")
+    return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"")
+
+
+left_dir = tempfile.mkdtemp(prefix="clip-left-")
+clipimage.grab(left_dir, runner=writes_then_fails, candidates=[["fake", clipimage.OUT]])
+check("a reader that fails after writing leaves no file behind", os.listdir(left_dir) == [],
+      repr(os.listdir(left_dir)))
+
 saved = {k: os.environ.pop(k, None) for k in ("DISPLAY", "WAYLAND_DISPLAY")}
 check("linux without a display has no readers",
       not sys.platform.startswith("linux") or clipimage.readers() == [])
@@ -66,6 +77,9 @@ line = promptkeys.expand_pastes(f"what is this {label}")
 check("the label expands to a mention", line == f'what is this @"{path}"', line)
 check("and the mention is attached as a picture", mentions.expand(line)[2] == [path],
       repr(mentions.expand(line)[2]))
+check("once sent, a typed [Image #1] no longer means that picture",
+      promptkeys.expand_pastes("again [Image #1]") == "again [Image #1]")
+label = promptkeys.image_label(path)
 
 print("\n--- the key, through a pipe ---")
 import threading  # noqa: E402

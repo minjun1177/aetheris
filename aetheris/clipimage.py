@@ -82,8 +82,10 @@ def grab(directory: str, runner=subprocess.run, candidates=None) -> str:
         try:
             done = runner(argv, capture_output=True, timeout=TIMEOUT)
         except (OSError, subprocess.SubprocessError):
+            _discard(path)
             continue
         if done.returncode != 0:
+            _discard(path)             # a reader may have written part of it
             continue
         if not os.path.exists(path):
             data = _png_bytes(done.stdout)
@@ -96,8 +98,12 @@ def grab(directory: str, runner=subprocess.run, candidates=None) -> str:
                 return ""
         if _is_png(path):
             return path
-        try:
-            os.remove(path)          # text, or something that is not a picture
-        except OSError:
-            pass
+        _discard(path)                 # text, or something that is not a picture
     return ""
+
+
+def _discard(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass

@@ -58,7 +58,8 @@ def image_label(path: str) -> str:
     for label, value in _pastes.items():
         if value == mention and label.startswith("[Image #"):
             return label
-    number = 1 + sum(1 for label in _pastes if label.startswith("[Image #"))
+    taken = [int(label[8:-1]) for label in _pastes if label.startswith("[Image #")]
+    number = max(taken, default=0) + 1
     label = f"[Image #{number}]"
     _pastes[label] = mention
     return label
@@ -80,6 +81,9 @@ def expand_pastes(line: str) -> str:
             # A mention only counts after a space: "what is this?[Image #1]".
             line = re.sub(r"(?<=\S)" + re.escape(label), lambda _: " " + value, line)
         line = line.replace(label, value)
+        if label.startswith("[Image #"):
+            # Sent: typing "[Image #1]" later must not attach this old picture.
+            del _pastes[label]
     return line
 
 
