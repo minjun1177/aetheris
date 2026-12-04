@@ -265,13 +265,31 @@ def _normalise(text: str) -> str:
     return text.replace("\\", "/").casefold() if os.name == "nt" else text.replace("\\", "/")
 
 
+# What a Claude Code rule name stands for here: Claude's `Edit(...)` is about
+# editing a file, however the tool that does it is called, so a deny copied
+# from there must not stop at `edit_file` and let `write_file` through. `Bash`
+# is `run_cmd` alone (the plain mapping); `run_python` is left to its own rule.
+_WRITING = ("write_file", "edit_file", "multi_edit", "edit_notebook", "delete_file",
+            "copy_file", "move_file")
+_READING = ("read_file", "read_notebook", "view_image", "get_code_skeleton",
+            "query_ast_node", "list_dir")
+_CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
+                  "NotebookEdit": _WRITING, "Read": _READING}
+
+
 def _split_rule(rule: str) -> tuple[str, str]:
     from aetheris import claudecompat
     name, sep, pattern = rule.partition("(")
     name = claudecompat.to_aetheris(name.strip())    # `Bash(git push*)` is `run_cmd(...)`
     if not sep:
         return name, ""
-    return name, pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
+    pattern = pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
+    if pattern.endswith(":*"):
+        # Claude's older prefix form: `Bash(rm:*)` is "rm, with or without arguments".
+        pattern = pattern[:-2].rstrip()
+        if any(c in pattern for c in "*?["):
+            pattern += "*"
+    return name, pattern
 
 
 def rule_problem(rule: str) -> str:
@@ -355,7 +373,8 @@ def git_runs_another_program(pattern: str, target: str) -> bool:
 
 def matches(rule: str, tool: str, target: str) -> bool:
     name, pattern = _split_rule(rule)
-    if not fnmatch(_normalise(tool), _normalise(name)):
+    names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
+    if not any(fnmatch(_normalise(tool), _normalise(each)) for each in names):
         return False
     if not pattern:
         return True

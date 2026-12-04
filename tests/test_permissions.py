@@ -239,6 +239,30 @@ if hasattr(os, "symlink"):
 os.chdir(origin)
 
 print()
+print("\n--- rules copied from Claude Code ---")
+permissions._rules.clear()
+permissions._rules.update({"deny": [], "allow": []})
+permissions._loaded = True
+permissions._rules["deny"] = [("Bash(rm:*)", "t"), ("Edit(*.env)", "t"), ("Read(secrets/*)", "t")]
+check("Bash(rm:*) denies rm -rf x", permissions.decide("run_cmd", {"command": "rm -rf x"})[0] == "deny")
+check("Bash(rm:*) denies a bare rm", permissions.decide("run_cmd", {"command": "rm"})[0] == "deny")
+check("Bash(rm:*) does not deny rmdir", permissions.decide("run_cmd", {"command": "rmdir x"})[0] != "deny")
+check("Bash(rm:*) is not a problem", permissions.rule_problem("Bash(rm:*)") == "")
+for tool in ("write_file", "edit_file", "edit_notebook", "delete_file", "multi_edit"):
+    check(f"Edit(*.env) denies {tool}", permissions.decide(tool, {"filepath": "a/.env"})[0] == "deny")
+check("Edit(*.env) leaves other files", permissions.decide("write_file", {"filepath": "a/x.py"})[0] != "deny")
+for tool, arg in (("read_file", "filepath"), ("read_notebook", "filepath"), ("get_code_skeleton", "file_path"),
+                  ("query_ast_node", "file_path")):
+    check(f"Read(secrets/*) denies {tool}", permissions.decide(tool, {arg: "secrets/k"})[0] == "deny")
+check("Bash(...) does not cover run_python",
+      permissions.decide("run_python", {"command": "rm -rf x"})[0] != "deny")
+permissions._rules["deny"] = []
+permissions._rules["allow"] = [("Edit(src/*)", "t")]
+check("an Edit allow covers edit_file in src", permissions.decide("edit_file", {"filepath": "src/a.py"})[0] == "allow")
+check("a native edit_file rule stays narrow",
+      permissions.matches("edit_file(src/*)", "write_file", "src/a.py") is False)
+permissions._loaded = False
+
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
     sys.exit(1)
