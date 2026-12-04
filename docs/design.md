@@ -34,6 +34,7 @@ The codebase is organized cleanly around the following components:
 - **`terms.py`**: What the harness does to the machine it runs on, shown once before it does it.
 - **`vault.py`**: The `.env` values the model is never told, and the placeholder the harness expands on its way to a tool - and the harness's own keys, hidden from every tool result and never filled back in.
 - **`keystore.py`**: Saved API keys in the OS keyring when `aetheris[keyring]` is installed and there is one to use; `providers.json` otherwise.
+- **`tests/test_claudecompat.py`**: Claude Code's tool and argument names both ways, hook matchers, and permission rules written with Claude names.
 - **`tests/test_platform.py`**: Checks the waiting-for-input detection on the machine it is run on. Worth running on any new machine, and especially on Windows - see below.
 - **`tests/test_registry.py`**: Fails if the tool table, the system prompt and the handlers stop describing the same tools.
 - **`tests/test_durability.py`**: Atomic writes (including killing a writer mid-write) and the token estimate.

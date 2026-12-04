@@ -50,6 +50,9 @@ file tool, the URL for a network tool. Both halves accept `*` and `?`. A pattern
 with no wildcard also covers `<pattern> <anything>`, so `run_cmd(git status)`
 already allows `git status --short`.
 
+Claude Code's tool names work as well: `Bash(rm *)` is read as `run_cmd(rm *)`,
+`Read` as `read_file`, `Edit` as `edit_file`.
+
 A path is matched as the file it names, not as the text the model typed:
 relative to the working directory when it is inside it, absolute either way,
 with `..` resolved and a symlink followed. So `write_file(*/.env)` denies

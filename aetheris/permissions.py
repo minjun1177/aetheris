@@ -266,10 +266,12 @@ def _normalise(text: str) -> str:
 
 
 def _split_rule(rule: str) -> tuple[str, str]:
+    from aetheris import claudecompat
     name, sep, pattern = rule.partition("(")
+    name = claudecompat.to_aetheris(name.strip())    # `Bash(git push*)` is `run_cmd(...)`
     if not sep:
-        return rule.strip(), ""
-    return name.strip(), pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
+        return name, ""
+    return name, pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
 
 
 def rule_problem(rule: str) -> str:

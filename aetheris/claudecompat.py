@@ -1,0 +1,80 @@
+"""Claude Code's vocabulary - tool names, argument names, hook matchers - in one place.
+
+Hooks, agents, plugins and permission rules written for Claude Code say `Bash`,
+`file_path` and `Edit|Write`; Aetheris says `run_cmd`, `filepath` and `edit_file`.
+Everything that reads a Claude Code file goes through here, so the mapping is
+written once.
+"""
+
+import re
+
+# Claude Code name -> (Aetheris tool, {claude argument: aetheris argument})
+TOOLS: dict[str, tuple[str, dict[str, str]]] = {
+    "Bash": ("run_cmd", {"command": "command", "run_in_background": "background"}),
+    "BashOutput": ("read_background", {"bash_id": "job"}),
+    "KillShell": ("end_process", {"shell_id": "session"}),
+    "Read": ("read_file", {"file_path": "filepath", "offset": "start_line", "limit": "limit"}),
+    "Write": ("write_file", {"file_path": "filepath", "content": "content"}),
+    "Edit": ("edit_file", {"file_path": "filepath", "old_string": "old_content",
+                           "new_string": "new_content"}),
+    "MultiEdit": ("multi_edit", {"edits": "edits"}),
+    "Glob": ("find_files", {"pattern": "pattern"}),
+    "Grep": ("search_in_file", {"pattern": "query", "glob": "glob"}),
+    "LS": ("list_dir", {"path": "dirpath"}),
+    "WebFetch": ("get_url", {"url": "url"}),
+    "WebSearch": ("search_web", {"query": "query"}),
+    "NotebookEdit": ("edit_notebook", {"notebook_path": "filepath", "new_source": "content"}),
+    "TodoWrite": ("update_todos", {"todos": "todos"}),
+    "Task": ("spawn_agent", {"prompt": "task", "subagent_type": "agent"}),
+    "Agent": ("spawn_agent", {"prompt": "task", "subagent_type": "agent"}),
+    "AskUserQuestion": ("get_user_input", {"questions": "questions"}),
+    "Skill": ("use_skill", {"skill": "skill_name"}),
+    "ExitPlanMode": ("submit_plan_for_approval", {}),
+}
+
+
+def to_aetheris(name: str) -> str:
+    entry = TOOLS.get(name)
+    return entry[0] if entry else name
+
+
+def to_claude(tool: str) -> str:
+    for claude, (ours, _) in TOOLS.items():
+        if ours == tool:
+            return claude
+    return tool
+
+
+def _fields(tool: str) -> dict[str, str]:
+    """{aetheris arg: claude arg} for a tool, from its first Claude name."""
+    entry = TOOLS.get(to_claude(tool))
+    return {ours: theirs for theirs, ours in entry[1].items()} if entry else {}
+
+
+def input_for_hook(tool: str, args: dict) -> dict:
+    """The call's arguments with Claude's field names added; nothing is dropped."""
+    out = dict(args)
+    for ours, theirs in _fields(tool).items():
+        if ours in args:
+            out[theirs] = args[ours]
+    return out
+
+
+def input_from_hook(tool: str, updated: dict) -> dict:
+    """Aetheris arguments from a hook's `updatedInput`; unknown keys are dropped."""
+    entry = TOOLS.get(to_claude(tool))
+    known = entry[1] if entry else {}
+    out = {known[key]: value for key, value in updated.items() if key in known}
+    if to_claude(tool) == "Grep" and "query" in out:
+        out["is_regex"] = True
+    return out
+
+
+def matcher_matches(matcher: str, tool: str) -> bool:
+    if matcher in ("", "*"):
+        return True
+    names = (to_claude(tool), tool)
+    try:
+        return any(re.fullmatch(matcher, name) for name in names)
+    except re.error:
+        return matcher in names
