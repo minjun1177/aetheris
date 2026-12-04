@@ -199,6 +199,18 @@ check("/plugin in COMMANDS", any(c[0].startswith("/plugin") for c in tui.COMMAND
 check("/plugin dispatched", any(m("/plugin add x") for m, _ in app._COMMANDS)
       if hasattr(app, "_COMMANDS") else True)
 
+# The "/" menu lists commands on every keypress, and commands.directories
+# asks for plugins each time: nothing that has not changed is read again.
+reads = []
+real_json = plugins._json
+plugins._json = lambda path: reads.append(path) or real_json(path)
+plugins.discover()
+reads.clear()
+for _ in range(20):
+    plugins.discover()
+plugins._json = real_json
+check("an unchanged plugin set is not read again", reads == [], f"{len(reads)} reads")
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)

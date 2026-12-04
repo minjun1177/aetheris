@@ -87,8 +87,43 @@ def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "")
     return Plugin(name, version, root, source, enabled, problem)
 
 
+_cache: dict = {}
+
+
+def _stamp(path: str):
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _inputs() -> list[str]:
+    home = os.path.expanduser("~")
+    return [os.path.join(home, ".claude", "plugins", "installed_plugins.json"),
+            os.path.join(home, ".claude", "settings.json"),
+            os.path.abspath(os.path.join(".claude", "settings.json")),
+            os.path.abspath(os.path.join(".claude", "settings.local.json")),
+            local_file()]
+
+
 def discover() -> list[Plugin]:
-    """Every plugin that applies to this project, trusted or not. Never raises."""
+    """Every plugin that applies to this project, trusted or not. Never raises.
+
+    Read again only when a file it was built from changed: the "/" menu asks
+    for it on every keypress, through commands.directories."""
+    key = (bool(config.CLAUDE_COMPAT), os.getcwd(), tuple(_stamp(p) for p in _inputs()))
+    if _cache.get("key") == key and all(_stamp(p) == s for p, s in _cache["watched"]):
+        return list(_cache["found"])
+    found = _discover()
+    watched = [(path, _stamp(path)) for plugin in found
+               for path in (plugin.root, os.path.join(plugin.root, ".claude-plugin", "plugin.json"),
+                            os.path.join(plugin.root, "plugin.json"))]
+    _cache.update(key=key, found=list(found), watched=watched)
+    return found
+
+
+def _discover() -> list[Plugin]:
     found: list[Plugin] = []
     if config.CLAUDE_COMPAT:
         home = os.path.expanduser("~")
