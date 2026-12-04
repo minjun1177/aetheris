@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import fnmatch
 import json
@@ -2046,16 +2047,24 @@ def handle_get_url(url: str) -> str:
     except Exception as e:
         return f"[Error] Cannot fetch URL: {e}"
 
-def _as_option_list(value) -> list[str]:
-    if isinstance(value, list):
-        return [str(v).strip() for v in value if str(v).strip()]
-    if isinstance(value, str) and value.strip():
-        return [value.strip()]
-    return []
+def _as_option_list(value) -> list[dict]:
+    """Options as [{label, description}]; plain strings are labels."""
+    if isinstance(value, str):
+        value = [value]
+    options = []
+    for entry in value if isinstance(value, list) else []:
+        if isinstance(entry, dict):
+            label = str(entry.get("label") or entry.get("value") or "").strip()
+            description = str(entry.get("description") or "").strip()
+        else:
+            label, description = str(entry).strip(), ""
+        if label:
+            options.append({"label": label, "description": description})
+    return options
 
 
 def _normalise_questions(what_do, prompt, questions) -> list[dict]:
-    """Accept every shape a model might send and return [{question, options}].
+    """Accept every shape a model might send; return [{question, header, options, multi}].
 
     The preferred shape is a list of questions, each with its own options. The
     old single-question form (`what_do` plus a flat `prompt` list of choices) is
@@ -2072,23 +2081,27 @@ def _normalise_questions(what_do, prompt, questions) -> list[dict]:
                            or entry.get("what_do") or "").strip()
                 options = _as_option_list(entry.get("options") or entry.get("choices")
                                           or entry.get("answers"))
+                header = str(entry.get("header") or "").strip()
+                multi = entry.get("multiSelect", entry.get("multi_select")) in (True, "true", "True")
             else:
-                text, options = str(entry).strip(), []
+                text, options, header, multi = str(entry).strip(), [], "", False
             if text:
-                items.append({"question": text, "options": options})
+                items.append({"question": text, "header": header, "options": options,
+                              "multi": multi})
     elif isinstance(questions, str) and questions.strip():
         items.append({"question": questions.strip(), "options": []})
 
-    if items:
-        return items
-
-    # The old form: one question in `what_do`, its choices in `prompt`.
-    text = str(what_do or "").strip()
-    options = _as_option_list(prompt)
-    if not text and options:
-        text, options = options[0], options[1:]
-    if text:
-        items.append({"question": text, "options": options})
+    if not items:
+        # The old form: one question in `what_do`, its choices in `prompt`.
+        text = str(what_do or "").strip()
+        options = _as_option_list(prompt)
+        if not text and options:
+            text, options = options[0]["label"], options[1:]
+        if text:
+            items.append({"question": text, "header": "", "options": options, "multi": False})
+    for i, item in enumerate(items, 1):
+        # A tab's name: Claude Code's limit, and a default when none came.
+        item["header"] = item["header"][:12] or f"Q{i}"
     return items
 
 
@@ -2098,25 +2111,61 @@ def _driven_remotely() -> bool:
     return remote.driven()
 
 
-def _ask_one(question: str, options: list[str], index: int, total: int) -> str | None:
-    """Show one question with its own choices. None means the user gave up."""
+def _can_pick() -> bool:
+    """Whether the arrow-key picker can be shown: a terminal here, driven from here."""
+    try:
+        return (config.PROMPT_TOOLKIT_AVAILABLE and not config.SUBAGENT_DEPTH
+                and bool(sys.stdin) and sys.stdin.isatty() and not _driven_remotely())
+    except Exception:
+        return False
+
+
+def _from_numbers(raw: str, options: list[dict]) -> str:
+    """A multi-choice answer typed as `1, 3` or words: numbers become labels."""
+    picked = []
+    for part in (p.strip() for p in raw.split(",")):
+        if part.isdigit() and 1 <= int(part) <= len(options):
+            part = options[int(part) - 1]["label"]
+        if part and part not in picked:
+            picked.append(part)
+    return ", ".join(picked)
+
+
+def _ask_one(item: dict, index: int, total: int) -> str | None:
+    """Ask one question as a numbered list. None means the user gave up.
+
+    What the picker falls back to - a pipe, a phone, no prompt_toolkit - and
+    what a remote answers with its buttons.
+    """
+    question, options, multi = item["question"], item["options"], item.get("multi")
     counter = f" {S.MUTED}({index}/{total}){S.R}" if total > 1 else ""
-    print(f"\n  {S.INFO}?{S.R} {S.BOLD}Input Required{S.R}{counter}")
+    print(f"\n  {S.INFO}?{S.R} {S.BOLD}{item.get('header') or 'Input Required'}{S.R}{counter}")
     print(f"  {S.MUTED}\u2502{S.R}  {question}\n  {S.MUTED}\u2502{S.R}")
     for i, option in enumerate(options, 1):
-        print(f"  {S.MUTED}\u2502{S.R}  {S.ACCENT}{i}.{S.R} {option}")
+        print(f"  {S.MUTED}\u2502{S.R}  {S.ACCENT}{i}.{S.R} {option['label']}")
+        if option["description"]:
+            print(f"  {S.MUTED}\u2502       {option['description']}{S.R}")
     custom_idx = len(options) + 1
-    print(f"  {S.MUTED}\u2502{S.R}  {S.GRAY}{custom_idx}.  Custom Input{S.R}\n  {S.MUTED}\u2502{S.R}")
+    if not multi:
+        print(f"  {S.MUTED}\u2502{S.R}  {S.GRAY}{custom_idx}.  Custom Input{S.R}")
+    print(f"  {S.MUTED}\u2502{S.R}")
 
-    offered = [(str(i), option) for i, option in enumerate(options, 1)]
-    numbered = f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}Chosen{S.R} " \
-               f"{S.MUTED}(1~{custom_idx}){S.R} {S.INFO}\u203a{S.R} "
-    open_ended = f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}\u203a{S.R} "
+    offered = [(str(i), f"{o['label']} - {o['description']}" if o["description"] else o["label"])
+               for i, o in enumerate(options, 1)]
+    if multi and options:
+        offered = ()            # answered in words: a button is one answer
+        prompt_line = (f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}Numbers or answers, "
+                       f"separated by commas{S.R} {S.INFO}\u203a{S.R} ")
+    elif options:
+        prompt_line = (f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}Chosen{S.R} "
+                       f"{S.MUTED}(1~{custom_idx}){S.R} {S.INFO}\u203a{S.R} ")
+    else:
+        prompt_line = f"  {S.MUTED}\u2570\u2500{S.R} {S.INFO}\u203a{S.R} "
 
     while True:
         try:
             raw = _ask_the_driver(question, [("question", question)], offered,
-                                  numbered if options else open_ended, free_text=True)
+                                  prompt_line, free_text=True)
         except KeyboardInterrupt:      # as before: interrupting is giving up
             print()
             return None
@@ -2127,10 +2176,12 @@ def _ask_one(question: str, options: list[str], index: int, total: int) -> str |
             continue
         if not options:
             return raw
+        if multi:
+            return _from_numbers(raw, options)
         if raw.isdigit():
             choice = int(raw)
             if 1 <= choice <= len(options):
-                return options[choice - 1]
+                return options[choice - 1]["label"]
             if choice == custom_idx:
                 try:
                     typed = _ask_the_driver(question, [("question", question)], (),
@@ -2153,9 +2204,29 @@ def handle_get_input(what_do="", prompt=None, questions=None) -> str:
     if not items:
         return "[Error] No question was given. Pass 'questions': [{'question': ..., 'options': [...]}]."
 
+    if _can_pick():
+        from aetheris import picker
+        from aetheris.tui import _set_aside_type_ahead, hearing_ctrl_c
+        try:
+            with config.speaking(), hearing_ctrl_c():
+                _set_aside_type_ahead()
+                picked = picker.run(items)
+        except RuntimeError:
+            picked = False              # could not be shown: ask the old way
+        if picked is None:
+            return "[System] User cancelled the questions without answering."
+        if picked is not False:
+            # The picker erases itself; what was answered stays, the way a
+            # typed answer stays under its prompt.
+            for item, answer in zip(items, picked):
+                print(f"  {S.INFO}?{S.R} {S.BOLD}{item['header']}{S.R} "
+                      f"{S.MUTED}\u203a{S.R} {answer}")
+            answers = [(item["question"], answer) for item, answer in zip(items, picked)]
+            return answers[0][1] if len(answers) == 1 else _format_answers(answers)
+
     answers = []
     for i, item in enumerate(items, 1):
-        answer = _ask_one(item["question"], item["options"], i, len(items))
+        answer = _ask_one(item, i, len(items))
         if answer is None:
             if not answers:
                 return "[System] User cancelled the questions without answering."

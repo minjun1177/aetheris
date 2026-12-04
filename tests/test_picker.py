@@ -8,6 +8,9 @@
   wide characters counted as two, and the cursor row always on screen.
 - **The run.** `picker.run` is a prompt_toolkit application, driven here
   through a pipe.
+- **The tool.** `get_user_input` takes options as `{label, description}` or
+  plain strings, asks with the picker where it can, and falls back to the
+  numbered questions where it cannot - a pipe, a phone, no prompt_toolkit.
 
 Run:  python tests/test_picker.py
 """
@@ -146,6 +149,64 @@ check("typing on Other, space included",
       run_with("4my pick\r", [question()]) == ["my pick"])
 check("two questions and the Submit tab",
       run_with("2\x1b[B\r\r", two) == ["B", "Key"])
+
+print("\n--- get_user_input ---")
+import builtins  # noqa: E402
+import contextlib  # noqa: E402
+import io  # noqa: E402
+from aetheris import tools  # noqa: E402
+
+items = tools._normalise_questions(None, None, [{
+    "question": "q", "header": "a very long header", "multiSelect": True,
+    "options": ["A", {"label": "B", "description": "b"}, {"description": "x"}]}])
+check("options become {label, description}; one without a label is dropped",
+      items[0]["options"] == [{"label": "A", "description": ""}, {"label": "B", "description": "b"}],
+      items[0]["options"])
+check("a header is cut to 12 characters", items[0]["header"] == "a very long ", items[0]["header"])
+check("multiSelect is read", items[0]["multi"] is True)
+items = tools._normalise_questions("q", ["x", "y"], None)
+check("the old what_do/prompt form still works, with a default header",
+      [o["label"] for o in items[0]["options"]] == ["x", "y"] and items[0]["header"] == "Q1",
+      items)
+
+asked = {"q": [{"question": "q", "header": "H", "multiSelect": True, "options": ["A", "B"]}]}
+real_run, real_can, real_input = picker.run, tools._can_pick, builtins.input
+
+
+def via_picker(answer):
+    picker.run = answer if callable(answer) else (lambda questions: answer)
+    tools._can_pick = lambda: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            return tools.handle_get_input(questions=asked["q"]), out.getvalue()
+    finally:
+        picker.run, tools._can_pick = real_run, real_can
+
+
+result, said = via_picker(["A, B"])
+check("the picker's answer is the result", result == "A, B", result)
+check("and a summary line stays on the screen", "H" in said and "A, B" in said, said)
+result, _ = via_picker(None)
+check("cancelling the picker is the cancelled result", "cancelled" in result, result)
+
+
+def broken(questions):
+    raise RuntimeError("no terminal")
+
+
+builtins.input = lambda prompt="": "1"
+try:
+    result, _ = via_picker(broken)
+finally:
+    builtins.input = real_input
+check("a picker that cannot start falls back to the numbered questions", result == "A", result)
+builtins.input = lambda prompt="": "1, 2"
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = tools.handle_get_input(questions=asked["q"])
+finally:
+    builtins.input = real_input
+check("numbered multi-choice takes numbers separated by commas", result == "A, B", result)
 
 print()
 if failures:

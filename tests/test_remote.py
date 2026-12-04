@@ -336,14 +336,16 @@ check("and rejecting it there rejects it here",
       isinstance(got, str) and "Rejected" in got, str(got)[:60])
 
 asked, got = answered_with("2", lambda: tools._ask_one(
-    "Which database?", ["postgres", "sqlite"], 1, 1))
+    tools._normalise_questions(None, None, [{"question": "Which database?",
+                                             "options": ["postgres", "sqlite"]}])[0], 1, 1))
 check("get_input's own question goes there as its options",
       asked and [label for _, label in asked["choices"]] == ["postgres", "sqlite"],
       str(asked["choices"]) if asked else "")
 check("and the option chosen is the one that comes back", got == "sqlite", str(got))
 
 asked, got = answered_with("mysql, actually", lambda: tools._ask_one(
-    "Which database?", ["postgres", "sqlite"], 1, 1))
+    tools._normalise_questions(None, None, [{"question": "Which database?",
+                                             "options": ["postgres", "sqlite"]}])[0], 1, 1))
 check("words typed there instead of a number are the answer",
       got == "mysql, actually", str(got))
 

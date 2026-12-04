@@ -331,11 +331,11 @@ TOOLS = (
     ),
     Tool(
         name='get_user_input',
-        description="Ask the user one or more questions and get their answers. Each question is asked separately, with its own list of options; the user picks a number or types their own answer. Use this when a choice is genuinely the user's to make.",
+        description="Ask the user one or more questions and get their answers. The user picks with the arrow keys or types their own answer; several questions appear as tabs and are reviewed before they are sent. Use this when a choice is genuinely the user's to make.",
         params=(
             Param(name='what_do', description='', hidden=True),
             Param(name='prompt', description='', default=[], hidden=True),
-            Param(name='questions', description='A list of questions. Each item is an object: {"question": "the question text", "options": ["choice 1", "choice 2", "choice 3"]}. Give 2-4 options per question, or an empty list to ask for free text. Do NOT add a \'custom\', \'other\', \'Custom Input\' or \'직접 입력\' option yourself - a Custom Input choice is always appended automatically, so adding one duplicates it. List only the real alternatives. Ask every question you need in ONE call - do not call this tool repeatedly.'),
+            Param(name='questions', description='A list of 1-4 questions. Each item is an object: {"question": "the full question", "header": "a short tab label, at most 12 characters", "options": [{"label": "choice 1", "description": "what it means or costs"}, ...], "multiSelect": false}. Give 2-4 options per question; a plain string works as an option too, and an empty list asks for free text. Set "multiSelect": true when more than one option may be chosen. Do NOT add an \'Other\', \'custom\', \'Custom Input\' or \'직접 입력\' option yourself - a way to type an answer is always added automatically, so adding one duplicates it. List only the real alternatives. Ask every question you need in ONE call - do not call this tool repeatedly.'),
         ),
     ),
     Tool(
