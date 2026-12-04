@@ -380,6 +380,9 @@ ACCEPT_EDITS = False
 # still scrolls, by handing the mouse back until a key is pressed
 # (`promptkeys.hand_back`). Off leaves the mouse to the terminal altogether.
 MOUSE_SELECT = True
+# Vi keys in the prompt: Esc for normal mode, `i` back to insert. Off is the
+# emacs-style editing prompt_toolkit gives by default.
+VIM_MODE = False
 RETURN_ALL_FILE_CONTENT = True
 # Whether a `!command` and what it printed are given to the model. On, both
 # join the conversation, so the next question can be about them; off, the

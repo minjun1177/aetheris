@@ -858,6 +858,70 @@ def _report_agents(agent_id: str) -> None:
           f"board.{S.R}\n")
 
 
+def _apply_vim_mode(session_pt) -> None:
+    """Vi or emacs keys as `VIM_MODE` says now, so `/set` needs no restart."""
+    from prompt_toolkit.enums import EditingMode
+    session_pt.editing_mode = EditingMode.VI if config.VIM_MODE else EditingMode.EMACS
+
+
+def _prompt_session(input=None, output=None):
+    """The prompt the main loop reads from. `input`/`output` are for tests."""
+    from aetheris.config import (SlashCommandCompleter, PathMentionCompleter,
+                                  merge_completers, PromptSession, FileHistory)
+    # Driven by the same table `/help` renders, so the menu and the help
+    # cannot disagree about what exists - which is how several commands
+    # ended up working, completable and undocumented - and so the menu can
+    # say what each one does and what may follow it.
+    completer = merge_completers([
+        SlashCommandCompleter(complete_command),
+        PathMentionCompleter(),
+    ])
+    session_pt = PromptSession(
+        input=input,
+        history=FileHistory(config.HISTORY_FILE),
+        completer=completer,
+        # Pointed at the real stream rather than at whatever `sys.stdout`
+        # happens to be: with a remote already open, `sys.stdout` is the
+        # mirror, and everything this draws - the prompt itself included -
+        # went out to the phone. See `remote.unmirrored_stdout`.
+        # ... and beneath the recorder: `screen` keeps what the program
+        # prints, and is told separately what a closed prompt left behind.
+        output=output or config.create_output(
+            stdout=screen.beneath(remote.unmirrored_stdout())),
+        # A paste shown as its size, and a drag that selects by block.
+        key_bindings=promptkeys.bindings(interrupt=_ctrl_c_at_prompt),
+        # Vi keys when `/set VIM_MODE on`; `_apply_vim_mode` keeps it current.
+        vi_mode=bool(config.VIM_MODE),
+        mouse_support=config.Condition(lambda: config.MOUSE_SELECT),
+        rprompt=lambda: config.ANSI(promptkeys.note()),
+        # The mode Shift+Tab moves through, under the line being typed.
+        # Erased when the prompt closes, so it never joins the scrollback;
+        # `noreverse` because a toolbar is drawn in reverse video otherwise.
+        bottom_toolbar=lambda: config.ANSI(modes.status_line()),
+        style=config.Style.from_dict({"bottom-toolbar": "noreverse"}),
+        # What colours the line itself once it starts with `!`. The banner
+        # above comes from `_prompt_message`; between them, a command for
+        # this machine never looks like a message for the model.
+        lexer=config.ShellLineLexer(SHELL_STYLE),
+        # The menu has to open on its own for `@` to be discoverable: nobody
+        # presses Tab after a character they have not been told completes.
+        # A condition rather than `True`, because `True` also means "keep
+        # eight rows free under the prompt at all times" - a blank band
+        # under every ordinary sentence anybody types. See
+        # `config._wants_the_menu`.
+        complete_while_typing=config.COMPLETE_WHILE_TYPING,
+    )
+    # Deleting the `/` has to take the menu - and the rows held for it -
+    # away again. prompt_toolkit keeps a completion state until something
+    # cancels it, and the height it reserves is `while_typing OR a state is
+    # open`, so without this the band outlives the line that earned it.
+    session_pt.default_buffer.on_text_changed += _close_menu_when_unwanted
+    # So a drag knows which rows are above the prompt, wherever the
+    # prompt has pushed them to.
+    promptkeys.watch(session_pt.app)
+    return session_pt
+
+
 def _close_menu_when_unwanted(buffer) -> None:
     """Shut the completion menu the moment the line stops asking for one.
 
@@ -1685,6 +1749,7 @@ async def _prompt(session_pt, message, kept: str):
     `_typed_or_remote`, which is an ordinary coroutine and can.
     """
     left = None
+    _apply_vim_mode(session_pt)
     try:
         # `default` only when there is something to put back, so every prompt
         # that never met an Attacca call opens exactly the way it always did.
@@ -3760,56 +3825,7 @@ async def main(resume_id: str = "") -> None:
 
     if config.PROMPT_TOOLKIT_AVAILABLE:
         paths.ensure_home()          # FileHistory opens its file straight away
-        from aetheris.config import (SlashCommandCompleter, PathMentionCompleter,
-                                      merge_completers, PromptSession, FileHistory)
-        # Driven by the same table `/help` renders, so the menu and the help
-        # cannot disagree about what exists - which is how several commands
-        # ended up working, completable and undocumented - and so the menu can
-        # say what each one does and what may follow it.
-        completer = merge_completers([
-            SlashCommandCompleter(complete_command),
-            PathMentionCompleter(),
-        ])
-        session_pt = PromptSession(
-            history=FileHistory(config.HISTORY_FILE),
-            completer=completer,
-            # Pointed at the real stream rather than at whatever `sys.stdout`
-            # happens to be: with a remote already open, `sys.stdout` is the
-            # mirror, and everything this draws - the prompt itself included -
-            # went out to the phone. See `remote.unmirrored_stdout`.
-            # ... and beneath the recorder: `screen` keeps what the program
-            # prints, and is told separately what a closed prompt left behind.
-            output=config.create_output(
-                stdout=screen.beneath(remote.unmirrored_stdout())),
-            # A paste shown as its size, and a drag that selects by block.
-            key_bindings=promptkeys.bindings(interrupt=_ctrl_c_at_prompt),
-            mouse_support=config.Condition(lambda: config.MOUSE_SELECT),
-            rprompt=lambda: config.ANSI(promptkeys.note()),
-            # The mode Shift+Tab moves through, under the line being typed.
-            # Erased when the prompt closes, so it never joins the scrollback;
-            # `noreverse` because a toolbar is drawn in reverse video otherwise.
-            bottom_toolbar=lambda: config.ANSI(modes.status_line()),
-            style=config.Style.from_dict({"bottom-toolbar": "noreverse"}),
-            # What colours the line itself once it starts with `!`. The banner
-            # above comes from `_prompt_message`; between them, a command for
-            # this machine never looks like a message for the model.
-            lexer=config.ShellLineLexer(SHELL_STYLE),
-            # The menu has to open on its own for `@` to be discoverable: nobody
-            # presses Tab after a character they have not been told completes.
-            # A condition rather than `True`, because `True` also means "keep
-            # eight rows free under the prompt at all times" - a blank band
-            # under every ordinary sentence anybody types. See
-            # `config._wants_the_menu`.
-            complete_while_typing=config.COMPLETE_WHILE_TYPING,
-        )
-        # Deleting the `/` has to take the menu - and the rows held for it -
-        # away again. prompt_toolkit keeps a completion state until something
-        # cancels it, and the height it reserves is `while_typing OR a state is
-        # open`, so without this the band outlives the line that earned it.
-        session_pt.default_buffer.on_text_changed += _close_menu_when_unwanted
-        # So a drag knows which rows are above the prompt, wherever the
-        # prompt has pushed them to.
-        promptkeys.watch(session_pt.app)
+        session_pt = _prompt_session()
 
     # Which MCP servers the system prompt was built for, so a load can be
     # noticed. Sorted, so the comparison is about the set and not the order.

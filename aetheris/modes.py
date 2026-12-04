@@ -93,8 +93,24 @@ def _plan_anew() -> None:
         pass                  # a mode switch is never what breaks the prompt
 
 
+def _vi_state() -> str:
+    """`-- INSERT -- ` or `-- NORMAL -- ` while a vi-mode prompt is open, else ""."""
+    if not config.VIM_MODE:
+        return ""
+    try:
+        from prompt_toolkit.application.current import get_app_or_none
+        from prompt_toolkit.key_binding.vi_state import InputMode
+        app = get_app_or_none()
+        if app is None or not app.is_running:
+            return ""
+        normal = app.vi_state.input_mode == InputMode.NAVIGATION
+    except Exception:
+        return ""             # the toolbar is never what breaks the prompt
+    return f"{S.BOLD}-- {'NORMAL' if normal else 'INSERT'} --{S.R} "
+
+
 def status_line() -> str:
     """The line under the prompt: the mode, and how to change it."""
     label, colour = _SHOWN[current()]
-    return (f"  {getattr(S, colour)}{label}{S.R}"
+    return (f"  {_vi_state()}{getattr(S, colour)}{label}{S.R}"
             f"{S.MUTED} (shift+tab to cycle){S.R}")
