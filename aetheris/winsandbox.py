@@ -131,12 +131,22 @@ def restore_all() -> None:
 def command_line(command) -> str:
     """One command line: a string runs through cmd.exe as `shell=True` would."""
     if isinstance(command, str):
-        return f'{os.environ.get("COMSPEC", "cmd.exe")} /c {command}'
+        # The outer quotes are CPython's: cmd /c strips them, so a command that
+        # starts with a quoted path keeps its own.
+        return f'{os.environ.get("COMSPEC", "cmd.exe")} /c "{command}"'
     return subprocess.list2cmdline(list(command))
 
 
 def _environment_block(env: dict) -> str:
     return "".join(f"{key}={value}\0" for key, value in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0"
+
+
+def _close(handle) -> None:
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle(handle)
 
 
 class Process:
@@ -147,10 +157,23 @@ class Process:
         self.stdin, self.stdout, self.stderr = stdin, stdout, stderr
         self.returncode = None
 
+    def _release(self, job: bool = False) -> None:
+        """Close the process handle once it is done, and the job handle too when killed.
+
+        Closing the job kills what is left in it, so a normal exit leaves it
+        open: a command that backgrounded something keeps it.
+        """
+        if self._handle:
+            _close(self._handle)
+            self._handle = None
+        if job and self._job:
+            _close(self._job)
+            self._job = None
+
     def poll(self):
         import ctypes
         from ctypes import wintypes
-        if self.returncode is None:
+        if self.returncode is None and self._handle:
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)
             kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
             if kernel.WaitForSingleObject(self._handle, 0) == 0:       # WAIT_OBJECT_0
@@ -158,6 +181,7 @@ class Process:
                 kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
                 kernel.GetExitCodeProcess(self._handle, ctypes.byref(code))
                 self.returncode = code.value
+                self._release()
         return self.returncode
 
     def wait(self, timeout=None):
@@ -176,7 +200,11 @@ class Process:
         kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
         if self._job:
             kernel.TerminateJobObject(self._job, 1)
-        kernel.TerminateProcess(self._handle, 1)
+        if self._handle:
+            kernel.TerminateProcess(self._handle, 1)
+        self._release(job=True)
+        if self.returncode is None:
+            self.returncode = 1
 
     terminate = kill
 

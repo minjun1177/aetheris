@@ -100,7 +100,7 @@ def sbpl_profile(writable, scratch_dir: str, network: bool) -> str:
                f"(allow file-write* {allowed} (literal \"/dev/null\") "
                "(subpath \"/dev/fd\") (regex #\"^/dev/tty\"))")
     if not network:
-        profile += "(deny network*)(allow network* (local unix))"
+        profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
     return profile
 
 
@@ -118,11 +118,13 @@ def _bwrap_works(path: str) -> str:
     """"" if bwrap can make a sandbox here, else why not. Asked once per path.
 
     Installed is not enough: a kernel or a container with user namespaces
-    switched off has the binary and cannot use it.
+    switched off has the binary and cannot use it. The probe takes the same
+    flags a real call does (--proc, --unshare-pid, --unshare-net ...), as a
+    container can allow some of them and not others.
     """
     if path not in _probed:
         try:
-            done = subprocess.run([path, "--ro-bind", "/", "/", "true"], capture_output=True,
+            done = subprocess.run([path, *linux_argv(["true"], [], "/tmp", network=False)[1:]], capture_output=True,
                                   text=True, timeout=10, stdin=subprocess.DEVNULL)
             lines = (done.stderr or "").strip().splitlines()
             _probed[path] = "" if done.returncode == 0 else (lines[-1] if lines else "it exited with an error")

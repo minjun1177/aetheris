@@ -195,6 +195,10 @@ confined.
 | macOS | `sandbox-exec`, which ships with the system |
 | Windows | a low-integrity token. The writable directories are labelled low while the sandbox is in use; the labels they had are remembered in `sandbox-labels.json` and put back on `/set SANDBOX off`, on exit and at the next start |
 
+**Important:** only what the model runs through `run_cmd`, `run_python` and
+auto-verify is confined. **Hooks, MCP stdio servers and linters (diagnostics)
+run outside the sandbox**, with your full access.
+
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case
 you are in.

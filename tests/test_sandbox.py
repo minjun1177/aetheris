@@ -76,11 +76,27 @@ check("then allow the writable dirs and scratch",
       '(subpath "/work/p")' in profile and '(subpath "/scratch/s")' in profile)
 check("a quote in a path is escaped", '(subpath "/work/\\"q")' in profile, profile)
 check("/dev/null and the ttys stay writable", '(literal "/dev/null")' in profile and "/dev/tty" in profile)
-check("network is denied except unix sockets", "(deny network*)" in profile and "(allow network* (local unix))" in profile)
+check("network is denied except unix sockets",
+      "(deny network*)" in profile and "(allow network* (remote unix-socket))" in profile
+      and "(allow network* (local unix-socket))" in profile and "(local unix)" not in profile)
 check("SANDBOX_NETWORK drops the network deny",
       "network" not in sandbox.sbpl_profile(["/w"], "/s", network=True))
 mac = sandbox.mac_argv("echo hi", ["/w"], "/s", network=False)
 check("run as sandbox-exec -p <profile> /bin/sh -c", mac[:2] == ["sandbox-exec", "-p"] and mac[3:] == ["/bin/sh", "-c", "echo hi"], str(mac[3:]))
+
+print("\n--- the bwrap probe uses the real flags ---")
+import subprocess
+seen = []
+real_run = subprocess.run
+subprocess.run = lambda argv, *a, **k: (seen.append(argv), subprocess.CompletedProcess(argv, 0, "", ""))[1]
+sandbox._probed.clear()
+sandbox._bwrap_works("/usr/bin/bwrap")
+subprocess.run = real_run
+sandbox._probed.clear()
+probe = seen[0] if seen else []
+check("probe has proc, dev, pid, net, die-with-parent",
+      all(f in probe for f in ("--proc", "--dev", "--unshare-pid", "--unshare-net", "--die-with-parent")), str(probe))
+check("probe runs bwrap by the given path", probe[:1] == ["/usr/bin/bwrap"], str(probe[:1]))
 
 print("\n--- wrap ---")
 config.SANDBOX = False
@@ -138,8 +154,19 @@ labels.update({a: "L", b: "L"})
 third = make()
 third.restore()
 check("a leftover from a crashed run is restored at the next start", a not in labels and labels.get(b) == "M", str(labels))
-check("the Windows command line", winsandbox.command_line("echo hi").lower().endswith("/c echo hi")
+check("the Windows command line", winsandbox.command_line("echo hi").lower().endswith('/c "echo hi"')
       and winsandbox.command_line(["a b", "c"]) == '"a b" c', winsandbox.command_line("echo hi"))
+
+closed = []
+real_close = winsandbox._close
+winsandbox._close = closed.append
+done = winsandbox.Process(11, 1, 22, None, None, None)
+done._release()
+check("a finished process closes its handle, keeps the job", closed == [11], str(closed))
+done._release(job=True)
+done._release(job=True)
+check("killed: the job is closed too, each handle once", closed == [11, 22], str(closed))
+winsandbox._close = real_close
 
 print("\n--- doctor ---")
 config.SANDBOX = False
