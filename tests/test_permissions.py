@@ -259,6 +259,12 @@ check("Bash(...) does not cover run_python",
 permissions._rules["deny"] = []
 permissions._rules["allow"] = [("Edit(src/*)", "t")]
 check("an Edit allow covers edit_file in src", permissions.decide("edit_file", {"filepath": "src/a.py"})[0] == "allow")
+# Claude Code has no delete tool, so its Edit allow never meant "delete":
+# a deny copied from there covers deleting, an allow does not grant it.
+for tool, args in (("delete_file", {"filepath": "src/a.py"}),
+                   ("move_file", {"src": "src/a.py", "dst": "src/b.py"})):
+    check(f"an Edit allow does not wave {tool} through",
+          permissions.decide(tool, args)[0] == "ask", permissions.decide(tool, args))
 check("a native edit_file rule stays narrow",
       permissions.matches("edit_file(src/*)", "write_file", "src/a.py") is False)
 permissions._loaded = False

@@ -275,6 +275,9 @@ _READING = ("read_file", "read_notebook", "view_image", "get_code_skeleton",
             "query_ast_node", "list_dir")
 _CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
                   "NotebookEdit": _WRITING, "Read": _READING}
+# Claude Code has no tool that deletes a file, so its `Edit` allow never meant
+# "may delete": a copied deny covers removing a file, a copied allow does not.
+_REMOVING = ("delete_file", "move_file")
 
 
 def _split_rule(rule: str) -> tuple[str, str]:
@@ -371,9 +374,12 @@ def git_runs_another_program(pattern: str, target: str) -> bool:
     return False
 
 
-def matches(rule: str, tool: str, target: str) -> bool:
+def matches(rule: str, tool: str, target: str, granting: bool = False) -> bool:
+    """Whether `rule` covers this call. `granting` is True for an allow rule."""
     name, pattern = _split_rule(rule)
     names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
+    if granting and len(names) > 1:
+        names = tuple(each for each in names if each not in _REMOVING)
     if not any(fnmatch(_normalise(tool), _normalise(each)) for each in names):
         return False
     if not pattern:
@@ -422,7 +428,7 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
             covering = ""
             for spelling in _spellings(path):
                 rule = next((rule for rule, _ in allowed
-                             if any(matches(rule, tool, form) for form in spelling)), "")
+                             if any(matches(rule, tool, form, granting=True) for form in spelling)), "")
                 if not rule:
                     covering = ""
                     break
@@ -433,7 +439,7 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
         return "allow", decided
 
     for rule, _source in allowed:
-        if not matches(rule, tool, target):
+        if not matches(rule, tool, target, granting=True):
             continue
         if key == "command" and chains_a_second_command(_split_rule(rule)[1], target):
             # The rule covers the command it names; it does not cover
