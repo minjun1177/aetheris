@@ -383,6 +383,12 @@ MOUSE_SELECT = True
 # Vi keys in the prompt: Esc for normal mode, `i` back to insert. Off is the
 # emacs-style editing prompt_toolkit gives by default.
 VIM_MODE = False
+# A command whose first line is drawn over the mode line; it gets the session
+# as JSON on stdin (`statusline`). Empty: Claude Code's `statusLine` from
+# ~/.claude/settings.json when CLAUDE_COMPAT is on, else no line.
+STATUS_LINE_COMMAND = ""
+# Read Claude Code's own settings where Aetheris has an equivalent.
+CLAUDE_COMPAT = True
 RETURN_ALL_FILE_CONTENT = True
 # Whether a `!command` and what it printed are given to the model. On, both
 # join the conversation, so the next question can be about them; off, the

@@ -37,6 +37,7 @@ from aetheris import qr
 from aetheris import mentions
 from aetheris import modes
 from aetheris import todos
+from aetheris import statusline
 from aetheris import transcript
 from aetheris import update
 from aetheris import tui
@@ -858,6 +859,21 @@ def _report_agents(agent_id: str) -> None:
           f"board.{S.R}\n")
 
 
+def _toolbar() -> str:
+    """Under the prompt: the person's status line, if any, over the mode line."""
+    line = statusline.current()
+    return f"  {line}\n{modes.status_line()}" if line else modes.status_line()
+
+
+def _status_info(chat) -> dict:
+    """The session as the status line command is told about it."""
+    provider = providers.current()
+    return {"session_id": chat.session_id or "", "cwd": os.getcwd(),
+            "model": provider.model, "model_label": provider.label or provider.name,
+            "mode": modes.current(), "used_tokens": _estimate_tokens(chat.messages),
+            "window": _get_ctx_budget()}
+
+
 def _apply_vim_mode(session_pt) -> None:
     """Vi or emacs keys as `VIM_MODE` says now, so `/set` needs no restart."""
     from prompt_toolkit.enums import EditingMode
@@ -897,7 +913,7 @@ def _prompt_session(input=None, output=None):
         # The mode Shift+Tab moves through, under the line being typed.
         # Erased when the prompt closes, so it never joins the scrollback;
         # `noreverse` because a toolbar is drawn in reverse video otherwise.
-        bottom_toolbar=lambda: config.ANSI(modes.status_line()),
+        bottom_toolbar=lambda: config.ANSI(_toolbar()),
         style=config.Style.from_dict({"bottom-toolbar": "noreverse"}),
         # What colours the line itself once it starts with `!`. The banner
         # above comes from `_prompt_message`; between them, a command for
@@ -3842,6 +3858,7 @@ async def main(resume_id: str = "") -> None:
     global _stoppable, _deferred_interrupt
     give_back_ctrl_c = _own_ctrl_c()
     chat = _Chat(messages, current_session_id, mcp_servers_in_prompt)
+    statusline.info = lambda: _status_info(chat)
 
     while True:
         if _deferred_interrupt:

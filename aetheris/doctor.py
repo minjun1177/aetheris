@@ -132,8 +132,19 @@ def _terminal() -> list:
     return [Line("ok", "terminal", detail, "")]
 
 
+def _status_line() -> list:
+    from aetheris import statusline
+    command = statusline.command()
+    if not command:
+        return [Line("ok", "statusline", "none set", "")]
+    if statusline.last_error:
+        return [Line("warn", "statusline", statusline.last_error,
+                     "fix the command, or /set STATUS_LINE_COMMAND to another")]
+    return [Line("ok", "statusline", command, "")]
+
+
 CHECKS = [_python, _version, _provider, _config_files, _mcp, _external_tools,
-          _clipboard, _terminal]
+          _clipboard, _terminal, _status_line]
 
 
 def checks(probe_provider: bool = True) -> list:

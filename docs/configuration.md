@@ -44,6 +44,8 @@ The settings worth knowing:
 | `NUM_PREDICT` | 6144 | Output cap. Must be an int - every hosted API rejects a float |
 | `UPDATE_CHECK` | `True` | Look once a day, in the background, for a newer Aetheris on PyPI and say so once. Nothing is installed without `/update` and a yes |
 | `VIM_MODE` | `False` | Vi keys in the prompt: Esc for normal mode, `i` back to insert. The line under the prompt says `-- INSERT --` or `-- NORMAL --`. Applies at the next prompt, no restart |
+| `STATUS_LINE_COMMAND` | `""` | A command whose first line is drawn over the mode line. It is given the session as JSON on stdin - `session_id`, `cwd`, `model.id`/`display_name`, `workspace.current_dir`/`project_dir`, `context.used_tokens`/`window`, `mode`, `version` - the same keys Claude Code's `statusLine` gets, so one script serves both. Re-run at most every 0.3s, given 2s; a failing command shows nothing and `/doctor` says why. Empty: Claude Code's `statusLine` from `~/.claude/settings.json` when `CLAUDE_COMPAT` is on |
+| `CLAUDE_COMPAT` | `True` | Read Claude Code's own settings where Aetheris has an equivalent (today: `statusLine`) |
 | `TURN_BELL_SECONDS` | 30 | Ring the terminal bell when a turn that took at least this long ends - not after Ctrl+C, and never into a pipe. 0 turns it off |
 | `PROVIDER_RETRIES` | 3 | Times a request refused with 429 or a 5xx, or a dropped connection, is tried again - after 1, 2 and 4 seconds, or as long as `Retry-After` asks, up to a minute. Never once a reply has started arriving. 0 turns it off |
 | `OLLAMA_KEEP_ALIVE` | `30m` | How long Ollama keeps the model loaded after a request. Its own default is five minutes, after which the next turn waits for the model to load again. `-1` keeps it loaded; empty leaves it to the server |
