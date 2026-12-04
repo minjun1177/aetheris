@@ -60,9 +60,11 @@ Claude Code's rules work as well, read the way Claude Code reads them:
 | `WebFetch(domain:example.com)` | `get_url` to that host (`*.example.com` for its subdomains) |
 | `Agent`, `Task`, `TaskStop`, ... | the matching tool, by current or old name |
 
-In those path rules `//p` is absolute, `~/p` is in your home, `/p` is in the
-project, and `p` or `./p` is relative - so `Edit(/src/**)` is the project's
-`src`, not `/src`. A native rule (`write_file(/etc/*)`) keeps its plain meaning.
+In those path rules `//p` is absolute, `~/p` is in your home, `/p` starts
+where the rule's file is - the project for `.permissions.json`, `~/.aetheris/`
+for the user file - and `p` or `./p` is relative - so `Edit(/src/**)` in a
+project's file is that project's `src`, not `/src`, wherever the harness has
+moved to since. A native rule (`write_file(/etc/*)`) keeps its plain meaning.
 
 A path is matched as the file it names, not as the text the model typed:
 relative to the working directory when it is inside it, absolute either way,

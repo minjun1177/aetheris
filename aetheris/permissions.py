@@ -280,20 +280,27 @@ _CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
 _REMOVING = ("delete_file", "move_file")
 
 
-def _claude_path(pattern: str) -> str:
+def _anchor(source: str):
+    """Where a rule's `/p` starts: the directory of the file it came from - the
+    project for `.permissions.json`, beside it for the user file, as Claude
+    Code anchors at its settings source. A held rule has no file: None."""
+    return os.path.dirname(source) if os.path.isabs(source) else None
+
+
+def _claude_path(pattern: str, anchor: str = None) -> str:
     """A Claude Code path pattern as a plain one: `//p` is absolute, `~/p` is in
-    the home, `/p` is in the project (where its settings file lives), and
-    anything else is relative already."""
+    the home, `/p` is under `anchor` (the working directory when there is
+    none), and anything else is relative already."""
     if pattern.startswith("//"):
         return pattern[1:]
     if pattern.startswith("~/"):
         return os.path.expanduser("~") + pattern[1:]
     if pattern.startswith("/"):
-        return os.path.join(os.getcwd(), pattern[1:])
+        return os.path.join(anchor or os.getcwd(), pattern[1:])
     return pattern
 
 
-def _split_rule(rule: str) -> tuple[str, str]:
+def _split_rule(rule: str, anchor: str = None) -> tuple[str, str]:
     from aetheris import claudecompat
     name, sep, pattern = rule.partition("(")
     written = name.strip()
@@ -302,7 +309,7 @@ def _split_rule(rule: str) -> tuple[str, str]:
         return name, ""
     pattern = pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
     if written in _CLAUDE_GROUPS:
-        pattern = _claude_path(pattern)
+        pattern = _claude_path(pattern, anchor)
     if pattern.endswith(":*"):
         # Claude's older prefix form: `Bash(rm:*)` is "rm, with or without arguments".
         pattern = pattern[:-2].rstrip()
@@ -390,9 +397,10 @@ def git_runs_another_program(pattern: str, target: str) -> bool:
     return False
 
 
-def matches(rule: str, tool: str, target: str, granting: bool = False) -> bool:
-    """Whether `rule` covers this call. `granting` is True for an allow rule."""
-    name, pattern = _split_rule(rule)
+def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: str = None) -> bool:
+    """Whether `rule` covers this call. `granting` is True for an allow rule;
+    `anchor` is where a Claude-style `/p` starts (see `_anchor`)."""
+    name, pattern = _split_rule(rule, anchor)
     names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
     if granting and len(names) > 1:
         names = tuple(each for each in names if each not in _REMOVING)
@@ -437,8 +445,8 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
     for path in paths_given:
         written, resolved = _spellings(path)
         subjects += [form for form in written + resolved if form not in subjects]
-    for rule, _source in rules_for("deny"):
-        if any(matches(rule, tool, subject) for subject in subjects or [""]):
+    for rule, source in rules_for("deny"):
+        if any(matches(rule, tool, subject, anchor=_anchor(source)) for subject in subjects or [""]):
             return "deny", rule
 
     allowed = rules_for("allow")
@@ -451,8 +459,9 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
         for path in paths_given:
             covering = ""
             for spelling in _spellings(path):
-                rule = next((rule for rule, _ in allowed
-                             if any(matches(rule, tool, form, granting=True) for form in spelling)), "")
+                rule = next((rule for rule, source in allowed
+                             if any(matches(rule, tool, form, granting=True, anchor=_anchor(source))
+                                    for form in spelling)), "")
                 if not rule:
                     covering = ""
                     break
@@ -462,8 +471,8 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
             decided = decided or covering
         return "allow", decided
 
-    for rule, _source in allowed:
-        if not matches(rule, tool, target, granting=True):
+    for rule, source in allowed:
+        if not matches(rule, tool, target, granting=True, anchor=_anchor(source)):
             continue
         if key == "command" and chains_a_second_command(_split_rule(rule)[1], target):
             # The rule covers the command it names; it does not cover

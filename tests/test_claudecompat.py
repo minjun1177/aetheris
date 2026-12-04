@@ -105,6 +105,25 @@ check("a domain allow with a wildcard allows a subdomain",
       permissions.decide("get_url", {"url": "https://docs.python.org/3/"})[0] == "allow")
 check("but not the bare domain it does not name",
       permissions.decide("get_url", {"url": "https://python.org.evil.net/"})[0] != "allow")
+
+# `/p` is anchored where the rule's file lives, as in Claude Code - not at
+# whatever the working directory has become since (a sub-agent's worktree).
+os.makedirs(os.path.join(work, "sub"), exist_ok=True)
+os.chdir(os.path.join(work, "sub"))
+check("after a chdir, Edit(/src/**) still covers the project's src", permissions.decide(
+    "write_file", {"filepath": os.path.join(work, "src", "a.py")})[0] == "deny")
+check("and not a src under the new directory", permissions.decide(
+    "write_file", {"filepath": os.path.join(work, "sub", "src", "a.py")})[0] != "deny")
+os.chdir(work)
+with open(permissions.USER_CONFIG_FILE, "w", encoding="utf-8") as handle:
+    json.dump({"deny": ["Read(/kept/**)"]}, handle)
+permissions.load_rules(force=True)
+user_dir = os.path.dirname(permissions.USER_CONFIG_FILE)
+check("in the user file, /p is beside that file", permissions.decide(
+    "read_file", {"filepath": os.path.join(user_dir, "kept", "a")})[0] == "deny")
+check("and not in the project", permissions.decide(
+    "read_file", {"filepath": os.path.join(work, "kept", "a")})[0] != "deny")
+os.remove(permissions.USER_CONFIG_FILE)
 os.chdir(origin)
 
 print()
