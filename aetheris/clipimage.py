@@ -65,10 +65,31 @@ def _is_png(path: str) -> bool:
         return False
 
 
-def grab(directory: str, runner=subprocess.run, candidates=None) -> str:
+def _run_reader(argv, capture_output=True, timeout=TIMEOUT):
+    """`subprocess.run` for a reader, but a timeout kills all it started too."""
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL,
+                               start_new_session=(os.name != "nt"),
+                               creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    try:
+        stdout, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        from aetheris import shell_session
+        shell_session.kill_process_tree(process)
+        try:
+            process.wait(timeout=1)
+        except Exception:
+            pass
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, stdout=stdout, stderr=b"")
+
+
+def grab(directory: str, runner=None, candidates=None) -> str:
     """A new PNG holding the clipboard's picture, or "" when there is none."""
     if candidates is None:
         candidates = readers()
+    if runner is None:
+        runner = _run_reader
     if not candidates:
         return ""
     try:

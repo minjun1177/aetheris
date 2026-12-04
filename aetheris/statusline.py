@@ -56,10 +56,17 @@ def command() -> str:
         return config.STATUS_LINE_COMMAND.strip()
     if not config.CLAUDE_COMPAT:
         return ""
+    # Looked at no more than once a second: this runs on every redraw, and a
+    # home on a network filesystem makes even a stat a round trip.
+    now = time.monotonic()
+    if now - _settings_cache.get("checked", -1.0) < 1.0:
+        return _settings_cache.get("command", "")
+    _settings_cache["checked"] = now
     path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
     try:
         stat = os.stat(path)
     except OSError:
+        _settings_cache.update(key=None, command="")
         return ""
     # Read again only when the file changed: this runs on every redraw.
     key = (path, stat.st_mtime_ns, stat.st_size)

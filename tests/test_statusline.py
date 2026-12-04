@@ -85,6 +85,17 @@ try:
         statusline.command()
 finally:
     builtins.open = real_open
+stats = []
+real_stat = os.stat
+os.stat = lambda f, *a, **k: (stats.append(str(f)), real_stat(f, *a, **k))[1]
+try:
+    for _ in range(20):
+        statusline.command()
+finally:
+    os.stat = real_stat
+check("and not even looked at on every redraw", sum("settings.json" in f for f in stats) <= 1,
+      str(len(stats)))
+statusline._settings_cache.pop("checked", None)
 check("Claude Code's settings are read once, not on every redraw",
       sum("settings.json" in f for f in opened) <= 1, str(len(opened)))
 with open(os.path.join(FAKE_HOME, ".claude", "settings.json"), "w", encoding="utf-8") as handle:

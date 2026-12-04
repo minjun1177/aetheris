@@ -52,13 +52,16 @@ def paste_label(text: str) -> str:
     return label
 
 
+_IMAGE_LABEL = re.compile(r"\[Image #(\d+)\]")
+
+
 def image_label(path: str) -> str:
     """`[Image #N]` for a pasted picture; it goes out as an `@` mention of it."""
     mention = f'@"{path}"'
     for label, value in _pastes.items():
         if value == mention and label.startswith("[Image #"):
             return label
-    taken = [int(label[8:-1]) for label in _pastes if label.startswith("[Image #")]
+    taken = [int(found.group(1)) for found in map(_IMAGE_LABEL.fullmatch, _pastes) if found]
     number = max(taken, default=0) + 1
     label = f"[Image #{number}]"
     _pastes[label] = mention
@@ -81,9 +84,10 @@ def expand_pastes(line: str) -> str:
             # A mention only counts after a space: "what is this?[Image #1]".
             line = re.sub(r"(?<=\S)" + re.escape(label), lambda _: " " + value, line)
         line = line.replace(label, value)
-        if label.startswith("[Image #"):
-            # Sent: typing "[Image #1]" later must not attach this old picture.
-            del _pastes[label]
+    # The line is going: no "[Image #1]" typed later may attach an old picture,
+    # whether it was sent with this line or taken out of the box before.
+    for label in [label for label in _pastes if _IMAGE_LABEL.fullmatch(label)]:
+        del _pastes[label]
     return line
 
 

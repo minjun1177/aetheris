@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="clip-home-")
@@ -63,6 +64,22 @@ clipimage.grab(left_dir, runner=writes_then_fails, candidates=[["fake", clipimag
 check("a reader that fails after writing leaves no file behind", os.listdir(left_dir) == [],
       repr(os.listdir(left_dir)))
 
+if os.name != "nt":
+    marker = f"clip-orphan-{os.getpid()}"
+    real_timeout = clipimage.TIMEOUT
+    clipimage.TIMEOUT = 0.5
+    try:
+        # Two commands each, so neither shell execs away: the inner one,
+        # carrying the marker, is what a kill of the reader alone would orphan.
+        inner = f"sleep 37; true # {marker}"
+        clipimage.grab(tempfile.mkdtemp(), candidates=[["sh", "-c", f"sh -c '{inner}'; true"]])
+    finally:
+        clipimage.TIMEOUT = real_timeout
+    time.sleep(0.3)
+    ps = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
+    left = [row for row in ps.splitlines() if marker in row]
+    check("a reader that hangs is killed with what it started", not left, repr(left))
+
 saved = {k: os.environ.pop(k, None) for k in ("DISPLAY", "WAYLAND_DISPLAY")}
 check("linux without a display has no readers",
       not sys.platform.startswith("linux") or clipimage.readers() == [])
@@ -79,6 +96,10 @@ check("and the mention is attached as a picture", mentions.expand(line)[2] == [p
       repr(mentions.expand(line)[2]))
 check("once sent, a typed [Image #1] no longer means that picture",
       promptkeys.expand_pastes("again [Image #1]") == "again [Image #1]")
+unsent = promptkeys.image_label(path)
+promptkeys.expand_pastes("sent without the picture")
+check("a picture removed before sending is forgotten once the line goes",
+      promptkeys.expand_pastes(f"later {unsent}") == f"later {unsent}")
 label = promptkeys.image_label(path)
 
 print("\n--- the key, through a pipe ---")
