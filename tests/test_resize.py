@@ -184,6 +184,23 @@ check("without the system prompt", "never shown" not in drawn)
 check("the size it drew for is recorded", app._drawn_size == (90, 30), str(app._drawn_size))
 check("and stdout is left as it was found", restored and sys.stdout is before)
 
+print("\n--- the welcome's skills row fits the terminal ---")
+from aetheris import tui as _tui  # noqa: E402
+real_list, real_tw = _tui.list_skills, config.tw
+_tui.list_skills = lambda: [{"name": f"s{i}", "source": f"plugin:some-long-plugin-{i % 12}"}
+                            for i in range(20)]
+config.tw = lambda: 70
+info = _tui._get_skills_info()
+check("many sources are cut to the width, with how many are left",
+      len("  skills     " + info) <= 70 and info.startswith("20 available (")
+      and "more)" in info and "plugin:some-long-plugin-0" in info, info)
+config.tw = lambda: 400
+info = _tui._get_skills_info()
+check("a wide terminal names them all", "more" not in info and info.count("plugin:") == 12, info)
+_tui.list_skills = lambda: [{"name": "a", "source": "project"}]
+check("one source is shown as it was", _tui._get_skills_info() == "1 available (project)")
+_tui.list_skills, config.tw = real_list, real_tw
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s)")

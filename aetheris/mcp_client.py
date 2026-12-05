@@ -77,17 +77,38 @@ class MCPAuthRequired(Exception):
 
 
 def short_error(text: str) -> str:
-    """One line for a failure: a server's error page belongs in /mcp, not on every screen."""
+    """A failure in a few words - `401`, `timeout` - for start-up and the overview.
+
+    A server's error page belongs in `/mcp <name>` (`readable_error`), not on
+    every screen.
+    """
     text = str(text or "").strip()
+    needs = re.match(r"needs (.+?) - run (/mcp login \S+)$", text)
+    if needs:
+        what = "401" if needs.group(1) == "a login" else f"needs {needs.group(1)}"
+        return f"{what} · {needs.group(2)}"
     code = re.match(r"HTTP (\d{3})\b", text)
     if code:
-        return f"HTTP {code.group(1)}"
+        return code.group(1)
     if re.search(r"Max retries exceeded|NameResolution|Connection refused|Failed to establish", text):
-        return "could not reach the server"
+        return "unreachable"
     if re.search(r"timed out|Timeout", text):
-        return "timed out"
+        return "timeout"
     line = text.splitlines()[0] if text else ""
-    return line if len(line) <= 100 else line[:99] + "…"
+    return line if len(line) <= 80 else line[:79] + "…"
+
+
+def readable_error(text: str) -> str:
+    """The whole reason, with an HTML error page read as its text."""
+    import html
+    text = str(text or "")
+    if "<" in text and ">" in text:
+        text = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", " ", text)
+        text = re.sub(r"(?s)<[^>]*>", " ", text)
+        text = html.unescape(text).replace("\xa0", " ")
+        text = "\n".join(" ".join(line.split()) for line in text.splitlines())
+        text = re.sub(r"\n{2,}", "\n", text)
+    return text.strip()
 
 
 class MCPError(Exception):

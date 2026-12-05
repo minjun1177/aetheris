@@ -139,6 +139,29 @@ shown = lines(picker.render(picker.Picker([question("One", multi=True), question
 check("on a narrow terminal the busiest hint still says how to cancel",
       "Ctrl+C/Esc cancel" in shown[-1], shown[-1])
 
+print("\n--- a checklist ends in Approve, not Other ---")
+
+
+def checklist(labels=("A", "B", "C")):
+    return [{"question": "Use these?", "header": "Trust", "multi": True, "confirm": "Approve",
+             "options": [{"label": label, "description": ""} for label in labels]}]
+
+
+p = pressed(checklist(), "space", "down", "down", "space", "down", "enter")
+check("space toggles, Enter on Approve ends it", p.done and not p.cancelled
+      and p.checked[0] == {0, 2}, p.checked)
+p = pressed(checklist(), "down", "down", "down", "enter")
+check("Approve with nothing checked is an answer too", p.done and p.checked[0] == set()
+      and not p.error, p.error)
+p = pressed(checklist(), "a")
+check("a checks every row", p.checked[0] == {0, 1, 2} and not p.done, p.checked)
+p = pressed(checklist(), "a", "a")
+check("and a again clears them", p.checked[0] == set(), p.checked)
+p = pressed(checklist(), "down", "down", "down", "x", "enter")
+check("typing on Approve adds nothing", p.done and p.other[0] == "", p.other)
+shown = "".join(text for _, text in picker.render(pressed(checklist()), 80, 20))
+check("the last row says Approve", "Approve" in shown and picker.OTHER not in shown, shown)
+
 print("\n--- the run, through a pipe ---")
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402
@@ -159,6 +182,17 @@ check("a paste goes into Other whole",
       run_with("4\x1b[200~pasted text\x1b[201~\r", [question()]) == ["pasted text"])
 check("a paste on an option row moves to Other and goes in there",
       run_with("\x1b[200~typed\x1b[201~\r", [question()]) == ["typed"])
+
+
+def checklist_with(keys, labels=("A", "B", "C")):
+    with create_pipe_input() as pipe:
+        pipe.send_text(keys + "\x1b")
+        return picker.checklist("Use these?", labels, input=pipe, output=DummyOutput())
+
+
+check("checklist gives the checked rows", checklist_with(" \x1b[B\x1b[B \x1b[B\r") == [0, 2])
+check("a then Approve checks them all", checklist_with("a4\r") == [0, 1, 2])
+check("Esc gives None", checklist_with("\x1b") is None)
 
 
 def run_split(pieces, questions):

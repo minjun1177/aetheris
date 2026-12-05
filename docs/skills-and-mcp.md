@@ -96,7 +96,8 @@ Two sources:
 - **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. Aetheris never writes these files.
 - **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
 
-A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version changes, Aetheris shows its hook commands and MCP servers and asks once; the answer is kept in `trusted-configs.json`. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
+A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version changes, Aetheris shows its hook commands and MCP servers and asks once - one
+checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
 
 ## MCP Servers
 
@@ -111,8 +112,8 @@ project entry wins over a personal one with the same name. Copy
 `.mcp.json.example` to get started.
 
 A project's `.mcp.json` is used only once you have trusted it: at startup its
-servers and the commands they run are shown, and you are asked
-`Trust this file? [y/n]`. A yes is remembered (against the file's contents, so
+servers and the commands they run are shown, and you check it in the trust
+checklist (or answer `Trust this file? [y/n]` where no checklist can be shown). A yes is remembered (against the file's contents, so
 an edit is asked about again); a no means none of its servers start this
 session. See [Tool Permissions](permissions.md) for the details.
 
@@ -257,8 +258,9 @@ Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 
 ### Inspecting and controlling
 
-`/mcp` shows every configured server, its transport, what it exposes, and the
-error behind any failure. `/mcp tools` expands the tool list, `/mcp resources`
+`/mcp` shows every configured server, its transport, what it exposes, and a
+failure in a few words (`401`, `timeout`); `/mcp <name>` shows one server in
+full, with the whole reason a server failed. `/mcp tools` expands the tool list, `/mcp resources`
 lists readable resources, `/mcp reload` re-reads the config files and
 reconnects, and `/mcp prompt <server> <name> key=value` runs a prompt template
 the server offers as your next message.

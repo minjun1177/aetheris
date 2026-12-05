@@ -59,8 +59,21 @@ def _get_skills_info() -> str:
     items = list_skills()
     if not items:
         return "none"
-    sources = {s["source"] for s in items}
-    return f"{len(items)} available ({', '.join(sorted(sources))})"
+    head = f"{len(items)} available"
+    sources = sorted({s["source"] for s in items})
+    # On one row: past the edge it wraps under the banner's labels, and every
+    # plugin is a source of its own.
+    room = config.tw() - len("  skills     ") - len(head) - len(" ()")
+    shown = []
+    for i, name in enumerate(sources):
+        left = len(sources) - i - 1
+        tail = f", +{left} more" if left else ""
+        if len(", ".join(shown + [name]) + tail) > room:
+            break
+        shown.append(name)
+    rest = len(sources) - len(shown)
+    named = ", ".join(shown) + (", " if shown and rest else "") + (f"+{rest} more" if rest else "")
+    return f"{head} ({named})"
 
 def _get_mcp_info() -> str:
     if not config.MCP_ENABLED:
@@ -262,6 +275,7 @@ COMMANDS = (
     ("/commands", "Your own slash commands - a prompt in ~/.aetheris/commands/<name>.md "
                   "or .aetheris/commands/<name>.md is /<name>"),
     ("/mcp", "The attached MCP servers, and what each one exposes"),
+    ("/mcp <name>", "One server in full: why it failed, what it exposes"),
     ("/mcp tools|prompts|all [name]", "List what a server exposes, in full"),
     ("/mcp resources [name]", "List the resources the servers expose"),
     ("/mcp prompt <server> <name>", "Fetch a server's prompt into the conversation"),
@@ -435,6 +449,9 @@ def _dynamic(command: str, typed: str) -> list:
             for server in mcp_client.all_servers():
                 rows.append((f"/mcp connect {server.name}",
                              f"/mcp connect {server.name}", server.state))
+        elif command == "/mcp" and typed.count(" ") == 1:
+            for server in mcp_client.all_servers():
+                rows.append((f"/mcp {server.name}", f"/mcp {server.name}", server.state))
     except Exception:
         return []
     return rows
@@ -691,16 +708,20 @@ def _show_mcp(detail: str = "", only: str = ""):
                 for prompt in server.prompts:
                     print(f"  {S.MUTED}│{S.R}    {S.PURPLE}prompt{S.R} {S.WHITE}{prompt.get('name', '')}{S.R}"
                           f"  {S.GRAY}{' '.join(str(prompt.get('description') or '').split())[:70]}{S.R}")
+        elif server.state == "failed" and not only:
+            # The overview stays one line a server; `/mcp <name>` has the rest.
+            print(f"  {S.MUTED}│{S.R}  {S.ERR}{mcp_client.short_error(server.error)}{S.R}"
+                  f"  {S.MUTED}/mcp {server.name} for details{S.R}")
         elif server.state == "failed":
-            # `/mcp` is where somebody goes *because* a server failed, so this
-            # is the one screen that must not hold the reason back. Four lines
-            # cut a token error off before the part naming the variable to set.
-            # Capped all the same: a remote server's HTML error page is no reason.
-            lines = textwrap.wrap(server.error, width=wrap_width)
-            for line in lines[:8]:
+            # Asked about by name: this is where somebody comes *because* it
+            # failed, so the reason is all here - an HTML error page read as
+            # text, and capped all the same.
+            lines = [part for paragraph in mcp_client.readable_error(server.error).splitlines()
+                     for part in textwrap.wrap(paragraph, width=wrap_width)]
+            for line in lines[:40]:
                 print(f"  {S.MUTED}│{S.R}  {S.ERR}{line}{S.R}")
-            if len(lines) > 8:
-                print(f"  {S.MUTED}│  … {len(lines) - 8} more line(s){S.R}")
+            if len(lines) > 40:
+                print(f"  {S.MUTED}│  … {len(lines) - 40} more line(s){S.R}")
         print(f"  {S.MUTED}╰─{S.R}")
 
     print(f"\n  {S.GRAY}Reload with {S.ACCENT}/mcp reload{S.GRAY} · see every tool with {S.ACCENT}/mcp tools{S.GRAY}.{S.R}\n")

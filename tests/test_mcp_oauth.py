@@ -283,15 +283,62 @@ finally:
     mcp_oauth.browser_here = real_here
 
 print("\n--- a failure is one short line ---")
-check("an HTTP error drops the page it came with",
-      mcp_client.short_error("HTTP 403 - <!DOCTYPE html><html>" + "x" * 1500) == "HTTP 403")
+check("an HTTP error is its code, without the page it came with",
+      mcp_client.short_error("HTTP 403 - <!DOCTYPE html><html>" + "x" * 1500) == "403")
 check("an unreachable host says so",
       mcp_client.short_error("HTTPSConnectionPool(host='a.io', port=443): Max retries exceeded with url: /mcp "
-                             "(Caused by NameResolutionError(...))") == "could not reach the server")
-check("anything else is cut to one line", len(mcp_client.short_error("y" * 500 + "\nmore")) <= 120
+                             "(Caused by NameResolutionError(...))") == "unreachable")
+check("a timeout is one word", mcp_client.short_error("Read timed out. (read timeout=30)") == "timeout")
+check("anything else is cut to one line", len(mcp_client.short_error("y" * 500 + "\nmore")) <= 80
       and "\n" not in mcp_client.short_error("a\nb"))
-check("a short message is kept as it is", mcp_client.short_error("needs a login - run /mcp login x")
-      == "needs a login - run /mcp login x")
+check("a needed login is a 401 and the command that gives it",
+      mcp_client.short_error("needs a login - run /mcp login x") == "401 · /mcp login x")
+check("a needed key keeps its name",
+      mcp_client.short_error("needs tok - run /mcp login x") == "needs tok · /mcp login x")
+detail = mcp_client.readable_error("HTTP 403 - <html><head><style>p{x:1}</style></head>"
+                                   "<body><p>Access&nbsp;denied</p><script>evil()</script></body></html>")
+check("the detail view reads an error page as text",
+      "Access denied" in detail and "<" not in detail and "evil" not in detail
+      and "x:1" not in detail and detail.startswith("HTTP 403"), detail)
+
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import types  # noqa: E402
+from aetheris import app  # noqa: E402
+failed = [types.SimpleNamespace(name="cloudflare", error="needs a login - run /mcp login cloudflare"),
+          types.SimpleNamespace(name="github", error="HTTP 502 - <html>" + "z" * 3000)]
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    app._report_mcp_problems(failed)
+import re  # noqa: E402
+shown = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+check("at start-up each failed server is one short line",
+      "cloudflare mcp: 401 · /mcp login cloudflare" in shown and "github mcp: 502" in shown
+      and "zzz" not in shown, shown)
+check("and /mcp <name> is where the details are", "/mcp <name>" in shown, shown)
+
+from aetheris import tui  # noqa: E402
+page = types.SimpleNamespace(name="github", state="failed", info={}, source="project", transport=None,
+                             spec={"url": "https://x"}, target="https://x", tools=[],
+                             error="HTTP 502 - <html><body><h1>Bad gateway</h1><p>upstream "
+                                   "refused</p></body></html>")
+real_all, real_get = mcp_client.all_servers, mcp_client.get_server
+mcp_client.all_servers, mcp_client.get_server = (lambda: [page]), (lambda name: page)
+mcp_was, config.MCP_ENABLED = config.MCP_ENABLED, True
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    tui._show_mcp()
+overview = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    tui._show_mcp("all", "github")
+detail = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+offered = [row[0] for row in tui._dynamic("/mcp", "/mcp ")]
+mcp_client.all_servers, mcp_client.get_server = real_all, real_get
+config.MCP_ENABLED = mcp_was
+check("typing /mcp and a space offers the servers by name", "/mcp github" in offered, str(offered))
+check("/mcp keeps a failure to one line and points at /mcp <name>",
+      "502" in overview and "/mcp github for details" in overview and "Bad gateway" not in overview,
+      overview)
+check("/mcp <name> shows the whole reason, as text",
+      "Bad gateway" in detail and "upstream refused" in detail and "<h1>" not in detail, detail)
 
 httpd.shutdown()
 print()

@@ -27,7 +27,11 @@ cloned is somebody else's instructions: its `.mcp.json` starts commands with
 your environment variables filled in, and its `.permissions.json` can allow
 `run_cmd` outright. So at startup (and on `/mcp reload` or `/perms reload`)
 each one is shown - the commands it would start, the calls it would allow - and
-you are asked `Trust this file? [y/n]`.
+you are asked whether to trust it. At a terminal every undecided file and
+plugin is one checklist: ↑↓ move, Space checks a row, `a` checks them all, and
+Enter on **Approve** trusts the checked rows and not the others (Esc decides
+nothing, and you are asked again next time). Over a pipe or from a phone each
+one is asked as `Trust this file? [y/n]`.
 
 | Answer | What happens |
 |:---|:---|

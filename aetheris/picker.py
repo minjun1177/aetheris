@@ -86,6 +86,8 @@ class Picker:
         elif self.on_submit:
             if key == "enter":
                 self._submit() if self.cursor == 0 else self._cancel()
+        elif self.questions[self.tab].get("confirm"):
+            self._on_checklist(key)
         elif self.cursor == self.other_row():
             self._on_other(key)
         elif key in ("enter", "space"):
@@ -97,6 +99,21 @@ class Picker:
                 self._choose(row)
             elif row == self.other_row():
                 self.cursor = row       # the Other row, to be typed into
+
+    def _on_checklist(self, key: str) -> None:
+        """A checklist (`"confirm"`): the last row ends it, `a` toggles every row."""
+        tab = self.tab
+        every = set(range(self.other_row()))
+        if key == "enter" and self.cursor == self.other_row():
+            self.done = True            # none checked is an answer: use none of them
+        elif key in ("enter", "space") and self.cursor < self.other_row():
+            self.checked[tab] ^= {self.cursor}
+        elif key == "a":
+            self.checked[tab] = set() if self.checked[tab] == every else every
+        elif key.isdigit() and 1 <= int(key) <= len(every) + 1:
+            self.cursor = int(key) - 1
+            if self.cursor < self.other_row():
+                self.checked[tab] ^= {self.cursor}
 
     def _on_other(self, key: str) -> None:
         tab = self.tab
@@ -219,6 +236,10 @@ def _option_rows(p: Picker) -> tuple[list, int]:
     here = p.cursor == p.other_row()
     if here:
         at = len(rows)
+    if q.get("confirm"):
+        rows.append([("class:accent", "  ❯ " if here else "    "),
+                     ("class:ok" if here else "class:gray", f"{p.other_row() + 1}. ✔ {q['confirm']}")])
+        return rows, at
     typed = p.other[p.tab]
     rows.append([("class:accent", "  ❯ " if here else "    "),
                  ("class:accent" if here else "class:gray",
@@ -253,7 +274,9 @@ def render(p: Picker, width: int, height: int) -> list:
     top.append([])
     # How to get out comes first: a narrow terminal cuts the line from the end.
     keys = "Ctrl+C/Esc cancel · ↑↓ move · "
-    if not p.on_submit and p.questions[p.tab].get("multi"):
+    if not p.on_submit and p.questions[p.tab].get("confirm"):
+        keys += f"Space toggle · a all · Enter on {p.questions[p.tab]['confirm']}"
+    elif not p.on_submit and p.questions[p.tab].get("multi"):
         keys += "Space/Enter toggle · → next"
     else:
         keys += "Enter choose"
@@ -281,6 +304,26 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
     `Application.run` will not start a second loop in the same thread.
     Raises RuntimeError when the picker could not be shown at all.
     """
+    state = _drive(Picker(questions), input, output)
+    return None if state.cancelled else state.answers()
+
+
+def checklist(question: str, labels, descriptions=None, confirm: str = "Approve",
+              input=None, output=None) -> list[int] | None:
+    """Rows to check, ending in `confirm`: the checked row numbers, or None on Esc.
+
+    Raises RuntimeError when it could not be shown, as `run` does.
+    """
+    descriptions = list(descriptions or [])
+    options = [{"label": label, "description": descriptions[i] if i < len(descriptions) else ""}
+               for i, label in enumerate(labels)]
+    state = _drive(Picker([{"question": question, "header": question, "options": options,
+                            "multi": True, "confirm": confirm}]), input, output)
+    return None if state.cancelled else sorted(state.checked[0])
+
+
+def _drive(state: Picker, input=None, output=None) -> Picker:
+    """Show `state` on the terminal until it is done; the same `state`, answered."""
     try:
         from prompt_toolkit.application import Application, get_app
         from prompt_toolkit.key_binding import KeyBindings
@@ -290,7 +333,6 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
     except ImportError as error:
         raise RuntimeError(f"prompt_toolkit is not available: {error}") from error
 
-    state = Picker(questions)
     keys = KeyBindings()
 
     def bind(spelling: str, name: str) -> None:
@@ -316,7 +358,7 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
 
     @keys.add("<bracketed-paste>")
     def _(event):
-        if not state.on_submit:
+        if not state.on_submit and not state.questions[state.tab].get("confirm"):
             # Pasted text is an answer of one's own: into Other, wherever the
             # cursor was, and a pasted line break is a space.
             state.cursor = state.other_row()
@@ -347,4 +389,4 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
         app.run(in_thread=True)
     except Exception as error:
         raise RuntimeError(f"the question picker failed: {error}") from error
-    return None if state.cancelled else state.answers()
+    return state

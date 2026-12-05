@@ -276,7 +276,9 @@ check("`.mcp.json` is the project's server list",
 check("`skills/<name>/SKILL.md` is still what a skill is",
       skills.SKILL_FILENAME == "SKILL.md")
 check("and the project's skills still beat the user's",
-      [label for label, _ in skills.skill_dirs()] == ["project", "user"],
+      # Plugins' skill folders come after these two, and a machine with
+      # Claude Code installed has some: the order of the first two is the pin.
+      [label for label, _ in skills.skill_dirs()][:2] == ["project", "user"],
       str([label for label, _ in skills.skill_dirs()]))
 
 # ---------------------------------------------------------------------------

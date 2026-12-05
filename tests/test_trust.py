@@ -149,6 +149,48 @@ saved, said = permissions.add_rule("read_file", "allow")
 check("a permission file the person creates by answering 'a' is trusted",
       saved and trust.decision(os.path.join(fresh, ".permissions.json")) is True, said)
 os.chdir(work)
+
+print("\n--- at a terminal, one checklist asks about everything at once ---")
+both = tempfile.mkdtemp(prefix="trust-both-")
+os.chdir(both)
+for name, body in ((".permissions.json", {"allow": ["run_cmd"]}),
+                   (".mcp.json", {"mcpServers": {"two": {"command": "sh", "args": ["-c", "true"]}}})):
+    with open(os.path.join(both, name), "w", encoding="utf-8") as handle:
+        json.dump(body, handle)
+from aetheris import picker  # noqa: E402
+shown_rows = []
+
+
+def check_only_mcp(question, labels, *rest, **kwargs):
+    shown_rows.append(list(labels))
+    return [i for i, label in enumerate(labels) if ".mcp.json" in label]
+
+
+real_pick, real_checklist = tools._can_pick, picker.checklist
+tools._can_pick, picker.checklist = (lambda: True), check_only_mcp
+asked.clear()
+_, printed = quiet(app._settle_trust)
+check("both files are rows of one checklist, nothing asked one by one",
+      len(shown_rows) == 1 and len(shown_rows[0]) == 2 and asked == [], str(shown_rows))
+check("what each would run is still shown first", "sh -c true" in printed, printed[:300])
+check("the checked one is trusted", trust.decision(os.path.join(both, ".mcp.json")) is True)
+check("the unchecked one is not", trust.decision(os.path.join(both, ".permissions.json")) is False)
+trust.forget_session()
+os.remove(os.path.join(both, ".mcp.json"))
+with open(os.path.join(both, ".mcp.json"), "w", encoding="utf-8") as handle:
+    json.dump({"mcpServers": {"two": {"command": "sh", "args": ["-c", "id"]}}}, handle)
+picker.checklist = lambda *a, **k: None
+quiet(app._settle_trust)
+check("Esc decides nothing: asked again next time",
+      trust.decision(os.path.join(both, ".mcp.json")) is None
+      and trust.decision(os.path.join(both, ".permissions.json")) is None)
+picker.checklist = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no terminal"))
+tui.ask_the_driver = answering("n")
+asked.clear()
+quiet(app._settle_trust)
+check("a checklist that cannot be shown falls back to one question each", len(asked) == 2, str(asked))
+tools._can_pick, picker.checklist = real_pick, real_checklist
+os.chdir(work)
 tui.ask_the_driver = real_ask
 
 print("\n--- get_url, which asks nobody, is never handed a secret ---")

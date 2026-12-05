@@ -713,6 +713,9 @@ def _settle_trust(ask: bool = True) -> None:
     newcomers = plugins.undecided()
     if not pending and not newcomers:
         return
+    if ask and _trust_checklist(newcomers, pending):
+        _reload_after_trust()
+        return
     for plugin in newcomers:
         if ask:
             _ask_plugin(plugin)
@@ -757,6 +760,71 @@ def _settle_trust(ask: bool = True) -> None:
     if pending:
         print()
     _reload_after_trust()
+
+
+def _trust_note(kind: str) -> str:
+    return {"MCP servers": "starts these commands now and whenever the file is unchanged",
+            "hooks": "runs these commands around the model's tool calls, as you",
+            "subagents": "lets the model hire this agent, with these instructions and tools",
+            }.get(kind, "lets these calls run without asking; its deny rules apply either way")
+
+
+def _trust_checklist(newcomers: list, pending: list) -> bool:
+    """Every undecided plugin and project file as one checklist.
+
+    Arrows move, Space checks, `a` checks all, Enter on Approve decides: a
+    checked row is trusted, an unchecked one is not. False when no checklist
+    can be shown here (a pipe, a phone, no prompt_toolkit) - the caller then
+    asks one question at a time, as before.
+    """
+    from aetheris import picker, tools, trust
+    if not tools._can_pick():
+        return False
+    labels, notes = [], []
+    print()
+    print(f"  {S.WARN}⚠  {S.BOLD}Nothing below is used until you check it{S.R}")
+    for plugin in newcomers:
+        labels.append(f"plugin {plugin.name} {plugin.version}")
+        notes.append(f"{plugin.source} · provides "
+                     f"{', '.join(plugins.contributes(plugin)) or 'nothing'}")
+        print(f"\n  {S.BOLD}{labels[-1]}{S.R} {S.MUTED}({plugin.source}){S.R}")
+        for label, value in _plugin_rows(plugin)[1:]:
+            print(f"  {S.GRAY}{label}:{S.R} {value}")
+    for kind, path in pending:
+        labels.append(f"{os.path.basename(path)} - this project's {kind}")
+        notes.append(_trust_note(kind))
+        print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
+        for label, value in _trust_summary(kind, path):
+            print(f"  {S.GRAY}{label}:{S.R} {value}")
+    print()
+    hooks.notify("Trust plugins and project files?")
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            picked = picker.checklist("Use which of these?", labels, notes)
+    except RuntimeError:
+        return False
+    except KeyboardInterrupt:
+        picked = None
+    if picked is None:
+        print(f"  {S.MUTED}✗ nothing decided - none of them is used this session, "
+              f"and you are asked again next time{S.R}\n")
+        return True
+    problems = []
+    for index, plugin in enumerate(newcomers):
+        problems.append(trust.remember_plugin(plugin.key, index in picked))
+    for index, (kind, path) in enumerate(pending, len(newcomers)):
+        problems.append(trust.remember(path, index in picked))
+    for index, label in enumerate(labels):
+        if index in picked:
+            print(f"  {S.OK}✓ {label}{S.R}")
+        elif index < len(newcomers):
+            print(f"  {S.MUTED}✗ {label} - /plugin enable {newcomers[index].name} turns it on{S.R}")
+        else:
+            print(f"  {S.MUTED}✗ {label} - not used this session{S.R}")
+    for problem in filter(None, problems):
+        print(f"  {S.ERR}✗ {problem}{S.R}")
+    print()
+    return True
 
 
 def _reload_after_trust() -> None:
@@ -901,12 +969,12 @@ def _report_mcp_problems(failed: list) -> None:
     for problem in getattr(mcp_client.load_servers, "errors", []):
         print(f"  {S.ERR}✗ {problem}{S.R}")
     for server in failed:
-        # One line each: a remote server's error page is pages long, and
-        # `/mcp` (named below) shows the whole reason.
-        print(f"  {S.WARN}⚠ MCP server '{server.name}' failed:{S.R} "
-              f"{S.MUTED}{mcp_client.short_error(server.error)}{S.R}")
+        # A few words each: a remote server's error page is pages long, and
+        # `/mcp <name>` (named below) shows the whole reason.
+        print(f"  {S.WARN}⚠ {server.name} mcp:{S.R} {S.MUTED}{mcp_client.short_error(server.error)}{S.R}")
     if failed:
-        print(f"  {S.MUTED}  Run {S.ACCENT}/mcp{S.MUTED} for details, {S.ACCENT}/mcp reload{S.MUTED} to retry.{S.R}\n")
+        print(f"  {S.MUTED}  {S.ACCENT}/mcp <name>{S.MUTED} for details · "
+              f"{S.ACCENT}/mcp reload{S.MUTED} to retry{S.R}\n")
 
 
 def _say_login(text: str) -> None:
@@ -3379,8 +3447,10 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 "the attached servers' tools are offered to the model",
                 on_note=f"{mcp_client.status_summary()}. /mcp lists them.",
                 off_note="No server's tools reach the model, and none is running.")
+    elif mcp_client.get_server(parts[1]) is not None:
+        _show_mcp("all", parts[1])      # one server, its whole story
     else:
-        print(f"  {S.ERR}✗ Usage: /mcp [tools|prompts|all|resources|reload|connect <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
 
     if not injected:
         return _HANDLED

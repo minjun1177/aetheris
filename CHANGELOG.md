@@ -47,7 +47,10 @@ own, and out to a package of its own only when someone needs it there.
   `.claude/agents/` and `~/.claude/agents/` (`tools`, `model`), and a plugin -
   Claude Code's installed ones or a folder added with `/plugin add` - brings
   its skills, commands, agents, hooks and MCP servers. Nothing of a plugin is
-  used until you say yes to it, and a new version is asked about again.
+  used until you say yes to it, and a new version is asked about again. At a
+  terminal every undecided plugin and project file is one checklist: the
+  arrows move, Space checks, `a` checks them all, Enter on Approve decides.
+  The welcome's skills row is cut to the terminal's width (`+5 more`).
 - **Claude Code's names in rules and matchers.** `Bash(git push:*)`,
   `Edit(/src/**)`, `Read(~/.ssh/**)` and `WebFetch(domain:example.com)` mean
   here what they mean there: `:*` is a prefix, `Edit` covers every tool that
@@ -122,8 +125,9 @@ own, and out to a package of its own only when someone needs it there.
   with no display, no browser is started - Python's fallback is a text
   browser that took over the terminal and wiped the address - and the
   address the person's own browser ends on is pasted in instead. A server
-  that fails says so in one line (`HTTP 403`, `could not reach the server`);
-  `/mcp` shows the reason.
+  that fails says so in a few words at start-up (`cloudflare mcp: 401 ·
+  /mcp login cloudflare`, `github mcp: timeout`); `/mcp <name>` shows that
+  server in full, an HTML error page read as text.
 - **MCP servers that take an API key.** `${user_config.NAME}` anywhere in a
   server's entry (a header, `env`, `args`) is filled with a key typed in at
   `/mcp login <name>`, asked at the keyboard only and not shown as it is
