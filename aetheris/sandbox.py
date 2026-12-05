@@ -111,6 +111,63 @@ def protected_paths(writable) -> list:
     return found
 
 
+# -- local sockets ----------------------------------------------------------
+#
+# A unix socket is not the network: `--unshare-net` and `(deny network*)` stop
+# TCP, but connecting to a socket file is allowed by a read-only bind. Through
+# the Docker socket a command is root on the host; through the SSH or GPG agent
+# it signs as you. So the socket files that are there are masked one by one.
+
+_SOCKET_DIRS = ("/run", "/var/run", "/private/var/run")
+_SOCKET_LIMIT = 5000           # entries looked at under each of those
+
+
+def _is_socket(path: str) -> bool:
+    import stat
+    try:
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def local_sockets(writable=()) -> list:
+    """The socket files a sandboxed command could connect to, outside `writable`.
+
+    The system's run directories, the agent and Docker sockets the environment
+    names, and the usual ones in the home. A socket made later is not here:
+    shortcut: it is checked when a command is wrapped, not while it runs.
+    """
+    found = []
+    for top in _SOCKET_DIRS:
+        if not os.path.isdir(top) or os.path.islink(top):
+            continue
+        looked = 0
+        for here, dirs, files in os.walk(top):
+            looked += len(files) + len(dirs)
+            found += [os.path.join(here, name) for name in files]
+            if looked > _SOCKET_LIMIT:
+                break
+    home = os.path.expanduser("~")
+    named = [os.environ.get("SSH_AUTH_SOCK", ""),
+             os.environ.get("DOCKER_HOST", "").removeprefix("unix://")]
+    for pattern in (".docker/**/*.sock", ".docker/*.sock", ".colima/**/*.sock",
+                    ".orbstack/**/*.sock", ".gnupg/S.*", ".rd/*.sock"):
+        named += glob.glob(os.path.join(home, pattern), recursive=True)
+    found += [path for path in named if path]
+    inside = [os.path.realpath(d) for d in writable]
+    sockets = []
+    for path in found:
+        real = os.path.realpath(path)
+        if real in sockets or not _is_socket(real):
+            continue
+        if any(os.path.commonpath([real, d]) == d for d in inside if os.path.isabs(d)):
+            continue                    # the project's own: a dev server it runs
+        if PLATFORM.startswith("linux") and os.path.commonpath([real, "/tmp"]) == "/tmp":
+            continue                    # /tmp is the scratch dir in there: not reachable
+        sockets.append(real)
+    return sockets
+
+
 def linux_argv(command, writable, scratch_dir: str, network: bool, protected=()) -> list:
     """`bwrap` around `command`: a string goes through `/bin/sh -c`, a list as it is.
 
@@ -123,6 +180,9 @@ def linux_argv(command, writable, scratch_dir: str, network: bool, protected=())
     for directory in writable:
         argv += ["--bind", directory, directory]
     for kind, path in protected:
+        if kind == "mask":              # a socket: /dev/null over it, nothing to connect to
+            argv += ["--ro-bind", "/dev/null", path]
+            continue
         # Bound onto itself, a dir is a mount point: it stays writable, and
         # cannot be renamed or removed.
         argv += ["--bind" if kind == "pin" else "--ro-bind", path, path]
@@ -152,6 +212,10 @@ def sbpl_profile(writable, scratch_dir: str, network: bool, protected=()) -> str
             profile += f"(deny file-write-unlink (literal {_quoted(path)}))"
     if not network:
         profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
+    masked = [p for kind, p in protected if kind == "mask"]
+    if masked:
+        # After the allow, so it wins: these sockets stay shut either way.
+        profile += "(deny network-outbound " + " ".join(f"(literal {_quoted(p)})" for p in masked) + ")"
     return profile
 
 
@@ -224,6 +288,7 @@ def wrap(command, writable=None) -> tuple:
     directories = writable_dirs(writable or ())
     place = scratch()
     protected = protected_paths(directories)
+    protected += [("mask", path) for path in local_sockets(directories + [place])]
     from aetheris import git_ops
     git_ops.expose(directories)         # before the command can add a .git of its own
     if PLATFORM == "win32":

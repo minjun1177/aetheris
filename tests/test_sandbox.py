@@ -103,6 +103,14 @@ check("protected_paths pins .git and finds its config, hooks and worktree pointe
           ("ro", os.path.join(dot, "worktrees", "wt", "commondir")), ("ro", os.path.join(linked, ".git"))],
       str(sandbox.protected_paths([repo, plain, linked])))
 
+masked = sandbox.linux_argv(["true"], ["/w"], "/s", False, [("mask", "/run/docker.sock")])
+at = masked.index("/run/docker.sock")
+check("a masked socket gets /dev/null bound over it", masked[at - 2:at] == ["--ro-bind", "/dev/null"],
+      str(masked))
+check("and is denied a connection on macOS, after the allow",
+      sandbox.sbpl_profile(["/w"], "/s", False, [("mask", "/var/run/docker.sock")]).endswith(
+          '(deny network-outbound (literal "/var/run/docker.sock"))'))
+
 print("\n--- macOS's profile ---")
 profile = sandbox.sbpl_profile(["/work/p", '/work/"q'], "/scratch/s", network=False)
 check("allow default, then deny every write", "(allow default)" in profile and "(deny file-write*)" in profile)
@@ -366,6 +374,29 @@ else:
         check("SANDBOX_NETWORK lets it through", "connected" in result, result)
         config.SANDBOX_NETWORK = False
         server.close()
+
+        # A unix socket is not the network: an agent or the Docker socket is
+        # reachable through a read-only bind unless it is masked.
+        agent_path = os.path.join(outside, "agent.sock")
+        agent = socket.socket(socket.AF_UNIX)
+        agent.bind(agent_path)
+        agent.listen(5)
+        threading.Thread(target=lambda: [agent.accept() for _ in range(4)], daemon=True).start()
+        os.environ["SSH_AUTH_SOCK"] = agent_path
+        probe = (f'{py} -c "import socket; s = socket.socket(socket.AF_UNIX); '
+                 f's.connect(\'{agent_path}\'); print(\'con\'+\'nected\')"')
+        config.SANDBOX = False
+        result = tools.safe_run_cmd(probe)
+        check("control: unsandboxed, the agent socket answers", "connected" in result, result)
+        config.SANDBOX = True
+        for network in (False, True):
+            config.SANDBOX_NETWORK = network
+            result = tools.safe_run_cmd(probe)
+            check(f"sandboxed (network {'on' if network else 'off'}), the agent socket does not",
+                  "connected" not in result, result)
+        config.SANDBOX_NETWORK = False
+        del os.environ["SSH_AUTH_SOCK"]
+        agent.close()
 
     print("\n--- sandbox: false ---")
     asked = []

@@ -188,6 +188,7 @@ confined.
 | Reads | anywhere |
 | Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) - except a repository's `.git/config` and `.git/hooks`, which stay read-only |
 | Network | blocked on Linux and macOS unless `SANDBOX_NETWORK` is on. **Not blocked on Windows** |
+| Local sockets | on Linux and macOS, the socket files there are when a command starts - under `/run` and `/var/run`, `SSH_AUTH_SOCK`, a unix `DOCKER_HOST`, and Docker's, Colima's, OrbStack's and GnuPG's in your home - are masked, with `SANDBOX_NETWORK` on too: through the Docker socket a command is root on the machine, through an agent it signs as you. So `ssh` and `docker` do not work in the sandbox. A socket in the project itself is left alone. **macOS is checked by CI only** |
 
 | OS | Tool |
 |---|---|
