@@ -123,7 +123,7 @@ def _plugins() -> dict:
 
 
 def plugin_decision(key: str):
-    """True, False or None (never asked) for `plugin:<name>@<version>`.
+    """True, False or None (never asked) for `plugin:<name>@<version>@<folder>`.
 
     Unlike a file, a plugin's "no" is kept on disk: it is asked about once, and
     `/plugin enable` is how a person changes their mind.

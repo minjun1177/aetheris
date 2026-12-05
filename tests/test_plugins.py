@@ -153,8 +153,8 @@ check("refused plugin is not active", plugins.active() == [])
 check("refusal is kept on disk", trust.plugin_decision(found["alpha"].key) is False)
 trust.remember_plugin(found["alpha"].key, True)
 make_plugin(alpha, "alpha", "2.0.0")
-check("a new version is asked about again", trust.plugin_decision("plugin:alpha@2.0.0") is None
-      and plugins.discover()[0].key != "plugin:alpha@1.0.0")
+check("a new version is asked about again", trust.plugin_decision(plugins.discover()[0].key) is None
+      and plugins.discover()[0].key != found["alpha"].key)
 
 print("CLAUDE_COMPAT off")
 config.CLAUDE_COMPAT = False
@@ -171,7 +171,7 @@ os.remove(os.path.join(".claude", "settings.json"))
 write(os.path.join(local_bare := tempfile.mkdtemp(prefix="plugins-bare-"), ".mcp.json"),
       json.dumps({"bare-srv": {"command": "${CLAUDE_PLUGIN_ROOT}/x", "disabled": True}}))
 quiet(plugins.add_local, local_bare)
-trust.remember_plugin(f"plugin:{os.path.basename(local_bare)}@0", True)
+trust.remember_plugin(plugins._build(os.path.basename(local_bare), local_bare, "local", True).key, True)
 mcp_client.load_servers(force=True)
 check("bare-table .mcp.json of a plugin is read and expanded",
       mcp_client.get_server("bare-srv") is not None
@@ -239,6 +239,13 @@ for _ in range(20):
     plugins.discover()
 plugins._json = real_json
 check("an unchanged plugin set is not read again", reads == [], f"{len(reads)} reads")
+
+print("a folder that claims a trusted plugin's name and version")
+twin = make_plugin(tempfile.mkdtemp(prefix="plugins-twin-"), "fmt", "0")
+first = make_plugin(tempfile.mkdtemp(prefix="plugins-first-"), "fmt", "0")
+trust.remember_plugin(plugins._build("fmt", first, "local", True).key, True)
+copy = plugins._build("fmt", twin, "local", True)
+check("does not inherit its trust", plugins.state(copy) == "untrusted", plugins.state(copy))
 
 print("what the trust screen prints")
 shady = write(os.path.join(PROJECT, "shady", "hooks.json"), json.dumps({"hooks": {"Stop": [

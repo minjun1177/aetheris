@@ -10,8 +10,8 @@ sources are read:
 * folders added with `/plugin add`, kept in `~/.aetheris/plugins.json`.
 
 A plugin runs hooks and MCP servers, so nothing from one is used until the
-person has said yes (`trust.plugin_decision`, keyed by name and version: a new
-version is asked about again). A plugin whose folder is gone is listed with a
+person has said yes (`trust.plugin_decision`, keyed by name, version and
+folder: a new version, or the same one in another folder, is asked about again). A plugin whose folder is gone is listed with a
 problem and is otherwise skipped quietly.
 """
 
@@ -39,7 +39,10 @@ class Plugin:
 
     @property
     def key(self) -> str:
-        return f"plugin:{self.name}@{self.version}"
+        # The folder too: name and version are only what the folder says about
+        # itself, and another folder claiming them must not inherit a "yes".
+        root = os.path.normcase(os.path.realpath(self.root))
+        return f"plugin:{self.name}@{self.version}@{root}"
 
 
 def _json(path: str) -> dict:

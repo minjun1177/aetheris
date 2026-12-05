@@ -3669,7 +3669,7 @@ def _writes_harness_control(function_name: str, arguments: dict) -> tuple:
         return "", ""
     from aetheris import plugins
     controls = _harness_controls()
-    # A trusted plugin is trusted by name and version, not by contents: its
+    # A trusted plugin is trusted by name, version and folder, not contents: its
     # hooks, MCP servers, skills and agents are all loaded on that word.
     folders = []
     for plugin in plugins.active():
