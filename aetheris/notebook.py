@@ -11,6 +11,7 @@ and committed like any other write (`tools._WRITES_FILES`).
 """
 
 import json
+import secrets
 
 from aetheris import config
 from aetheris import tools
@@ -105,6 +106,12 @@ def handle_edit_notebook(filepath: str, cell, content: str = "", mode: str = "re
     if kind and kind not in ("code", "markdown", "raw"):
         return f"{config.TOOL_ERROR_PREFIX} cell_type is code, markdown or raw, not {kind!r}."
     content = tools._as_text(content)
+    if mode != "delete" and not content.strip() and (mode == "insert" or _source(cells[index]).strip()):
+        # As with write_file: a call with no body lost it on the way; replacing
+        # a cell with nothing would quietly throw the cell away.
+        return (f"{config.TOOL_ERROR_PREFIX} The call carried no content, so cell {index} was "
+                "left as it is. Send it again with the cell's new source; to remove the cell, "
+                "use mode delete.")
 
     before = _source(cells[index]) if mode != "insert" else ""
     after = "" if mode == "delete" else content
@@ -119,6 +126,11 @@ def handle_edit_notebook(filepath: str, cell, content: str = "", mode: str = "re
         del cells[index]
     elif mode == "insert":
         new = {"cell_type": kind or "code", "metadata": {}, "source": _as_lines(text)}
+        version = (notebook.get("nbformat"), notebook.get("nbformat_minor", 0))
+        if all(isinstance(v, int) for v in version) and version >= (4, 5):
+            # From nbformat 4.5 every cell has an id, unique in the notebook.
+            taken = {c.get("id") for c in cells}
+            new["id"] = next(i for i in iter(lambda: secrets.token_hex(4), None) if i not in taken)
         if new["cell_type"] == "code":
             new.update(outputs=[], execution_count=None)
         cells.insert(index, new)

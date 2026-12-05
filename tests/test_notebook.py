@@ -59,6 +59,14 @@ nb = load()
 check("insert puts a new cell at that number",
       len(nb["cells"]) == 3 and nb["cells"][1]["cell_type"] == "markdown"
       and "outputs" not in nb["cells"][1])
+check("a 4.5 notebook's new cell has an id of its own, as nbformat requires",
+      isinstance(nb["cells"][1].get("id"), str) and 1 <= len(nb["cells"][1]["id"]) <= 64
+      and nb["cells"][1]["id"] not in [c.get("id") for i, c in enumerate(nb["cells"]) if i != 1],
+      str(nb["cells"][1]))
+
+empty = tools.dispatch_tool("edit_notebook", {"filepath": "nb.ipynb", "cell": 2})
+check("a replace that carried no content leaves the cell alone",
+      "no content" in empty and load()["cells"][2]["source"] == ["x = 2\n", "print(x * 2)"], empty)
 
 tools.dispatch_tool("edit_notebook", {"filepath": "nb.ipynb", "cell": 0, "mode": "delete"})
 check("delete takes it out", len(load()["cells"]) == 2)
