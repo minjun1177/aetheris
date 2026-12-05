@@ -54,24 +54,160 @@ REDIRECTED = ("this repository's .git holds a `commondir`, which points git at a
               "written it. Remove .git/commondir if you did not put it there.")
 
 
-def redirected(cwd: str = None) -> bool:
-    """Whether the sandbox is on and the repository around `cwd` has a
-    top-level `.git` that `commondir` sends elsewhere (see `REDIRECTED`).
-    The sandbox keeps `.git/config` read-only and `.git` in place, but
-    `commondir` is a new file it cannot stop."""
-    if not _cfg("SANDBOX"):
-        return False
+UNKNOWN_GIT = ("{git} was not there when sandboxed commands were first allowed to write in "
+               "{place}, so one of them may have made it - and git runs what a repository's "
+               "config names (a filter, a diff driver), outside the sandbox. With the sandbox "
+               "on, the harness's own git (auto-commit, /undo, git_status, git_diff) does not "
+               "use it. If you made it yourself, delete {ledger} and start aetheris again.")
+
+
+def _governing(cwd: str = None) -> str:
+    """The `.git` (dir or worktree pointer file) git would use for `cwd`, or ""."""
     here = os.path.realpath(cwd or os.getcwd())
     while True:
         dot = os.path.join(here, ".git")
-        if os.path.isdir(dot):
-            return os.path.exists(os.path.join(dot, "commondir"))
-        if os.path.exists(dot):                 # a linked worktree's pointer file
-            return False
+        if os.path.exists(dot):
+            return dot
         parent = os.path.dirname(here)
         if parent == here:
-            return False
+            return ""
         here = parent
+
+
+def refusal(cwd: str = None) -> str:
+    """Why the harness's git must not run for `cwd`, or "" when it may.
+
+    Only with the sandbox on. Two cases: a top-level `.git` that `commondir`
+    sends elsewhere (`REDIRECTED`) - the sandbox keeps `.git/config` read-only
+    and `.git` in place, but `commondir` is a new file it cannot stop - and a
+    `.git` a sandboxed command could have made (`UNKNOWN_GIT`, see `expose`).
+    """
+    if not _cfg("SANDBOX"):
+        return ""
+    dot = _governing(cwd)
+    if not dot:
+        return ""
+    if os.path.isdir(dot) and os.path.exists(os.path.join(dot, "commondir")):
+        return REDIRECTED
+    where = _resolved(os.path.dirname(dot))
+    ledger = _ledger()
+    if ledger is None:
+        return (f"{_ledger_file()}, the record of which .git entries were there before the "
+                "sandbox, cannot be read, so no .git can be told apart from one a sandboxed "
+                "command made. Delete it and start aetheris again.")
+    for place, entry in ledger.items():
+        if _is_within(where, place):
+            if _identity(dot) in [list(i) for i in entry.get("git", [])]:
+                return ""
+            return UNKNOWN_GIT.format(git=dot, place=place, ledger=_ledger_file())
+    return ""
+
+
+def redirected(cwd: str = None) -> bool:
+    """Whether the harness's git must not run for `cwd` (`refusal` says why)."""
+    return bool(refusal(cwd))
+
+
+# -- the .git entries that were there before the sandbox ---------------------
+#
+# A sandboxed command may write anywhere in the project, so it may `git init`
+# there - or in any subdirectory, or swap `.git` on Windows, where it is not
+# pinned - and write that repository's config. The harness's git, unconfined,
+# would then run the config's filter or diff driver. So the first time a
+# directory is made writable to the sandbox, the `.git` entries already in it
+# are recorded, by device and inode, in a file the sandbox cannot write; from
+# then on, with the sandbox on, the harness's git uses no other `.git` there.
+# Kept across sessions: a repository planted in one is still there in the next.
+
+_SCAN_LIMIT = 20000          # directories looked at when a directory is first exposed
+_ledger_cache: dict = {}
+
+
+def _ledger_file() -> str:
+    from aetheris import paths
+    return paths.state("sandbox-git.json")
+
+
+def _identity(path: str) -> list:
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return []
+    return [stat.st_dev, stat.st_ino]
+
+
+def _is_within(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:
+        return False
+
+
+def _ledger():
+    """{resolved directory: {"git": [[dev, ino], ...]}}, cached against the file;
+    None when it is there and cannot be read - which is not "nothing recorded"."""
+    import json
+    path = _ledger_file()
+    try:
+        stat = os.stat(path)
+        stamp = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return {}
+    if _ledger_cache.get("stamp") != stamp:
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+            data = None
+        _ledger_cache.update(stamp=stamp, data=data)
+    return _ledger_cache["data"]
+
+
+def _scan(directory: str, skip: list) -> list:
+    """The identities of the `.git` entries under `directory`, outside `skip`."""
+    found, looked = [], 0
+    for here, dirs, files in os.walk(directory):
+        looked += 1
+        if ".git" in dirs or ".git" in files:
+            identity = _identity(os.path.join(here, ".git"))
+            if identity:
+                found.append(identity)
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules")
+                   and _resolved(os.path.join(here, d)) not in skip]
+        if looked >= _SCAN_LIMIT:
+            # shortcut: a repository nested deeper than this in a huge tree is
+            # refused like a planted one; walk further if that turns up.
+            break
+    return found
+
+
+def expose(directories) -> None:
+    """Record the `.git` entries in each directory the sandbox is about to be
+    allowed to write in, the first time it is. Called before the command runs.
+
+    A directory inside one already recorded is not recorded again: what is in
+    it now may be the sandbox's. Never raises; a failure to record leaves the
+    directory unrecorded, which is the old, unguarded behaviour - said once.
+    """
+    from aetheris import atomic
+    try:
+        ledger = _ledger()
+        if ledger is None:
+            return                    # `refusal` says so on every git call
+        ledger, added = dict(ledger), False
+        for directory in directories:
+            place = _resolved(directory)
+            if any(_is_within(place, known) for known in ledger):
+                continue
+            ledger[place] = {"git": _scan(place, list(ledger))}
+            added = True
+        if added:
+            atomic.write_json(_ledger_file(), ledger, private=True)
+    except Exception as error:        # a gate must not be what stops the command
+        import sys
+        print(f"[sandbox] could not record this project's .git: {error}", file=sys.stderr)
 
 
 def command(*arguments, cwd: str = None) -> list | None:
@@ -93,7 +229,11 @@ def _sealed() -> tuple:
     """
     if not _cfg("SANDBOX"):
         return ()
-    return ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
+    # `safe.bareRepository`: otherwise a sandboxed command could make the
+    # project directory itself a bare repository - HEAD, objects/, refs/ and a
+    # config - with no `.git` for `refusal` to look at.
+    return ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false",
+            "-c", "safe.bareRepository=explicit")
 
 
 def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
@@ -107,8 +247,9 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         # plain ASCII - a Korean file name - comes back as an octal-escaped,
         # quoted string, and `/undo` then "removed" a name that is no file
         # while the real one kept the AI's version.
-        if redirected(cwd):
-            return subprocess.CompletedProcess(("git",) + arguments, 128, "", REDIRECTED)
+        why = refusal(cwd)
+        if why:
+            return subprocess.CompletedProcess(("git",) + arguments, 128, "", why)
         return subprocess.run(("git", "-c", "core.quotePath=false") + _sealed() + arguments,
                               cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace",

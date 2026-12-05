@@ -206,14 +206,20 @@ to put another in its place (Linux and macOS). While the sandbox is on, the
 harness's git ignores the repository's hooks and `core.fsmonitor`, and will
 not run in a repository whose `.git` holds a `commondir` - a file that points
 git at another directory's config, which only a linked worktree's git dir
-should have. `git commit` and the like still work inside the sandbox;
-`git config` does not.
+should have. A repository with no `.git/hooks` gets an empty one, so there is
+a read-only directory where a sandboxed command would otherwise plant a hook
+for your own `git commit`. `git commit` and the like still work inside the
+sandbox; `git config` does not.
 
-**Important (Windows):** there `.git` itself is not pinned - labelling it
-would take git's own writes away - so a sandboxed command can still swap in
-another `.git`. Its hooks and `core.fsmonitor` are still ignored, but a filter
-or diff driver in its config would run in the harness's git. On Windows, treat
-the sandbox as a guard against mistakes, not against a hostile command.
+A sandboxed command can still `git init` a repository of its own - in a
+project that is not one, or in a subdirectory - and write that repository's
+config, whose filter or diff driver the harness's git would run. So the first
+time a directory is made writable to the sandbox, the `.git` entries already
+in it are recorded in `~/.aetheris/sandbox-git.json`. While the sandbox is on,
+the harness's git uses no other `.git` there, in this session or a later one.
+This also covers Windows, where `.git` itself is not pinned and could be
+swapped. **If you `git init` such a directory yourself** after the sandbox has
+run there, delete `sandbox-git.json` and start aetheris again.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

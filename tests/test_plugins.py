@@ -133,6 +133,19 @@ from aetheris import tools
 for rel in (os.path.join("hooks", "hooks.json"), ".mcp.json"):
     check(f"a trusted plugin's {rel} is refused to tools",
           tools._writes_harness_control("write_file", {"filepath": os.path.join(alpha, rel)})[0] != "")
+for rel in (os.path.join("skills", "new", "SKILL.md"), os.path.join("agents", "x.md")):
+    check(f"so is anything else in its folder: {rel}",
+          tools._writes_harness_control("write_file", {"filepath": os.path.join(alpha, rel)})[0] != "")
+for path in (plugins.local_file(), os.path.join(HOME, ".claude", "plugins", "installed_plugins.json")):
+    check(f"and the list that says which folders are plugins: {os.path.basename(path)}",
+          tools._writes_harness_control("copy_file", {"src": "x", "dst": path})[0] != "")
+for rel in (os.path.join(".git", "config"), os.path.join(".git", "hooks", "pre-commit"),
+            os.path.join("sub", ".git", "config")):
+    check(f"a repository's {rel} is refused: auto-commit would run what it names",
+          "git repository" in tools._writes_harness_control(
+              "write_file", {"filepath": os.path.join(PROJECT, rel)})[1])
+check("an ordinary project file is not",
+      tools._writes_harness_control("write_file", {"filepath": os.path.join(PROJECT, "a.gitx")}) == ("", ""))
 
 print("disable, version change")
 trust.remember_plugin(found["alpha"].key, False)

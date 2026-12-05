@@ -2341,7 +2341,7 @@ def handle_git_status() -> str:
     try:
         argv = git_ops.command("status")
         if argv is None:
-            return f"[Error] git status refused: {git_ops.REDIRECTED}"
+            return f"[Error] git status refused: {git_ops.refusal()}"
         res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
@@ -2351,7 +2351,7 @@ def handle_git_diff() -> str:
     try:
         argv = git_ops.command("diff")
         if argv is None:
-            return f"[Error] git diff refused: {git_ops.REDIRECTED}"
+            return f"[Error] git diff refused: {git_ops.refusal()}"
         res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
@@ -3641,12 +3641,14 @@ def _harness_controls() -> dict:
     run anything", and the approval prompt for a write said nothing of that.
     """
     from aetheris import hooks as _hooks, plugins, trust
-    # Claude Code's user settings run their hooks here with no trust question,
-    # and a trusted plugin is trusted by name and version, not by contents.
-    claude = [("hooks", os.path.join(os.path.expanduser("~"), ".claude", "settings.json"))]
-    for plugin in plugins.active():
-        claude += [("hooks", os.path.join(plugin.root, plugins.CONVENTION["hooks"])),
-                   ("MCP servers", os.path.join(plugin.root, plugins.CONVENTION["mcp"]))]
+    # Claude Code's user settings run their hooks here with no trust question.
+    # The two plugin lists say which folders are plugins: one added there that
+    # claims a trusted plugin's name would be loaded as that plugin.
+    home = os.path.expanduser("~")
+    claude = [("hooks", os.path.join(home, ".claude", "settings.json")),
+              ("plugin list", os.path.join(home, ".claude", "plugins", "installed_plugins.json")),
+              ("plugin list", plugins.local_file()),
+              ("record of the .git entries made before the sandbox", git_ops._ledger_file())]
     found = {}
     for label, path in (("settings", config.SETTINGS_FILE),
                         ("permission rules", permissions.USER_CONFIG_FILE),
@@ -3665,7 +3667,16 @@ def _writes_harness_control(function_name: str, arguments: dict) -> tuple:
     targets = _target_paths(function_name, arguments)
     if not targets:
         return "", ""
+    from aetheris import plugins
     controls = _harness_controls()
+    # A trusted plugin is trusted by name and version, not by contents: its
+    # hooks, MCP servers, skills and agents are all loaded on that word.
+    folders = []
+    for plugin in plugins.active():
+        try:
+            folders.append(_canonical(plugin.root))
+        except (OSError, ValueError):
+            continue
     for path in targets:
         try:
             real = _canonical(path)
@@ -3673,6 +3684,12 @@ def _writes_harness_control(function_name: str, arguments: dict) -> tuple:
             continue
         if real in controls:
             return path, controls[real]
+        # `.git/config` names filters and fsmonitor, `.git/hooks` runs on
+        # commit - both run by auto-commit, which nobody is asked about.
+        if ".git" in os.path.normcase(real).split(os.sep):
+            return path, "git repository data (its config and hooks run commands)"
+        if any(git_ops._is_within(real, folder) for folder in folders):
+            return path, "trusted plugin files"
     return "", ""
 
 

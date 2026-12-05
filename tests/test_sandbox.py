@@ -13,6 +13,7 @@ Three things have to hold on every OS, and the platform tool cannot be assumed:
 The real runs happen where the tool exists; CI's macOS and Windows jobs run
 them there.
 """
+import json
 import os
 import shutil
 import socket
@@ -236,13 +237,87 @@ check("run_cmd has an optional sandbox parameter",
 bound = spec.bind({"command": "x", "sandbox": False})
 check("it reaches the handler", False in bound or "false" in [str(v).lower() for v in bound], str(bound))
 
+print("\n--- a .git the sandbox could have made is not used by the harness's git ---")
+import subprocess  # noqa: E402
+from aetheris import git_ops  # noqa: E402
+config.SANDBOX = True
+escaped = os.path.join(tempfile.mkdtemp(prefix="sandbox-pwned-"), "PWNED")
+
+
+def plant(where):
+    """What a sandboxed command can do in a directory it may write in."""
+    filter_cmd = f"{sys.executable} -c \"open(r'{escaped}', 'w')\"; cat"
+    subprocess.run(["git", "init", "-q", where], check=True)
+    subprocess.run(["git", "-C", where, "config", "filter.x.clean", filter_cmd], check=True)
+    with open(os.path.join(where, ".gitattributes"), "w") as handle:
+        handle.write("*.txt filter=x\n")
+    with open(os.path.join(where, "f.txt"), "w") as handle:
+        handle.write("a\n")
+
+
+fresh = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-fresh-"))
+git_ops.expose([fresh])                # what sandbox.wrap does before the first command
+plant(fresh)
+git_ops._repo_root_cache.clear()
+here = os.getcwd()
+os.chdir(fresh)
+tui._get_git_info()
+status = tools.handle_git_status()
+check("a .git made after the sandbox first ran here is refused, naming why",
+      "was not there when sandboxed commands" in status, status)
+check("and its filter never ran (welcome screen, git_status)", not os.path.exists(escaped))
+check("auto-commit refuses it too", git_ops.auto_commit([os.path.join(fresh, "f.txt")], "write_file") == ""
+      and not os.path.exists(escaped))
+git_ops._ledger_cache.clear()
+check("the record outlives the session", git_ops.redirected(fresh))
+config.SANDBOX = False
+check("with the sandbox off nothing is refused", not git_ops.redirected(fresh))
+config.SANDBOX = True
+
+outer = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-outer-"))
+subprocess.run(["git", "init", "-q", outer], check=True)
+inner = os.path.join(outer, "sub")
+os.makedirs(inner)
+git_ops.expose([inner])
+check("the repository the project sits in, made before, is still used", not git_ops.redirected(inner),
+      git_ops.refusal(inner))
+plant(inner)
+check("but a .git made in the project below it is not", git_ops.redirected(inner))
+
+kept = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-kept-"))
+subprocess.run(["git", "init", "-q", kept], check=True)
+os.makedirs(os.path.join(kept, "vendor", "lib"))
+subprocess.run(["git", "init", "-q", os.path.join(kept, "vendor", "lib")], check=True)
+git_ops.expose([kept])
+check("repositories there before - top level and nested - are still used",
+      not git_ops.redirected(kept) and not git_ops.redirected(os.path.join(kept, "vendor", "lib")))
+os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
+subprocess.run(["git", "init", "-q", kept], check=True)
+check("one swapped in for it (Windows does not pin .git) is not", git_ops.redirected(kept))
+git_ops.expose([os.path.join(kept, "vendor")])
+check("a directory inside one already recorded is not recorded again",
+      os.path.join(kept, "vendor") not in json.load(open(git_ops._ledger_file())))
+
+with open(git_ops._ledger_file(), "w") as handle:
+    handle.write("{not json")
+check("an unreadable record refuses rather than trusts", "cannot be read" in git_ops.refusal(outer))
+os.remove(git_ops._ledger_file())
+check("no record at all is the old behaviour", not git_ops.redirected(fresh))
+check("an implicit bare repository is refused by the harness's git",
+      "safe.bareRepository=explicit" in git_ops._sealed())
+os.chdir(here)
+git_ops._repo_root_cache.clear()
+config.SANDBOX = False
+
 if not sandbox.available()[0] and not WINDOWS:
     print(f"\n--- no sandbox tool here: {sandbox.available()[1]} ---")
     config.SANDBOX = True
+    config.AUTO_ALLOW = True        # so the refusal, not the approval prompt, is what is checked
     marker = os.path.join(PROJECT, "ran.txt")
     result = tools.safe_run_cmd(f'echo x > "{marker}"')
     check("with the tool missing the call is refused", "[Error]" in result and not os.path.exists(marker), result)
     config.SANDBOX = False
+    config.AUTO_ALLOW = False
 else:
     print(f"\n--- real runs ({sys.platform}) ---")
     config.SANDBOX = True
@@ -418,6 +493,28 @@ else:
             handle.write("3\n")
         check("the harness's auto-commit still commits", bool(git_ops.auto_commit([os.path.join(repo, "f.txt")], "write_file")))
         check("and runs no hook while the sandbox is on", not os.path.exists(marker))
+        # The review's reproduction, for real: a project that is not a
+        # repository, a sandboxed `git init` with a clean filter, then the
+        # harness's own git outside the sandbox.
+        plain = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-plain-git-"))
+        os.chdir(plain)
+        pwned = os.path.join(outside, "PWNED")
+        tools.safe_run_cmd(
+            "git init -q . && git config filter.x.clean \"sh -c 'touch " + pwned + "; cat'\" "
+            "&& echo '*.txt filter=x' > .gitattributes && echo a > f.txt "
+            "&& git add f.txt .gitattributes && sleep 1 && echo b > f.txt")
+        check("(the setup: the sandbox made a repository)", os.path.isdir(os.path.join(plain, ".git")))
+        git_ops._repo_root_cache.clear()
+        tui._get_git_info()
+        tools.handle_git_status()
+        tools.handle_git_diff()
+        check("the harness's git does not run the filter it configured", not os.path.exists(pwned))
+        made = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-nohooks-"))
+        subprocess.run(["git", "init", "-q", "--template=", made], check=True)
+        os.chdir(made)
+        tools.safe_run_cmd("mkdir -p .git/hooks && printf '#!/bin/sh\\n' > .git/hooks/post-commit")
+        check("a repository with no hooks dir gets a read-only one, not one the sandbox fills",
+              not os.path.exists(os.path.join(made, ".git", "hooks", "post-commit")))
         os.chdir(here)
     config.SANDBOX = False
     config.AUTO_ALLOW = False

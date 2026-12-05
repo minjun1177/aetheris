@@ -11,9 +11,10 @@ the middle ground.
 **Modes.** Shift+Tab at the prompt moves through five of them, and the one in
 force is shown under the prompt: `manual` (everything guarded asks), `plan`
 (a plan is approved first), `accept-edits` (file writes, edits, copies and moves
-inside the project go through; `run_cmd`, `delete_file`, any path outside the
-project and anything under a `.git` - git runs what its config and hooks name -
-still ask), `deepthink`, and `auto` (nothing asks). `/mode` lists them.
+inside the project go through; `run_cmd`, `delete_file` and any path outside the
+project still ask), `deepthink`, and `auto` (nothing asks). `/mode` lists them.
+No file tool writes anything under a `.git`, in any mode - git runs what its
+config and hooks name (*No rule reaches the harness's own controls*, below).
 A deny rule refuses a call in every mode, `auto` included.
 
 **Typing while it works.** Nothing stops you: the terminal buffers the line and the next prompt picks it up, so an answer can be written while the model is still finishing. The one thing it will not do is *answer* something - a question that appears mid-turn empties the keyboard buffer first and says so, because approving a `delete_file` with a half-typed sentence is not a thing that should be possible.
@@ -122,8 +123,11 @@ an adversary.
 decide what may run - `settings.json`, `permissions.json`, `hooks.json`,
 `mcp.json`, `trusted-configs.json` (and `providers.json`, which holds the keys) -
 are refused to every file tool, and so are the ones that run commands here without
-a question: `~/.claude/settings.json` and a trusted plugin's `hooks/hooks.json`
-and `.mcp.json`. They are refused through a symlink too, whatever the rules say
+a question: `~/.claude/settings.json`, everything in a trusted plugin's folder,
+the two lists that say which folders are plugins (`~/.aetheris/plugins.json` and
+`~/.claude/plugins/installed_plugins.json`), `~/.aetheris/sandbox-git.json`, and
+anything inside a repository's `.git` - its config and hooks are run by
+auto-commit. They are refused through a symlink too, whatever the rules say
 and even under `/automode`. Otherwise an allow on `write_file(*)` would be an
 allow on `AUTO_ALLOW`. `/set`, `/perms` and `/hooks` change them; so can you, by
 hand. A `run_cmd` that writes one is not recognised, since a command's effects

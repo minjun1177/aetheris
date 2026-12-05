@@ -54,7 +54,7 @@ The settings worth knowing:
 | `NATIVE_TOOLS` | `True` | `False` forces the `<tool_call>` text protocol everywhere |
 | `MAX_TOOL_CALLS` | 10 | Tool calls per turn before asking whether to continue |
 | `AUTO_ALLOW` | `False` | `True` is `/automode on` from startup - no approval prompts |
-| `ACCEPT_EDITS` | `False` | `True` starts in the `accept-edits` mode: file writes, edits, copies and moves inside the project run without asking; commands, deletes, paths outside it and anything under a `.git` still ask. Shift+Tab or `/mode` changes it for the session |
+| `ACCEPT_EDITS` | `False` | `True` starts in the `accept-edits` mode: file writes, edits, copies and moves inside the project run without asking; commands, deletes and paths outside it still ask, and nothing under a `.git` is written by any file tool. Shift+Tab or `/mode` changes it for the session |
 | `PERMISSIONS_ENABLED` | `True` | Whether `.permissions.json` rules are consulted at all |
 | `SECRET_REDACT` | `True` | Whether `.env` values are hidden from the model and pasted back in by the harness - see [Secrets in `.env`](permissions.md#secrets-in-env) |
 | `SECRET_MIN_LENGTH` | 8 | Below this a value is a word like `dev`, not a secret, and hiding it would rewrite every result that mentions it. The harness's own keys (provider and MCP) follow it downwards, never above 8 |
@@ -148,6 +148,7 @@ skills, and they win.
 | :--- | :--- |
 | `~/.aetheris/providers.json` | The connected provider and any API keys typed at `/connect` - unless a keyring holds them (*Where keys are kept*). Owner-only on POSIX, and no tool may touch it |
 | `~/.aetheris/mcp-oauth.json` | Logins to MCP servers that need OAuth (`/mcp login`). Owner-only on POSIX, and no tool may touch it |
+| `~/.aetheris/sandbox-git.json` | With `SANDBOX` on: the `.git` entries each directory had when sandboxed commands were first allowed to write there, so the harness's git uses no `.git` one of them made (*Running commands*). No tool may touch it |
 | `~/.aetheris/sessions/*.json` | Conversation transcripts, named after the session title, each recording the directory it was last worked in so `-c` can find it |
 | `~/.aetheris/memory.json` | The long-term key-value memory |
 | `~/.aetheris/history` | Input history for the prompt |

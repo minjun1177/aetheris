@@ -97,6 +97,14 @@ def protected_paths(writable) -> list:
         if not os.path.isdir(dot):
             continue
         found.append(("pin", dot))
+        try:
+            # Made if missing, so there is something to keep read-only: a hooks
+            # dir the sandbox could create is a hook your own `git commit` runs.
+            os.makedirs(os.path.join(dot, "hooks"), exist_ok=True)
+            if not os.path.exists(os.path.join(dot, "config")):
+                open(os.path.join(dot, "config"), "a").close()
+        except OSError:
+            pass
         found += [("ro", os.path.join(dot, name)) for name in ("config", "hooks")
                   if os.path.exists(os.path.join(dot, name))]
         found += [("ro", path) for path in sorted(glob.glob(os.path.join(dot, "worktrees", "*", "commondir")))]
@@ -216,6 +224,8 @@ def wrap(command, writable=None) -> tuple:
     directories = writable_dirs(writable or ())
     place = scratch()
     protected = protected_paths(directories)
+    from aetheris import git_ops
+    git_ops.expose(directories)         # before the command can add a .git of its own
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
                          # a pin is left out: a Medium .git would take git's own writes there away
