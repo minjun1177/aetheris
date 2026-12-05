@@ -136,6 +136,11 @@ check("and the source is still matched as before",
       verdict("copy_file", src="/home/u/.env", dst="a.py") == "deny")
 check("a copy that touches neither is untouched",
       verdict("copy_file", src="a.py", dst="b.py") == "ask")
+load({"deny": ["write_file(*.key)"]})
+check("a write deny reaches move_file's destination",
+      verdict("move_file", src="a.txt", dst="old.key") == "deny")
+check("but not delete_file: denying an edit is not denying a removal",
+      verdict("delete_file", filepath="old.key") == "ask")
 # Widening applies to deny only: an allow that names one path must not quietly
 # start covering a call because some *other* argument matched it (5.6a).
 load({"allow": ["copy_file(a.py)"]})

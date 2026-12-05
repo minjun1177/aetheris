@@ -285,9 +285,11 @@ _REMOVING = ("delete_file", "move_file")
 # A deny on one of these is about the file, whichever tool writes it:
 # `deny write_file(*/.env)` let `copy_file` and `move_file` put a file there,
 # and `deny edit_file(...)` let `edit_notebook` change one. An allow stays on
-# the tool it names. `delete_file` and `move_file` are left out: denying a
-# removal is not denying an edit.
+# the tool it names. Such a deny does not reach `delete_file`: denying an edit
+# is not denying a removal (a `delete_file(...)` deny says that), and a deny on
+# `move_file` or `delete_file` stays on that tool.
 _WRITES_CONTENT = ("write_file", "edit_file", "multi_edit", "edit_notebook", "copy_file")
+_CONTENT_WRITERS = tuple(each for each in _WRITING if each != "delete_file")
 
 
 def _anchor(source: str):
@@ -414,8 +416,8 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
     `anchor` is where a Claude-style `/p` starts (see `_anchor`)."""
     name, pattern = _split_rule(rule, anchor)
     names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
-    if not granting and name in _WRITES_CONTENT:
-        names = _WRITING
+    if not granting and len(names) == 1 and name in _WRITES_CONTENT:
+        names = _CONTENT_WRITERS    # a Claude group keeps its own, delete included
     if granting and len(names) > 1:
         names = tuple(each for each in names if each not in _REMOVING)
     if not any(fnmatch(_normalise(tool), _normalise(each)) for each in names):

@@ -82,8 +82,9 @@ allow `src/../../etc/passwd`. A call that names two paths - `copy_file`,
 A **deny** on a tool that writes a file's content (`write_file`, `edit_file`,
 `multi_edit`, `edit_notebook`, `copy_file`) holds for every tool that writes
 it: `deny write_file(*/.env)` also stops `copy_file`, `move_file` and
-`edit_notebook` from putting anything at `.env`, and from copying it away. An
-allow stays on the tool it names. On Windows and macOS a path is compared
+`edit_notebook` from putting anything at `.env`, and from copying it away. It
+does not stop `delete_file` - denying an edit is not denying a removal; add
+`delete_file(*/.env)` for that. An allow stays on the tool it names. On Windows and macOS a path is compared
 without regard to case, as their file systems do by default.
 
 **Reading outside the project asks.** `read_file`, `list_dir`, `view_image` and
