@@ -278,7 +278,8 @@ check("their hooks load, with the plugin's root, not the file's parent",
 mcp_client.load_servers(force=True)
 srv = mcp_client._servers.get("decl-srv")
 check("the declared MCP server loads with the plugin's root",
-      srv is not None and os.path.realpath(declared) in str(srv.spec), str(srv and srv.spec))
+      srv is not None and any(os.path.realpath(arg) == os.path.realpath(declared)
+                              for arg in srv.spec.get("args", [])), str(srv and srv.spec))
 rows = app._plugin_rows(decl)
 check("the trust screen lists the declared hooks and says what is not used",
       any("echo b" in v for _, v in rows) and any(k == "not used here" for k, _ in rows), str(rows))
