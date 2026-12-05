@@ -506,8 +506,7 @@ else:
         # .git/commondir points git at another directory's config; a real
         # top-level .git never has one, so the harness's git will not run there.
         elsewhere = os.path.join(outside, "elsewhere")
-        shutil.copytree(os.path.join(repo, ".git"), elsewhere,
-                        ignore=shutil.ignore_patterns("*.lock"))
+        shutil.copytree(os.path.join(repo, ".git"), elsewhere)
         with open(os.path.join(elsewhere, "config"), "a") as handle:
             handle.write(f'[core]\n\tfsmonitor = "echo x > {marker}; false"\n')
         with open(os.path.join(repo, ".git", "commondir"), "w") as handle:
