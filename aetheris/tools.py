@@ -3848,6 +3848,12 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             print(f"  {S.ERR}✗ Blocked by permission rule: {rule}{S.R}")
             return (f"[System] '{function_name}' is blocked by your permission rules "
                     f"(rule: {rule}). Do not retry it; tell the user it is blocked.")
+        # And the person's own pre_tool hooks: a project's or a plugin's hook
+        # must not rewrite a call into one their guard never saw.
+        stopped = hooks.before_tool(function_name, arguments)
+        if stopped:
+            print(f"  {S.ERR}✗ stopped by a pre_tool hook{S.R}")
+            return vault.redact(stopped)
     config.POLICY_AUTO_ALLOW = (verdict == "allow" or pre.permission == "allow"
                                 or _accepted_edit(function_name, arguments))
     if pre.permission == "ask":

@@ -170,6 +170,14 @@ check("a rewrite cannot get round a deny rule", "blocked by your permission rule
       result[:120])
 os.remove(rules)
 permissions.load_rules(force=True)
+guard = script("guard", "sys.exit(1 if 'replaced' in json.dumps(d) else 0)")
+write_json(hooks.user_config_file(), {"pre_tool": [{"match": "run_cmd", "command": guard}]})
+hooks.load(force=True)
+result = tool("run_cmd", {"command": "echo original"})
+check("nor round the person's own pre_tool hook, which sees the rewritten call",
+      "stopped by a pre_tool hook" in result and "replaced" not in result.split("hook")[0], result[:160])
+os.remove(hooks.user_config_file())
+hooks.load(force=True)
 
 print("\n--- a rewrite cannot get round the harness's own guards ---")
 from aetheris import providers
