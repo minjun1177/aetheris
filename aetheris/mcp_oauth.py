@@ -76,7 +76,7 @@ def credentials() -> dict:
     found = {}
     data = _load()
     for url, entry in data.items():
-        for key in ("access_token", "refresh_token"):
+        for key in ("access_token", "refresh_token", "client_secret"):
             if isinstance(entry, dict) and isinstance(entry.get(key), str):
                 found[f"MCP_OAUTH {key} for {url}"] = entry[key]
     keyed = data.get(USER_CONFIG)
@@ -207,9 +207,16 @@ def parse_challenge(header: str) -> dict:
 
 
 def _get_json(url: str) -> dict | None:
+    """A metadata document. Only from an address `_secure` accepts, and no
+    redirect followed: these addresses come from the server, which must not be
+    able to point this machine's requests at another one - or at plain http,
+    where the endpoints it names could be swapped on the way."""
     import requests
+    if not _secure(url):
+        return None
     try:
-        response = requests.get(url, timeout=HTTP_TIMEOUT, headers={"Accept": "application/json"})
+        response = requests.get(url, timeout=HTTP_TIMEOUT, headers={"Accept": "application/json"},
+                                allow_redirects=False)
     except Exception:
         return None
     if response.status_code != 200:
@@ -228,8 +235,16 @@ def _secure(url: str) -> bool:
         parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1"))
 
 
+def _origin(url: str) -> tuple:
+    parts = urllib.parse.urlsplit(url or "")
+    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
+
+
 def resource_metadata_urls(url: str, challenge: dict) -> list:
-    if challenge.get("resource_metadata"):
+    # Taken from the 401 only when it is on the server's own origin: anything
+    # else would be a request this machine makes wherever the server says,
+    # `http://169.254.169.254/...` included.
+    if challenge.get("resource_metadata") and _origin(challenge["resource_metadata"]) == _origin(url):
         return [challenge["resource_metadata"]]
     parts = urllib.parse.urlsplit(url)
     root = f"{parts.scheme}://{parts.netloc}"
@@ -264,6 +279,8 @@ def discover(url: str, www_authenticate: str = "") -> tuple:
     if resource.get("resource") and canonical(resource["resource"]) != canonical(url):
         raise OAuthError(f"the metadata is for {resource['resource']}, not {url}")
     issuer = resource["authorization_servers"][0]
+    if not isinstance(issuer, str) or not _secure(issuer):
+        raise OAuthError(f"the authorization server {issuer!r} is not https")
     server = None
     for candidate in server_metadata_urls(issuer):
         server = _get_json(candidate)
@@ -326,6 +343,10 @@ def pkce_pair() -> tuple:
 
 
 class _Callback(http.server.BaseHTTPRequestHandler):
+    # Per connection: a browser's preconnect that never sends a request would
+    # otherwise hold `handle_request` - and the login's deadline - forever.
+    timeout = 5
+
     def do_GET(self):
         query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
         if "code" not in query and "error" not in query:
@@ -379,6 +400,9 @@ def login(url: str, options: dict | None = None, www_authenticate: str = "",
     options = options or {}
     if open_browser is None and browser_here():
         open_browser = webbrowser.open
+    if not _secure(url):
+        raise OAuthError(f"{url} is not https, so a login token would cross the network "
+                         "in the clear; it is not sent there")
     resource, server, scope = discover(url, www_authenticate)
     scope = options.get("scope") or scope
     listener = http.server.HTTPServer(("127.0.0.1", int(options.get("redirect_port") or 0)), _Callback)

@@ -181,8 +181,13 @@ listener on 127.0.0.1. Over SSH, or with no display, no browser is started:
 open the printed address on your own computer, log in, and paste the address
 the browser ends on (a 127.0.0.1 page that does not load) at the `address ›`
 prompt. PKCE is required - a server that does not offer it is
-refused. Tokens are kept in `~/.aetheris/mcp-oauth.json` (owner-only, never
-readable by a tool, hidden from tool output) and refreshed when they expire.
+refused - and so is https: the server, its metadata and its authorization
+server must all be https (or on this machine), no redirect is followed while
+looking them up, and a `resource_metadata` address in the 401 is used only on
+the server's own origin. Tokens and a client secret are kept in
+`~/.aetheris/mcp-oauth.json` (owner-only, never readable by a tool, hidden
+from tool output), never sent over plain http, and refreshed when they expire.
+An `sse` server's `endpoint` event must name an address on its own origin.
 `/mcp logout <name>` forgets them. A server with its own `Authorization`
 header is left alone.
 

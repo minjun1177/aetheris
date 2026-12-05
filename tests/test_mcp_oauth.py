@@ -166,6 +166,36 @@ check("issuer with a path, in the spec's order",
           "https://a.io/t1/.well-known/openid-configuration"])
 check("plain http to another host is not a login endpoint", not mcp_oauth._secure("http://evil.io/authorize"))
 check("logout forgets it", mcp_oauth.forget(f"{BASE}/mcp") and not mcp_oauth.has_login(f"{BASE}/mcp"))
+check("a resource_metadata on another origin is not fetched",
+      mcp_oauth.resource_metadata_urls("https://x.io/mcp", {"resource_metadata": "http://169.254.169.254/x"})
+      == ["https://x.io/.well-known/oauth-protected-resource/mcp",
+          "https://x.io/.well-known/oauth-protected-resource"])
+check("one on the server's own origin is",
+      mcp_oauth.resource_metadata_urls("https://x.io/mcp", {"resource_metadata": "https://x.io/m"})
+      == ["https://x.io/m"])
+check("metadata is never fetched over plain http to another machine",
+      mcp_oauth._get_json("http://169.254.169.254/latest/meta-data") is None)
+try:
+    mcp_oauth.login("http://example.invalid/mcp", {}, "", say=lambda t: None)
+    check("a login to a plain-http server is refused", False)
+except mcp_oauth.OAuthError as error:
+    check("a login to a plain-http server is refused", "not https" in str(error), str(error))
+saved = mcp_oauth._load()
+saved["https://s.io/mcp"] = {"access_token": "acc-123456789", "client_secret": "cs-123456789"}
+mcp_oauth._save(saved)
+check("a stored client secret is hidden like the tokens",
+      "cs-123456789" not in vault.redact("secret cs-123456789"))
+saved["http://example.invalid/mcp"] = {"access_token": "plain-123456789"}
+mcp_oauth._save(saved)
+check("no token is sent over plain http",
+      "Authorization" not in mcp_client.HTTPTransport({"url": "http://example.invalid/mcp"})._request_headers())
+mcp_oauth.forget("https://s.io/mcp")
+mcp_oauth.forget("http://example.invalid/mcp")
+check("the callback listener gives up on a connection that sends nothing",
+      0 < (mcp_oauth._Callback.timeout or 0) <= 30)
+check("an SSE endpoint on another origin is refused",
+      not mcp_client._same_origin("https://evil.io/post", "https://x.io/sse")
+      and mcp_client._same_origin("https://x.io/post?s=1", "https://x.io/sse"))
 
 print("\n--- ${user_config.NAME}: a key typed in at /mcp login ---")
 state["valid"].add("typed-key")

@@ -343,7 +343,8 @@ class HTTPTransport:
         headers.update(self.headers)
         if not any(k.lower() == "authorization" for k in self.headers):
             from aetheris import mcp_oauth
-            token = mcp_oauth.access_token(self.url)
+            # Never over plain http to another machine: anyone on the way reads it.
+            token = mcp_oauth.access_token(self.url) if mcp_oauth._secure(self.url) else ""
             if token:
                 headers["Authorization"] = f"Bearer {token}"
         if self.session_id:
@@ -436,6 +437,13 @@ class HTTPTransport:
         self._session = None
 
 
+def _same_origin(left: str, right: str) -> bool:
+    from urllib.parse import urlsplit
+    a, b = urlsplit(left), urlsplit(right)
+    return (a.scheme.lower(), (a.hostname or "").lower(), a.port) == \
+        (b.scheme.lower(), (b.hostname or "").lower(), b.port)
+
+
 class SSETransport:
     """The deprecated HTTP+SSE transport: a long-lived GET plus POSTed messages."""
 
@@ -475,7 +483,7 @@ class SSETransport:
             raise MCPError(f"failed to open SSE stream: {e}")
 
         threading.Thread(target=self._read_stream, daemon=True).start()
-        if not self._endpoint_ready.wait(timeout=_cfg("MCP_STARTUP_TIMEOUT")):
+        if not self._endpoint_ready.wait(timeout=_cfg("MCP_STARTUP_TIMEOUT")) or not self.post_url:
             raise MCPError(self._failure or "server never sent its 'endpoint' event")
 
     def _read_stream(self) -> None:
@@ -483,7 +491,13 @@ class SSETransport:
         try:
             for event, data in iter_sse(self._response):
                 if event == "endpoint":
-                    self.post_url = urljoin(self.url, data.strip())
+                    target = urljoin(self.url, data.strip())
+                    # Every message, with this entry's headers (its key among
+                    # them), goes where this says: the server's own origin only.
+                    if _same_origin(target, self.url):
+                        self.post_url = target
+                    else:
+                        self._failure = f"the server named {target} to post to, which is not {self.url}'s origin"
                     self._endpoint_ready.set()
                 elif data.strip():
                     try:
