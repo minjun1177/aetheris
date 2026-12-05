@@ -157,6 +157,10 @@ def _welcome():
         # Only where it fits: on a terminal with no row to spare, the tip
         # pushed the logo off the top - the one thing meant to be seen.
         print(f"  {S.WARN}⚠ Tip: pip install prompt_toolkit for history & autocompletion.{S.R}")
+    for problem in config.SETTINGS_PROBLEMS:
+        # Always shown, room or not: a setting silently at its default - the
+        # sandbox off, say - is worth a row of the banner.
+        print(f"  {S.WARN}⚠ {problem}{S.R}")
     print(f"  {_hr()}")
     # Exactly one blank line under it, and nothing else: every row spent here is
     # a row of the banner that scrolls off the top before it is read.

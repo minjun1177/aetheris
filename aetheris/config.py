@@ -1038,7 +1038,7 @@ _NOT_A_SETTING = frozenset({
     "TOOL_ERROR_PREFIX", "TOOL_REFUSAL_PREFIX",
     # This machinery's own bookkeeping. Listing the settings file among the
     # settings would offer to move it with a command that writes to it.
-    "SETTINGS_FILE", "SETTINGS_APPLIED",
+    "SETTINGS_FILE", "SETTINGS_APPLIED", "SETTINGS_PROBLEMS",
 })
 
 _TRUE = ("on", "true", "yes", "y", "1")
@@ -1166,12 +1166,21 @@ def load_saved_settings() -> list:
     that cannot be read at all leaves every default exactly as written above -
     the harness must still start when its settings file is broken.
     """
+    # What was skipped is said at start-up: a SANDBOX the file says is on but
+    # cannot be read stays off, and the person believes in it.
+    SETTINGS_PROBLEMS.clear()
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
-    except Exception:
+    except FileNotFoundError:
+        return []
+    except Exception as error:
+        SETTINGS_PROBLEMS.append(f"{SETTINGS_FILE} cannot be read ({error}), so every "
+                                 "setting is at its default")
         return []
     if not isinstance(data, dict):
+        SETTINGS_PROBLEMS.append(f"{SETTINGS_FILE} is not a JSON object, so every setting "
+                                 "is at its default")
         return []
 
     applied = []
@@ -1182,6 +1191,8 @@ def load_saved_settings() -> list:
             continue
         parsed, problem = parse_setting(name, value)
         if problem:
+            SETTINGS_PROBLEMS.append(f"{name} in {SETTINGS_FILE} was skipped ({problem}), "
+                                     f"so it is {_DEFAULTS.get(name)!r}")
             continue
         globals()[name] = parsed
         # Only a *deviation* is kept, which is the whole point of the file (see
@@ -1201,4 +1212,5 @@ def load_saved_settings() -> list:
 # a say - so "back to the default" means this file's value, not the last one
 # that happened to be written down.
 _DEFAULTS = settable()
+SETTINGS_PROBLEMS: list = []
 SETTINGS_APPLIED = load_saved_settings()

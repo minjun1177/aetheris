@@ -184,6 +184,8 @@ with open(config.SETTINGS_FILE, "w", encoding="utf-8") as handle:
 check("a settings file that will not parse leaves every default alone",
       in_subprocess("from aetheris import config; "
                     "print(config.VM_TIMEOUT, config.SETTINGS_APPLIED)") == "20 []")
+check("and says so, to be shown at start-up",
+      "cannot be read" in in_subprocess("from aetheris import config; print(config.SETTINGS_PROBLEMS)"))
 
 with open(config.SETTINGS_FILE, "w", encoding="utf-8") as handle:
     json.dump({"VM_TIMEOUT": 45, "GONE_IN_THIS_VERSION": 1, "NUM_CTX": "lots"}, handle)
@@ -191,6 +193,10 @@ check("an entry this version cannot use is skipped, and the rest applied",
       in_subprocess("from aetheris import config; "
                     "print(config.VM_TIMEOUT, config.NUM_CTX)")
       == f"45 {config.defaults()['NUM_CTX']}")
+with open(config.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+    json.dump({"SANDBOX": "maybe"}, handle)
+check("a SANDBOX that cannot be read is named, with what it is instead",
+      "SANDBOX in" in in_subprocess("from aetheris import config; print(config.SETTINGS_PROBLEMS)"))
 
 os.remove(config.SETTINGS_FILE)
 
