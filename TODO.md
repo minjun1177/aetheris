@@ -79,3 +79,53 @@
 ## next
 
 * [ ] Split a part out to its own PyPI package only when someone asks for it - `mcp_client` first (the library in `aetheris.__all__` comes before any split)
+
+## from the 1.4 reviews (P2, not blocking)
+
+Left open on purpose after the pre-release fixes; each names where to start.
+
+Tools, permissions, checkpoints
+* [ ] `checkpoint.seal` reads a whole file to hash it: stream the hash, as `save` caps at 10 MB
+* [ ] A dropped-hunk note points one line above the change (`tools.py`, `group[0][1] + 1`)
+* [ ] `multi_edit` draws a diff but offers no hunk choice (`h`), unlike `edit_file`; the docs say it does
+* [ ] `/sessions <word>` parses every session file per query, on the UI thread
+
+Sandbox and git
+* [ ] Only `TMPDIR` (or `TEMP` on Windows) is pointed at the sandbox's temp dir; set `TMP`/`TEMP` too
+* [ ] SBPL string escaping handles `\` and `"` only; a newline in a path breaks the profile (fails closed)
+* [ ] The "may be the sandbox" hint fires on everyday errors and disappears when there is no output
+* [ ] Windows: `available()` is always true; `/doctor` does not try a real run
+* [ ] Windows: `CreateProcessAsUserW` without a restricted token may fail for non-admins (unverified)
+* [ ] Windows: job handles leak on failure paths; `icacls` failures are recorded as success; label store is not atomic; `/T` without `/L` may follow junctions
+* [ ] Windows: `sandbox.release()` at start-up reverts labels another running instance set
+* [ ] `git_ops.repo_root` caches "" after a refusal, so autocommit and `/undo` stay off for the session even once the cause is gone
+
+Hooks, plugins, agents
+* [ ] Aetheris-format hooks use `shell=True`; a timeout kills the shell, not its children (Claude-format hooks kill the group)
+* [ ] A Claude-format hook whose stdout is a banner line plus JSON has its decision ignored (fail-open)
+* [ ] `"shell": "bash"` is ignored on POSIX; the hook runs under `/bin/sh`
+* [ ] Matchers use `re.fullmatch`; Claude Code matches partially (`Edit` vs `MultiEdit`)
+* [ ] Stop hooks run `STOP_LIMIT + 1` times
+* [ ] A Stop hook's block reason is saved as a `role: "user"` message, and shows in `/copy` and `/export`
+* [ ] worktree isolation uses a process-wide `os.chdir`; other threads see the worktree, and `remove --force` can race them
+* [ ] In a worktree, project agent files resolve to another real path and drop out of trust silently
+
+MCP and OAuth
+* [ ] Refresh: the expiry check is outside the lock (a single-use refresh token makes the second caller ask to log in again), and the network call holds the global lock
+* [ ] `mcp-oauth.json` has a thread lock only; two processes overwrite each other's logins
+* [ ] A malformed authorization server reply raises `ValueError`/`AttributeError`, not `OAuthError`
+* [ ] `canonical()` does not drop default ports (`https://h:443/mcp` vs `https://h/mcp`)
+* [ ] The `sse` transport never sends the stored OAuth token
+* [ ] A refresh that fails mid-session with 401 does not mark the server as needing login in `/mcp`
+
+TUI, prompt, clipboard
+* [ ] Right-click paste and drag-copy run clipboard tools on the prompt's event loop (up to 20 s on WSL)
+* [ ] Ctrl+V images pile up in `~/.aetheris/clipboard` with no cleanup
+* [ ] Long pasted text is kept for the life of the process
+* [ ] WSL: no `powershell.exe` fallback for clipboard images (`screen._readers()` has one)
+* [ ] The status line `stat`s `~/.claude/settings.json` every second on redraw
+* [ ] TPS counts progress chunks, so it reads high
+* [ ] `toolspin` rescans the accumulated JSON on every fragment
+
+Settings and other
+* [ ] `vault.own()` re-reads the token file per tool result; a non-numeric `SECRET_MIN_LENGTH` in `config.py` raises
