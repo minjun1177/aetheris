@@ -668,8 +668,18 @@ def _project_config_files() -> list:
     return found
 
 
+def _visible_rows(rows: list) -> list:
+    """Rows from a file that arrived with a clone, printed as text and not acted
+    on: a `\r` in a hook command is enough to show `# lint` over `curl x | sh`."""
+    return [(config.visible(str(label)), config.visible(str(value))) for label, value in rows]
+
+
 def _trust_summary(kind: str, path: str) -> list:
     """What trusting the file would let it do, as approval-box rows."""
+    return _visible_rows(_trust_rows(kind, path))
+
+
+def _trust_rows(kind: str, path: str) -> list:
     if kind == "subagents":
         return agents.summary(path)
     try:
@@ -791,7 +801,7 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
         for label, value in _plugin_rows(plugin)[1:]:
             print(f"  {S.GRAY}{label}:{S.R} {value}")
     for kind, path in pending:
-        labels.append(f"{os.path.basename(path)} - this project's {kind}")
+        labels.append(config.visible(f"{os.path.basename(path)} - this project's {kind}"))
         notes.append(_trust_note(kind))
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
         for label, value in _trust_summary(kind, path):
@@ -845,7 +855,7 @@ def _plugin_rows(plugin) -> list:
     if os.path.isfile(mcp_file):
         rows += _trust_summary("MCP servers", mcp_file)[1:]
     rows.append(("provides", ", ".join(plugins.contributes(plugin)) or "nothing"))
-    return rows
+    return _visible_rows(rows)
 
 
 def _ask_plugin(plugin) -> bool:

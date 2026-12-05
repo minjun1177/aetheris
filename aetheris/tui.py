@@ -1349,10 +1349,8 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
     print(f"  {S.WARN}╭{'─' * w}╮{S.R}")
     from aetheris import vault
 
-    filled = []
+    filled, shown = [], []
     for label, value in details:
-        if label == "diff":
-            continue          # drawn in colour above the box (`tools._show_diff`)
         # The one place every tool's arguments are shown, so it sees whatever a
         # model sent - a dict where a path was wanted, a number, None. The gate
         # in front of `run_cmd` and `delete_file` must not be what raises.
@@ -1365,6 +1363,12 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         if hidden != value:
             filled += [n for n in vault.used_in({"v": hidden}) if n not in filled]
             value = hidden
+        # A model's text acted on by the terminal (`\r`, cursor-up, erase-line)
+        # can show a command other than the one being approved.
+        label, value = config.visible(label), config.visible(value)
+        shown.append((label, value))       # what a remote approver sees, too
+        if label == "diff":
+            continue          # drawn in colour above the box (`tools._show_diff`)
         label_w = _disp_width(label)
         max_val = w - label_w - 5
         val_display = value if len(value) <= max_val else value[:max_val - 3] + "..."
@@ -1406,7 +1410,7 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
     if hunks:
         offered.append(("h", "Choose hunks"))
     try:
-        answer = ask_the_driver(f"{action_label} - approval required", details, offered,
+        answer = ask_the_driver(f"{action_label} - approval required", shown, offered,
                                 f"  {S.WARN}Allow? {choices} {S.WARN}›{S.R} ")
     except KeyboardInterrupt:          # as it always has been: interrupted is denied
         print()

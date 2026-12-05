@@ -707,6 +707,23 @@ class S:
 # `_ESCAPE` below is the one `wrap_cells` splits on, and is defined later.
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
+# Every control character but newline and tab, C1 included (\x9b is a CSI on
+# its own). `_TERMINAL_CODES` is not enough for text from a file or a model:
+# it leaves a bare \r, which is all it takes to overwrite a line.
+_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def visible(text: str) -> str:
+    """`text` with its control characters shown (`^[`, `^M`) instead of acted on.
+
+    For anything printed where a person decides from what they see - a diff
+    before a write, a hook command before it is trusted.
+    """
+    def show(match):
+        code = ord(match.group())
+        return f"^{chr(code ^ 0x40)}" if code < 0x80 else f"\\x{code:02x}"
+    return _CONTROLS.sub(show, text)
+
 
 def _is_terminal(stream) -> bool:
     try:

@@ -84,7 +84,9 @@ def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "")
     manifest = _manifest(root) if os.path.isdir(root) else {}
     version = str(manifest.get("version") or fallback or "0")
     problem = "" if os.path.isdir(root) else f"{root} is not there"
-    return Plugin(name, version, root, source, enabled, problem)
+    # Both are printed on the trust screen, and both come from the plugin.
+    return Plugin(config.visible(str(name)), config.visible(version), root, source,
+                  enabled, problem)
 
 
 _cache: dict = {}

@@ -1027,6 +1027,14 @@ def _preview(text: str, limit: int = 150) -> str:
     return text[:limit] + ("..." if len(text) > limit else "")
 
 
+def _cut(text: str, limit: int) -> str:
+    """`text` up to `limit`, saying how much is missing: a remote approver has
+    only this text, and a diff that silently stops reads as the whole change."""
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n…[{len(text) - limit:,} more characters not shown]"
+
+
 # Lines of context either side of a change, echoed back with the result.
 EDIT_ECHO_LINES = 5
 _EDIT_ECHO_MAX = 60          # ceiling, for an edit scattered across a big file
@@ -1523,11 +1531,27 @@ def _diff_counts(before: str, after: str, hunks: list) -> str:
     return " and ".join(parts) or "no change"
 
 
+def _shown(text: str) -> list:
+    """`text` as the lines a person is shown: secrets hidden, controls visible.
+
+    The diff prints a file's content before it is written, often a `.env`; the
+    approval box hides secrets (`vault.redact`) and so must this. Redacted whole
+    so the secrets are looked up once, and line by line only when a value held a
+    newline and the lines no longer match the hunks they are drawn from.
+    """
+    from aetheris import vault
+    lines = text.split("\n")
+    hidden = vault.redact(text).split("\n")
+    if len(hidden) != len(lines):
+        hidden = [vault.redact(line) for line in lines]
+    return [config.visible(line) for line in hidden]
+
+
 def _show_diff(filepath: str, before: str, after: str, hunks: list) -> None:
     """The change as it will land: what, how much, and each hunk in colour."""
-    a, b = before.split("\n"), after.split("\n")
+    a, b = _shown(before), _shown(after)
     what = "Writing" if not before else "Updating"
-    print(f"  {S.MUTED}⎿{S.R}  {what} {S.BOLD}{filepath}{S.R} with "
+    print(f"  {S.MUTED}⎿{S.R}  {what} {S.BOLD}{config.visible(filepath)}{S.R} with "
           f"{_diff_counts(before, after, hunks)}")
     width = max(40, config.tw() - 4)
     shown = 0
@@ -1570,7 +1594,7 @@ def _show_patch(patch: str) -> None:
     """A git patch (`/diff`) drawn the way `_show_diff` draws an edit."""
     width = max(40, config.tw() - 4)
     files, current = [], None
-    for line in patch.splitlines():
+    for line in map(config.visible, patch.splitlines()):
         if line.startswith("diff --git "):
             current = {"path": line.split(" b/", 1)[-1], "lines": [], "added": 0,
                        "removed": 0, "note": ""}
@@ -1591,7 +1615,7 @@ def _show_patch(patch: str) -> None:
             elif line.startswith("-"):
                 current["removed"] += 1
     if not files:
-        print(f"  {S.GRAY}{patch.strip()}{S.R}")
+        print(f"  {S.GRAY}{config.visible(patch.strip())}{S.R}")
         return
     for entry in files:
         parts = [f"{n} {word}{'s' if n != 1 else ''}" for n, word in
@@ -1670,9 +1694,9 @@ def _approve_change(label: str, filepath: str, before: str, after: str,
         _show_diff(filepath, before, after, hunks)
     # The terminal has the diff above the box; a remote approver has only the
     # details, so it travels there as text (`tui._ask_approval` skips it).
-    a, b = before.split("\n"), after.split("\n")
-    details = list(details) + [("diff", "\n".join(
-        row for group in hunks for row in _hunk_lines(a, b, group))[:2000])]
+    a, b = _shown(before), _shown(after)
+    details = list(details) + [("diff", _cut("\n".join(
+        row for group in hunks for row in _hunk_lines(a, b, group)), 2000))]
     extra = {"hunks": True} if len(hunks) > 1 else {}
     answer = _approval_prompt(label, details, rule=rule, **extra)
     if answer != "hunks":
@@ -1860,7 +1884,7 @@ def handle_multi_edit(edits: str) -> str:
         details.append(("path", f"{files[key][0]}  ({len(steps)} change"
                                 f"{'s' if len(steps) != 1 else ''}, "
                                 f"{moved:+d} line{'s' if abs(moved) != 1 else ''})"))
-    details.append(("diff", _preview(_batch_diff(originals, staged, files), 1200)))
+    details.append(("diff", _cut(_batch_diff(originals, staged, files), 1200)))
     rule = (f"edit_file({files[next(iter(files))][0]})" if len(files) == 1 else "")
     with _speaking_if_asked():
         for key, text in staged.items():
@@ -1903,7 +1927,7 @@ def _batch_diff(originals: dict, staged: dict, files: dict) -> str:
     out = []
     for key, text in staged.items():
         path = files[key][0]
-        out.extend(difflib.unified_diff(originals[key].split("\n"), text.split("\n"),
+        out.extend(difflib.unified_diff(_shown(originals[key]), _shown(text),
                                         fromfile=path, tofile=path, lineterm="", n=1))
     return "\n".join(out)
 
