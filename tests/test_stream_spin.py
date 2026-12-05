@@ -163,6 +163,31 @@ tui._typed("\x1b", lambda: None, lambda: escapes.append(1))
 check("a lone Esc is", escapes == [1])
 tui.typed_ahead = ""
 
+print("\n--- an arrow split across two reads is still an arrow ---")
+
+
+async def split_reads(parts, gap):
+    got = []
+    feed = tui._escape_aware(asyncio.get_running_loop(),
+                             lambda text: tui._typed(text, lambda: None, lambda: got.append("esc")))
+    for part in parts:
+        feed(part)
+        await asyncio.sleep(gap)
+    await asyncio.sleep(tui.ESCAPE_WAIT * 3)
+    return got
+
+
+escapes = asyncio.run(split_reads(["ab\x1b", "[A"], 0))
+check("\\x1b then [A: no Esc, and no [A typed", escapes == [] and tui.typed_ahead == "ab",
+      f"{escapes} {tui.typed_ahead!r}")
+tui.typed_ahead = ""
+escapes = asyncio.run(split_reads(["\x1b["], 0))
+check("an unfinished sequence that never finishes is not Esc either", escapes == [])
+tui.typed_ahead = ""
+escapes = asyncio.run(split_reads(["\x1b"], 0))
+check("a lone Esc at the end of a read is still Esc, a moment later", escapes == ["esc"])
+tui.typed_ahead = ""
+
 held = []
 tui.watch_keys = lambda on_ctrl_o, on_escape=None: (held.append(on_escape), lambda: None)[1]
 saved_stop = tui.can_stop

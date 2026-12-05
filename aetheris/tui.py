@@ -962,22 +962,73 @@ def watch_keys(on_ctrl_o, on_escape=None):
     except Exception:
         return lambda: None   # no terminal to read is not a failure
     decoder = codecs.getincrementaldecoder("utf-8")("ignore")
+    feed = _escape_aware(loop, lambda text: _typed(text, on_ctrl_o, on_escape))
 
     def readable():
         try:
             data = os.read(fd, 1024)
         except OSError:
             return
-        _typed(decoder.decode(data), on_ctrl_o, on_escape)
+        feed(decoder.decode(data))
 
-    loop.add_reader(fd, readable)
+    try:
+        loop.add_reader(fd, readable)
+    except Exception:
+        termios.tcsetattr(fd, termios.TCSADRAIN, before)   # not left without echo
+        return lambda: None
 
     def stop():
         try:
             loop.remove_reader(fd)
+            feed.cancel()
         finally:
             termios.tcsetattr(fd, termios.TCSADRAIN, before)
     return stop
+
+
+# The start of an escape sequence at the very end of a read: over ssh or tmux
+# an arrow key can arrive as `\x1b` then `[A`, and taken alone the first half
+# is the Esc key - the turn stopped, and `[A` typed into the next prompt.
+_UNFINISHED = None
+ESCAPE_WAIT = 0.05      # seconds a trailing Esc waits for the rest of its sequence
+
+
+def _escape_aware(loop, deliver):
+    """`deliver`, holding back an escape sequence a read ended in the middle of.
+
+    Held until the next read or `ESCAPE_WAIT`, whichever is first; then a lone
+    `\x1b` is the Esc key, as before. `.cancel()` drops what is held.
+    """
+    global _UNFINISHED
+    import re
+    if _UNFINISHED is None:
+        _UNFINISHED = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*|O)?\Z")
+    held, timer = [""], [None]
+
+    def flush():
+        timer[0] = None
+        text, held[0] = held[0], ""
+        if text:
+            deliver(text)
+
+    def feed(text):
+        if timer[0] is not None:
+            timer[0].cancel()
+            timer[0] = None
+        text, held[0] = held[0] + text, ""
+        tail = _UNFINISHED.search(text)
+        if tail:
+            held[0], text = text[tail.start():], text[:tail.start()]
+            timer[0] = loop.call_later(ESCAPE_WAIT, flush)
+        if text:
+            deliver(text)
+
+    def cancel():
+        if timer[0] is not None:
+            timer[0].cancel()
+        held[0] = ""
+    feed.cancel = cancel
+    return feed
 
 
 def take_typed_ahead() -> str:
