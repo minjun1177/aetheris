@@ -103,12 +103,18 @@ own, and out to a package of its own only when someone needs it there.
   own `statusLine` from `~/.claude/settings.json` is used when this is empty.
 - **`/undo` works without git.** Outside a repository, or with `/autocommit`
   off, each write tool's files are copied to `~/.aetheris/checkpoints/` just
-  before it runs, and `/undo` puts the newest checkpoint back. As with the git
-  path, a file that changed after the tool wrote it is not overwritten.
+  before it runs, and `/undo` puts this session's newest checkpoint back -
+  never one another terminal in the same project made. As with the git path,
+  a file that changed after the tool wrote it is not overwritten.
 - **Lint on edit.** A `.py` file a tool writes is checked right away - ruff if
   installed, else pyright, else a syntax check - and the problems come back
   with the tool's result, so the model fixes the line before building on it.
-  `LINT_ON_EDIT`, `LINT_TIMEOUT` and `LINT_OUTPUT_CHARS` control it.
+  The linter runs in the sandbox when it is on, and never with the provider
+  keys. `LINT_ON_EDIT`, `LINT_TIMEOUT` and `LINT_OUTPUT_CHARS` control it.
+- **A saved setting that cannot be used is said at start-up.** An entry in
+  `settings.json` with a value of the wrong kind - `"SANDBOX": "maybe"` - or a
+  file that will not parse is listed on the welcome screen with the value in
+  force instead, rather than quietly left at the default.
 - **A diff at the approval prompt, and keeping part of it.** `write_file` and
   `edit_file` show the change as a coloured diff before asking. When it has more
   than one hunk, `h` asks about each one in turn; only the kept hunks are
