@@ -51,6 +51,13 @@ own, and out to a package of its own only when someone needs it there.
   terminal every undecided plugin and project file is one checklist: the
   arrows move, Space checks, `a` checks them all, Enter on Approve decides.
   The welcome's skills row is cut to the terminal's width (`+5 more`).
+- **Hooks run the way Claude Code runs them.** An entry with `args` (exec
+  form) starts `command` directly with those arguments and the path
+  placeholders filled in; the args used to be dropped, so `python3` ran
+  alone, which on Windows opened the Microsoft Store at every start and
+  `/clear`. On Windows a shell-form hook runs in Git Bash, or PowerShell
+  when there is none or `"shell": "powershell"` says so; cmd.exe knew
+  neither `${CLAUDE_PLUGIN_ROOT}` nor a `.sh` script.
 - **Claude Code's names in rules and matchers.** `Bash(git push:*)`,
   `Edit(/src/**)`, `Read(~/.ssh/**)` and `WebFetch(domain:example.com)` mean
   here what they mean there: `:*` is a prefix, `Edit` covers every tool that

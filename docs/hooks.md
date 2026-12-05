@@ -124,6 +124,18 @@ file that is not trusted runs nothing, and a `.claude/settings.json` with no
 and for `SessionEnd` against `reason`. The other events have nothing to match:
 leave their `matcher` empty, or the hook does not run.
 
+### How the command runs
+
+| Entry | Runs as |
+| :--- | :--- |
+| `command` and `args` (exec form) | `command` started directly with `args` as its arguments, no shell; `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` are filled in as text |
+| `command` alone (shell form), **macOS / Linux** | `sh -c` |
+| `command` alone, **Windows** | Git Bash; PowerShell when there is no Git Bash or the entry says `"shell": "powershell"` (placeholders become `${env:NAME}`) |
+
+This is how Claude Code runs them. A hook's `args` used to be dropped, so the
+program ran alone - `python3` with no arguments, which on Windows is the
+Microsoft Store's stand-in and opened the Store at every start and `/clear`.
+
 ### Input and output
 
 stdin is Claude Code's JSON: `session_id`, `transcript_path`, `cwd`,

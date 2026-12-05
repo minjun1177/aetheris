@@ -60,7 +60,9 @@ def script(name, body):
     path = os.path.join(work, name + ".py")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("import json, os, sys\nd = json.load(sys.stdin)\n" + body)
-    return f"{PY} {path}"
+    # Quoted: on Windows a Claude Code hook runs in Git Bash, where an
+    # unquoted backslash is an escape and C:\Users\... loses its separators.
+    return f'{PY} "{path}"'
 
 
 def install(event, command, matcher="", **extra):
@@ -351,6 +353,52 @@ before = open(USER_SETTINGS, encoding="utf-8").read()
 result = tool("write_file", {"filepath": USER_SETTINGS, "content": '{"hooks": {}}'})
 check("write_file to it is refused", "refused" in result and "hooks" in result, result[:200])
 check("and the file is unchanged", open(USER_SETTINGS, encoding="utf-8").read() == before)
+
+print("\n--- exec form: command and args, no shell ---")
+# Claude Code runs a hook with `args` directly, with ${CLAUDE_PLUGIN_ROOT} put
+# in as text. Dropping the args ran the bare program: `python3` alone, which on
+# Windows is the Microsoft Store's stand-in and opens the Store.
+exec_hook = hooks.Hook("SessionStart", "*", sys.executable, "x", claude=True, plugin_root="/plug root",
+                       args=["-c", "import sys; print(sys.argv[1:])", "${CLAUDE_PLUGIN_ROOT}/a.py", "$HOME"])
+status, out, err = hooks._run_claude(exec_hook, "{}", "")
+check("the args reach the program, one each, the placeholder filled in, $HOME left alone",
+      status == 0 and out.strip() == str(["/plug root/a.py", "$HOME"]), f"{status} {out!r} {err!r}")
+argv, shell = hooks._command_line(exec_hook, nt=True, git_bash="C:/Git/bin/bash.exe")
+check("and no shell is involved, on Windows either", shell is False and argv[0] == sys.executable
+      and argv[-2] == "/plug root/a.py", str(argv))
+settings_dir = tempfile.mkdtemp(prefix="exec-form-")
+exec_file = os.path.join(settings_dir, "settings.json")
+with open(exec_file, "w", encoding="utf-8") as handle:
+    json.dump({"hooks": {"SessionStart": [{"hooks": [
+        {"type": "command", "command": "python3", "args": ["x.py", "-v"]},
+        {"type": "command", "command": "echo hi", "shell": "powershell"}]}]}}, handle)
+before = list(hooks._hooks)
+hooks._hooks.clear()
+hooks._load_claude(json.load(open(exec_file))["hooks"], exec_file, "claude-user")
+loaded = list(hooks._hooks)
+hooks._hooks[:] = before
+check("args and shell are read from the file",
+      loaded[0].args == ["x.py", "-v"] and loaded[1].shell == "powershell",
+      str([(h.args, h.shell) for h in loaded]))
+check("a summary shows the args with the command",
+      any("python3 x.py -v" in value for _, value in hooks.summary(exec_file)), str(hooks.summary(exec_file)))
+
+print("\n--- shell form on Windows: Git Bash, else PowerShell, as Claude Code ---")
+shell_hook = hooks.Hook("SessionStart", "*", '"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" start', "x",
+                        claude=True, plugin_root="C:/p")
+argv, shell = hooks._command_line(shell_hook, nt=True, git_bash="C:/Git/bin/bash.exe")
+check("Git Bash runs it, and expands the placeholder itself",
+      shell is False and argv == ["C:/Git/bin/bash.exe", "-c", shell_hook.command], str(argv))
+argv, shell = hooks._command_line(shell_hook, nt=True, git_bash="")
+check("without Git Bash PowerShell runs it, the placeholder as ${env:...}",
+      shell is False and os.path.basename(argv[0]).lower().startswith("powershell")
+      and argv[-1] == '"${env:CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" start', str(argv))
+shell_hook.shell = "powershell"
+argv, _ = hooks._command_line(shell_hook, nt=True, git_bash="C:/Git/bin/bash.exe")
+check("shell: powershell asks for PowerShell even with Git Bash there",
+      os.path.basename(argv[0]).lower().startswith("powershell"), str(argv))
+argv, shell = hooks._command_line(shell_hook, nt=False, git_bash="")
+check("elsewhere a shell-form hook is still sh", shell is True and argv == shell_hook.command, str(argv))
 
 os.chdir(origin)
 print()

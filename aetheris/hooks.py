@@ -42,6 +42,8 @@ output (`run_event`; docs/hooks.md). Its names are translated by `claudecompat`.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import threading
 
@@ -94,14 +96,16 @@ def defines_hooks(path: str) -> bool:
 
 class Hook:
     __slots__ = ("event", "match", "command", "source", "claude", "timeout", "plugin_root",
-                 "background")
+                 "background", "args", "shell")
 
     def __init__(self, event: str, match: str, command: str, source: str,
                  claude: bool = False, timeout: int = 0, plugin_root: str = "",
-                 background: bool = False):
+                 background: bool = False, args: list | None = None, shell: str = ""):
         self.event, self.match, self.command, self.source = event, match, command, source
         self.claude, self.timeout, self.plugin_root = claude, timeout, plugin_root
         self.background = background
+        self.args = args            # Claude Code's exec form: no shell, these as argv
+        self.shell = shell          # "bash", "powershell" or "" (the default)
 
 
 _hooks: list = []
@@ -194,11 +198,19 @@ def _load_claude(table: dict, path: str, source: str) -> None:
                     errors.append(f"{path}: a {event} entry has no command")
                     continue
                 timeout = entry.get("timeout")
+                args = entry.get("args")
+                if args is not None and not (isinstance(args, list)
+                                             and all(isinstance(a, str) for a in args)):
+                    errors.append(f"{path}: a {event} hook's args is not a list of strings "
+                                  "and is skipped")
+                    continue
+                shell = entry.get("shell") if entry.get("shell") in ("bash", "powershell") else ""
                 _hooks.append(Hook(
                     event, matcher or "*", command.strip(), path, claude=True,
                     timeout=timeout if isinstance(timeout, (int, float))
                     and not isinstance(timeout, bool) and timeout > 0 else 0,
-                    plugin_root=root, background=entry.get("async") is True))
+                    plugin_root=root, background=entry.get("async") is True,
+                    args=args, shell=shell))
 
 
 def hooks_for(event: str, tool: str = "", arguments: dict | None = None) -> list:
@@ -355,14 +367,67 @@ def _claude_for(event: str, subject: str) -> list:
     return chosen
 
 
+_PLACEHOLDER = re.compile(r"\$\{(CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}")
+
+
+def _placeholders(hook: Hook) -> dict:
+    values = {"CLAUDE_PROJECT_DIR": os.getcwd()}
+    if hook.plugin_root:
+        values["CLAUDE_PLUGIN_ROOT"] = hook.plugin_root
+    return values
+
+
+def _git_bash() -> str:
+    """Git for Windows' bash, where Claude Code looks for it; "" when there is none.
+
+    Not WSL's `bash.exe` in System32 or the Store's stand-in in WindowsApps:
+    those start Linux, or nothing, rather than a shell for this machine.
+    """
+    candidates = [os.path.join(os.environ.get(name, ""), "Git", "bin", "bash.exe")
+                  for name in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(name)]
+    if os.environ.get("LOCALAPPDATA"):
+        candidates.append(os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Git", "bin", "bash.exe"))
+    found = shutil.which("bash") or ""
+    system = os.environ.get("SystemRoot", "").lower()
+    if found and not (system and os.path.normcase(found).startswith(system.lower())) \
+            and "windowsapps" not in found.lower():
+        candidates.append(found)
+    return next((path for path in candidates if os.path.isfile(path)), "")
+
+
+def _command_line(hook: Hook, nt: bool | None = None, git_bash: str | None = None):
+    """(what to start, whether through the platform shell), as Claude Code runs it.
+
+    With `args`, the exec form: `command` and each arg are one argument each,
+    the path placeholders put in as text, and no shell at all. Without, the
+    shell form: `sh -c` here, and on Windows Git Bash - or PowerShell, when
+    there is no Git Bash or the hook asks for it. cmd.exe, which `shell=True`
+    means there, knows neither `${...}` nor a `.sh` script.
+    """
+    nt = os.name == "nt" if nt is None else nt
+    values = _placeholders(hook)
+    if hook.args is not None:
+        fill = lambda text: _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), text)  # noqa: E731
+        program = fill(hook.command)
+        return [shutil.which(program) or program] + [fill(a) for a in hook.args], False
+    if not nt:
+        return hook.command, True
+    bash = _git_bash() if git_bash is None else git_bash
+    if bash and hook.shell != "powershell":
+        return [bash, "-c", hook.command], False
+    powershell = shutil.which("powershell") or "powershell.exe"
+    return [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            _PLACEHOLDER.sub(r"${env:\1}", hook.command)], False
+
+
 def _launch(hook: Hook, stdin: str, tool: str, quiet: bool = False):
     from aetheris import providers
     environment = providers.child_environment()
-    environment.update({"CLAUDE_PROJECT_DIR": os.getcwd(), "AETHERIS_TOOL": tool})
-    if hook.plugin_root:
-        environment["CLAUDE_PLUGIN_ROOT"] = hook.plugin_root
+    environment.update(_placeholders(hook))
+    environment["AETHERIS_TOOL"] = tool
+    command, shell = _command_line(hook)
     return subprocess.Popen(
-        hook.command, shell=True, stdin=subprocess.PIPE,
+        command, shell=shell, stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL if quiet else subprocess.PIPE,
         stderr=subprocess.DEVNULL if quiet else subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
         env=environment, cwd=os.getcwd(), start_new_session=os.name != "nt")
@@ -531,7 +596,7 @@ def notify(message: str) -> None:
                            "hook_event_name": "Notification", "message": message})
         for hook in chosen:
             quick = Hook(hook.event, hook.match, hook.command, hook.source, True,
-                         hook.timeout, hook.plugin_root, True)
+                         hook.timeout, hook.plugin_root, True, hook.args, hook.shell)
             _run_claude(quick, body, "")
     except Exception:
         pass
@@ -550,8 +615,9 @@ def summary(path: str) -> list:
             for group in groups if isinstance(groups, list) else ():
                 for entry in (group.get("hooks") or []) if isinstance(group, dict) else ():
                     if isinstance(entry, dict) and entry.get("command"):
+                        args = entry.get("args") if isinstance(entry.get("args"), list) else []
                         rows.append((f"runs on {event} {group.get('matcher') or '*'}",
-                                     str(entry["command"])))
+                                     " ".join([str(entry["command"])] + [str(a) for a in args])))
     elif isinstance(data, dict):
         for event, entries in data.items():
             for entry in entries if isinstance(entries, list) else ():
