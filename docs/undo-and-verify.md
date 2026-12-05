@@ -58,8 +58,10 @@ script, Korean included, are undone as themselves.
 Outside a git repository, on a machine with no git installed, or with
 `/autocommit` off, nothing is committed. `/undo` still works there: each write
 tool's files are copied to `~/.aetheris/checkpoints/<project>/` just before it
-runs (the newest 50 are kept), and `/undo` puts the newest back - with the same
-refusal when a file has changed since. Set `GIT_AUTO_COMMIT = False` in `config.py` to
+runs (the newest 50 are kept), and `/undo` puts back this session's newest -
+never one another terminal in the same project made - with the same refusal
+when a file has changed since. A write through a symlink is put back in the
+file it points to. Set `GIT_AUTO_COMMIT = False` in `config.py` to
 default it off.
 
 ---

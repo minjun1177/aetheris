@@ -35,12 +35,21 @@ def _digest(path: str) -> str | None:
         return hashlib.sha1(f.read()).hexdigest()
 
 
-def _entries() -> list:
+def _entries(mine: bool = False) -> list:
+    """The checkpoints, oldest first: every process's, or with `mine` this one's.
+
+    Named `<time_ns>-<pid>`: two sessions in one project share the directory,
+    and `/undo` in one must not put back what the other wrote - the git path
+    likewise takes back only this session's commits.
+    """
     root = _root()
     try:
-        names = sorted(n for n in os.listdir(root) if n.isdigit())
+        names = [n for n in os.listdir(root) if n.replace("-", "", 1).isdigit()]
     except OSError:
         return []
+    names.sort(key=lambda n: int(n.split("-")[0]))
+    if mine:
+        names = [n for n in names if n.endswith(f"-{os.getpid()}")]
     return [os.path.join(root, n) for n in names]
 
 
@@ -48,7 +57,7 @@ def save(targets: list, tool: str) -> str:
     """Copy `targets` as they are now. Returns the checkpoint's directory, or ""."""
     if not targets:
         return ""
-    entry = os.path.join(_root(), str(time.time_ns()))
+    entry = os.path.join(_root(), f"{time.time_ns()}-{os.getpid()}")
     files = []
     try:
         os.makedirs(entry, exist_ok=True)
@@ -93,14 +102,14 @@ def seal(entry: str) -> None:
 
 
 def available() -> int:
-    return len(_entries())
+    return len(_entries(mine=True))
 
 
 def undo_last() -> tuple:
-    """Put back the newest checkpoint. Returns (ok, message)."""
-    entries = _entries()
+    """Put back this session's newest checkpoint. Returns (ok, message)."""
+    entries = _entries(mine=True)
     if not entries:
-        return False, "There are no checkpoints to undo."
+        return False, "There are no checkpoints from this session to undo."
     entry = entries[-1]
     manifest = _read_manifest(entry)
     if manifest is None:
@@ -110,11 +119,18 @@ def undo_last() -> tuple:
         if record["skipped"]:
             return False, (f"{record['path']} was too large to snapshot, so "
                            f"{manifest['tool']} cannot be undone.")
-        if "after" in record and _digest(record["path"]) != record["after"]:
+        if "after" not in record:
+            # Never sealed - the session ended inside the tool - so whether
+            # the file has changed since cannot be told: not overwritten.
+            return False, (f"{manifest['tool']} did not finish recording what it wrote to "
+                           f"{record['path']}, so I will not overwrite it.")
+        if _digest(record["path"]) != record["after"]:
             return False, (f"{record['path']} changed after {manifest['tool']} "
                            "wrote it, so I will not overwrite it.")
     for record in manifest["files"]:
-        path = record["path"]
+        # Through a symlink to the file it names: replacing the link with a
+        # plain file would leave the tool's text in the real one.
+        path = os.path.realpath(record["path"])
         if record["blob"] is None:
             if os.path.isfile(path):
                 os.remove(path)
@@ -124,8 +140,15 @@ def undo_last() -> tuple:
         shutil.copy2(os.path.join(entry, record["blob"]), temporary)
         os.replace(temporary, path)
     shutil.rmtree(entry, ignore_errors=True)
-    names = ", ".join(os.path.relpath(r["path"]) for r in manifest["files"])
+    names = ", ".join(_shown(r["path"]) for r in manifest["files"])
     return True, f"Undid {manifest['tool']}: {names}"
+
+
+def _shown(path: str) -> str:
+    try:
+        return os.path.relpath(path)
+    except ValueError:              # another drive on Windows
+        return path
 
 
 def _write_manifest(entry: str, manifest: dict) -> None:

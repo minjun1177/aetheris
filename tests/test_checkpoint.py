@@ -65,6 +65,37 @@ check("a failed edit leaves no checkpoint", checkpoint.available() == 0, checkpo
 ok, message = checkpoint.undo_last()
 check("nothing to undo says so", not ok and "no checkpoints" in message, message)
 
+print("\n--- another session's edit is not this one's to undo ---")
+import json  # noqa: E402
+import shutil  # noqa: E402
+tools.dispatch_tool("write_file", {"filepath": "theirs.txt", "content": "from the other one\n"})
+mine = checkpoint._entries(mine=True)[-1]
+os.rename(mine, mine.rsplit("-", 1)[0] + "-999999999")     # as if another process wrote it
+check("it is not counted", checkpoint.available() == 0, checkpoint.available())
+ok, message = checkpoint.undo_last()
+check("and /undo leaves it", not ok and os.path.exists("theirs.txt"), message)
+
+print("\n--- what undo will not overwrite ---")
+tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "edited\n"})
+entry = checkpoint._entries(mine=True)[-1]
+manifest = json.load(open(os.path.join(entry, "manifest.json")))
+for record in manifest["files"]:
+    record.pop("after", None)
+json.dump(manifest, open(os.path.join(entry, "manifest.json"), "w"))
+ok, message = checkpoint.undo_last()
+check("a checkpoint that was never sealed is refused, not applied blind",
+      not ok and read("a.txt") == "edited\n", message)
+shutil.rmtree(entry)
+
+if os.name != "nt":
+    with open("real.txt", "w", encoding="utf-8") as f:
+        f.write("real before\n")
+    os.symlink("real.txt", "link.txt")
+    tools.dispatch_tool("write_file", {"filepath": "link.txt", "content": "through the link\n"})
+    ok, message = checkpoint.undo_last()
+    check("undo through a symlink puts the real file back and keeps the link",
+          ok and os.path.islink("link.txt") and read("real.txt") == "real before\n", message)
+
 os.chdir(here)
 print()
 if failures:
