@@ -177,8 +177,9 @@ def _scan(directory: str, skip: list) -> list:
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules")
                    and _resolved(os.path.join(here, d)) not in skip]
         if looked >= _SCAN_LIMIT:
-            # shortcut: a repository nested deeper than this in a huge tree is
-            # refused like a planted one; walk further if that turns up.
+            # shortcut: a repository nested past this many directories in a
+            # huge tree is not recorded, so it is refused like a planted one
+            # (fail-safe). Raise _SCAN_LIMIT if that turns up in real use.
             break
     return found
 

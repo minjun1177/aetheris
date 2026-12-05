@@ -485,7 +485,10 @@ else:
         here = os.getcwd()
         repo = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-git-"))
         os.chdir(repo)
+        # No background maintenance: it adds and removes files under .git
+        # while the test copies it below (a vanished lock failed macOS CI).
         subprocess.run("git init -q && git config user.email t@t && git config user.name t "
+                       "&& git config gc.auto 0 && git config maintenance.auto false "
                        "&& echo 1 > f.txt && git add f.txt && git commit -qm init",
                        shell=True, check=True)
         marker = os.path.join(outside, "escaped.txt")
@@ -503,8 +506,6 @@ else:
         # .git/commondir points git at another directory's config; a real
         # top-level .git never has one, so the harness's git will not run there.
         elsewhere = os.path.join(outside, "elsewhere")
-        # Lock files skipped: the commit above may start git's background
-        # maintenance, whose lock can vanish mid-copy (seen on macOS CI).
         shutil.copytree(os.path.join(repo, ".git"), elsewhere,
                         ignore=shutil.ignore_patterns("*.lock"))
         with open(os.path.join(elsewhere, "config"), "a") as handle:
