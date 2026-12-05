@@ -250,6 +250,7 @@ trust.remember_plugin("plugin:legacy@2.0", False)
 legacy = plugins._build("legacy", make_plugin(tempfile.mkdtemp(prefix="plugins-legacy-"), "legacy", "2.0"),
                         "local", True)
 check("a 'no' saved under the 1.3 key still holds", plugins.state(legacy) == "off", plugins.state(legacy))
+check("and /plugin says why", plugins.refused_before_1_4(legacy))
 trust.remember_plugin("plugin:fmt@0", True)
 check("but a 'yes' under it is not inherited", plugins.state(copy) == "untrusted", plugins.state(copy))
 

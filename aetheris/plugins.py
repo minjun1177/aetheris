@@ -154,17 +154,23 @@ def _discover() -> list[Plugin]:
     return found
 
 
+def refused_before_1_4(plugin: Plugin) -> bool:
+    """Undecided under its own key, but refused under the 1.3 one.
+
+    A "no" saved before the folder was part of the key still holds - the key
+    changing must not ask again what was refused. Only a "no": a "yes" under
+    the old key is exactly what a twin inherited. The old key has no folder,
+    so it holds for every folder with that name and version.
+    """
+    return (trust.plugin_decision(plugin.key) is None
+            and trust.plugin_decision(f"plugin:{plugin.name}@{plugin.version}") is False)
+
+
 def state(plugin: Plugin) -> str:
     """problem | off | untrusted | on."""
     if plugin.problem:
         return "problem"
-    decision = trust.plugin_decision(plugin.key)
-    if decision is None and trust.plugin_decision(
-            f"plugin:{plugin.name}@{plugin.version}") is False:
-        # A "no" saved before the folder was part of the key (1.3) still
-        # holds - the key changing must not ask again what was refused. Only
-        # a "no": a "yes" under the old key is exactly what a twin inherited.
-        decision = False
+    decision = False if refused_before_1_4(plugin) else trust.plugin_decision(plugin.key)
     if not plugin.enabled or decision is False:
         return "off"
     return "on" if decision is True else "untrusted"
