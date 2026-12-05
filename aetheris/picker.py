@@ -72,7 +72,11 @@ class Picker:
     def press(self, key: str) -> None:
         if self.done:
             return
-        self.error = ""
+        warned, self.error = self.error, ""
+        checklist = not self.on_submit and self.questions[self.tab].get("confirm")
+        if checklist and key in ("tab", "right", "left", "s-tab"):
+            # One tab only: these move, they do not end the checklist.
+            key = "down" if key in ("tab", "right") else "up"
         if key == "escape":
             self.done = self.cancelled = True
         elif key == "up":
@@ -86,8 +90,8 @@ class Picker:
         elif self.on_submit:
             if key == "enter":
                 self._submit() if self.cursor == 0 else self._cancel()
-        elif self.questions[self.tab].get("confirm"):
-            self._on_checklist(key)
+        elif checklist:
+            self._on_checklist(key, warned)
         elif self.cursor == self.other_row():
             self._on_other(key)
         elif key in ("enter", "space"):
@@ -100,12 +104,19 @@ class Picker:
             elif row == self.other_row():
                 self.cursor = row       # the Other row, to be typed into
 
-    def _on_checklist(self, key: str) -> None:
+    _NONE_CHECKED = "Nothing is checked, so none of these will be used. Enter again to confirm."
+
+    def _on_checklist(self, key: str, warned: str = "") -> None:
         """A checklist (`"confirm"`): the last row ends it, `a` toggles every row."""
         tab = self.tab
         every = set(range(self.other_row()))
         if key == "enter" and self.cursor == self.other_row():
-            self.done = True            # none checked is an answer: use none of them
+            # None checked is an answer - use none of them - but one a quick
+            # Enter gives by accident, so it is asked for twice.
+            if self.checked[tab] or warned == self._NONE_CHECKED:
+                self.done = True
+            else:
+                self.error = self._NONE_CHECKED
         elif key in ("enter", "space") and self.cursor < self.other_row():
             self.checked[tab] ^= {self.cursor}
         elif key == "a":

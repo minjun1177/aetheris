@@ -102,7 +102,9 @@ def readable_error(text: str) -> str:
     """The whole reason, with an HTML error page read as its text."""
     import html
     text = str(text or "")
-    if "<" in text and ">" in text:
+    # An error page, not any text with angle brackets: a traceback's
+    # `File "<stdin>", line 1, in <module>` is not markup.
+    if re.search(r"(?i)<!doctype|<html|<body|</[a-z]", text):
         text = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", " ", text)
         text = re.sub(r"(?s)<[^>]*>", " ", text)
         text = html.unescape(text).replace("\xa0", " ")

@@ -330,6 +330,9 @@ detail = mcp_client.readable_error("HTTP 403 - <html><head><style>p{x:1}</style>
 check("the detail view reads an error page as text",
       "Access denied" in detail and "<" not in detail and "evil" not in detail
       and "x:1" not in detail and detail.startswith("HTTP 403"), detail)
+trace = 'Traceback:\n  File "<stdin>", line 1, in <module>\nValueError: x < 2 and y > 3'
+check("a traceback keeps its <module> and <stdin>", mcp_client.readable_error(trace) == trace,
+      mcp_client.readable_error(trace))
 
 import contextlib  # noqa: E402
 import io  # noqa: E402

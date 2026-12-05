@@ -113,7 +113,7 @@ def _mcp() -> list:
     for server in servers:
         if server.state == "failed":
             lines.append(Line("fail", "mcp", f"{server.name}: {mcp_client.short_error(server.error)}",
-                              f"/mcp to see it, /mcp restart {server.name}"))
+                              f"/mcp to see it, /mcp connect {server.name}"))
     return lines
 
 
