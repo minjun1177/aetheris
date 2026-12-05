@@ -8,7 +8,9 @@
 A terminal AI assistant that works on your machine: it reads and writes files, runs
 commands and answers their prompts, searches the web, and can **undo** what it did.
 It is built for **small local models first** (Ollama), and talks to Anthropic, OpenAI,
-Gemini and Attacca with the same tools and the same approval prompts.
+Gemini and Attacca with the same tools and the same approval prompts. It reads a
+**Claude Code** setup as it is - hooks, agents, plugins, permission rules - and can run
+what the model runs in an **OS sandbox**.
 
 ```text
  you ──► prompt box / aetheris -p ──► model (Ollama · Anthropic · OpenAI · Gemini)
@@ -85,11 +87,6 @@ git diff | aetheris -p "review this" --json    # piped input + JSON: text, tool 
 aetheris -p "fix the test" --auto-allow        # tools run without asking: scripts and CI
 ```
 
-### Using the parts
-
-It is also a typed library: `aetheris.MCPServer` (MCP without an SDK) and `aetheris.start_shell`
-(a command you can answer while it runs). Only `aetheris.__all__` is promised - [docs/library.md](docs/library.md).
-
 ### Documentation
 
 | Topic | |
@@ -98,15 +95,16 @@ It is also a typed library: `aetheris.MCPServer` (MCP without an SDK) and `aethe
 | [Setup and models](docs/setup.md) | Which models work, tests, the benchmark |
 | [Tools](docs/tools.md) | The model's tools, the call format, hashline editing |
 | [Providers](docs/providers.md) | Ollama, Anthropic, OpenAI, Gemini, Attacca, keys, reasoning models |
-| [Running commands](docs/running-commands.md) | `run_cmd`, live prompts, the Python VM |
+| [Running commands](docs/running-commands.md) | `run_cmd`, live prompts, the Python VM, the sandbox |
 | [Undo and verify](docs/undo-and-verify.md) | A commit per edit, `/undo`, auto-verify, `/tdd` |
-| [Permissions and secrets](docs/permissions.md) · [Hooks](docs/hooks.md) | Allow/deny rules, approvals, `.env` redaction; your own commands around a tool call |
+| [Permissions and secrets](docs/permissions.md) · [Hooks](docs/hooks.md) | Allow/deny rules, approvals, `.env` redaction; your own commands around a tool call, in Aetheris's or Claude Code's format |
 | [Deepthink](docs/deepthink.md) | Plan, check, build, review, verify |
-| [Skills and MCP](docs/skills-and-mcp.md) | `SKILL.md` packs, your own `/commands`, MCP servers |
+| [Skills and MCP](docs/skills-and-mcp.md) | `SKILL.md` packs, your own `/commands`, plugins, MCP servers and their logins |
 | [Web search](docs/web-search.md) | How results are found and ranked |
-| [Agent channel](docs/agents.md) · [Remote control](docs/remote.md) | Several agents in one project; driving a session from a phone |
+| [Agent channel](docs/agents.md) · [Remote control](docs/remote.md) | Several agents in one project, agent files; driving a session from a phone |
 | [Configuration](docs/configuration.md) · [Slash commands](docs/slash-commands.md) | Every setting and every command |
 | [Design](docs/design.md) | Architecture overview, tests, how it differs from other harnesses |
+| [Library](docs/library.md) | `aetheris.MCPServer` (MCP without an SDK), `aetheris.start_shell`; only `aetheris.__all__` is promised |
 
 ---
 
@@ -128,7 +126,7 @@ It is also a typed library: `aetheris.MCPServer` (MCP without an SDK) and `aethe
 
 ```text
 aetheris/
-├── aetheris/            # the package: app.py, llm_client.py, tools.py, toolspec.py, ...
+├── aetheris/            # the package: the loop, tools, providers, MCP, sandbox, Claude Code compat
 ├── bench/               # run.py - measure a model on the documented tasks
 ├── docs/                # the user documentation
 ├── skills/              # bundled SKILL.md packs
@@ -146,5 +144,7 @@ aetheris/
 | :--- | :--- |
 | **Python** | 3.10 - 3.14 |
 | **OS** | **Linux**, **macOS**, **Windows** (waiting-for-input detection is best on Linux) |
+| **Claude Code** | `~/.claude` and a trusted `.claude/` are read as they are: hooks, agents, installed plugins, rule syntax, status line. `/set CLAUDE_COMPAT off` ignores them |
+| **Sandbox** | `/set SANDBOX on`: bubblewrap on **Linux**, `sandbox-exec` on **macOS**, a low-integrity token on **Windows** (no network block there) |
 | **Stable surface** | Slash commands, `/set` names, tool names, the `~/.aetheris` layout and `aetheris.__all__` - see `CHANGELOG.md` |
 | **License** | Apache-2.0 - see [LICENSE](LICENSE). Provided **"AS IS"**; the first run says what it can do to your machine and asks once |

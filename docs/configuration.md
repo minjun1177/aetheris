@@ -64,6 +64,7 @@ The settings worth knowing:
 | `AUTO_VERIFY` | `True` | Run the project's own check after a turn changes a file |
 | `VERIFY_TIMEOUT` | 90 | Seconds one check gets before it is killed and turned off |
 | `VERIFY_OUTPUT_CHARS` | 2000 | Of a failing check, how much of the tail the model is shown |
+| `TDD_VERIFY_FAILURES` | 6 | Failed checks a `/tdd` request may go through before it stops - more than the ordinary budget, since staying in the loop is the point |
 | `LINT_ON_EDIT` | `True` | Lint each `.py` file a tool writes (ruff, else pyright, else a syntax check) and return the problems with the result |
 | `LINT_TIMEOUT` | 15 | Seconds one linter run gets |
 | `LINT_OUTPUT_CHARS` | 1500 | How much of the diagnostics the model is shown |
@@ -88,7 +89,9 @@ The settings worth knowing:
 | `CHANNEL_WRITE_TTL` | 300 | ...and one taken automatically by writing a file |
 | `CHANNEL_STALE` | 120 | Heartbeat age past which an agent is presumed gone |
 | `CHANNEL_POLL_SECONDS` | 2 | How often an idle prompt looks for a new message |
+| `CHANNEL_AUTO_TURN_MAX` | 3 | Turns in a row a direct message may start at an idle prompt that do nothing; a turn that reads, changes or runs something refills it. 0 for no ceiling |
 | `MENTION_MAX_CHARS` | `40000` | Ceiling on what one `@path` may add to the context |
+| `FILE_MAX_DISPLAY_LENGTH` | 1000 | Characters `read_file` and `get_url` hand over before they are cut short, unless `RETURN_ALL_FILE_CONTENT` (`/fullcontent`) is on |
 | `REMOTE_ENABLED` | `False` | Open the remote-control door at every start. `/remote on` opens it for one session |
 | `REMOTE_HOST` | `127.0.0.1` | What the remote binds to. `/remote on lan` binds every interface for one session |
 | `REMOTE_PORT` | 8765 | The port it tries first; the next 19 are tried before it gives up |
@@ -99,8 +102,13 @@ The settings worth knowing:
 | `REMOTE_LOCKOUT` | 300 | Seconds it is shut out for. The first wrong token is reported at the prompt either way |
 | `AUTO_TITLE` | `True` | Let the model name each new session |
 | `SAVE_CHAT_HISTORY` | `True` | Write session files at all |
+| `SESSION_TITLE_MAX_LEN` | 60 | Longest session title |
+| `SESSION_SLUG_MAX_LEN` | 48 | Longest session file name made from a title |
 | `CMD_TIMEOUT` | 120 | Seconds before a runaway command is killed |
 | `CMD_WAIT_TIMEOUT` | 8 | Silence before a command is called "probably waiting" |
+| `CMD_IDLE_TIMEOUT` | 0.6 | Seconds of silence after which a live command's output is looked at |
+| `CMD_OUTPUT_CHARS` | 6000 | Output one read of a live command returns; the newest is kept |
+| `CMD_SESSION_LIFETIME` | 900 | Seconds a live command may sit idle before it is killed |
 | `VM_TIMEOUT` | 20 | Seconds a `run_python` snippet gets before the VM is killed and restarted |
 | `VM_OUTPUT_CHARS` | 4000 | Ceiling on what one snippet may print back; the middle is dropped |
 | `VM_MEMORY_MB` | 512 | Address space the VM may take. Enforced on Linux; accepted and ignored on macOS, absent on Windows. 0 for no limit |
@@ -116,6 +124,11 @@ The settings worth knowing:
 | `NOTES_TITLES_MAX` | 40 | Project-note titles the system prompt will list |
 | `NOTE_MAX_CHARS` | 20000 | Ceiling on one note, which comes back into the conversation whole |
 | `SEARXNG_URL` | `""` | A self-hosted search instance to prefer over the public sources |
+| `SEARCH_MAX_RESULTS` | 5 | Results `search_web` returns unless the call asks for another number |
+| `SEARCH_PAGE_CHARS` | 60000 | Text kept of each fetched page for ranking |
+| `SEARCH_SOURCE_TIMEOUT` | 12 | Seconds one search source gets |
+| `SEARCH_FETCH_TIMEOUT` | 10 | Seconds one result page gets to download |
+| `SEARCH_TOTAL_TIMEOUT` | 25 | Seconds the sources get together; a source still out by then is left behind |
 | `SEARCH_QUERY_MAX_CHARS` | 200 | Longest `search_web` query. A query leaves the machine without a question, so data does not ride in one |
 | `URL_ALLOW_PRIVATE` | `False` | Let `get_url` and the pages `search_web` reads reach this machine and its network. Off, they reach public addresses only; `call_api`, which asks, reaches anything |
 | `GET_URL_QUIET_CHARS` | 300 | A `get_url` address longer than this is asked about first - a long URL is how data leaves inside one |

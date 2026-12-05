@@ -12,9 +12,9 @@ mistakes are.
 
 ## 1. What this is
 
-A terminal AI assistant, ~36,500 lines of Python, no framework. It talks to
+A terminal AI assistant, ~38,000 lines of Python, no framework. It talks to
 Ollama, Anthropic, OpenAI and Gemini over plain HTTP (no vendor SDKs), gives the
-model 46 tools, and runs them with the user's approval. It can also hand whole
+model 48 tools, and runs them with the user's approval. It can also hand whole
 turns to an agent hosted on Attacca and run the tools that agent calls back
 for (§8d).
 
@@ -641,9 +641,14 @@ Layered by what may import what. A module may import anything above it.
 app.py            the loop, slash commands, session lifecycle
   └ llm_client.py chat_turn / stream_reply / the JSON repair engine
       └ tools.py  dispatch_tool + every tool handler
+          └ sandbox.py  the OS sandbox around run_cmd, run_python, auto-verify
+              └ winsandbox.py  its Windows half: a low-integrity token
       └ context.py token budget, trimming, compression
       └ verify.py the project's own check, run after a turn that wrote a file
   └ deepthink.py  the six-stage chain
+  └ plugins.py    Claude Code's installed plugins and /plugin folders
+      └ agents.py the agent files spawn_agent can hire
+      └ claudecompat.py  Claude Code's names, both ways (imports nothing local)
   └ subagent.py   spawn_agent's own conversation loop
       └ worktree.py   the git worktree an isolated sub-agent works in
   └ scheduler.py  /loop and /schedule: what is due, and when
@@ -691,8 +696,15 @@ app.py            the loop, slash commands, session lifecycle
 | `images.py` | Recognising an image, resizing one too big for an API, and the base64 a provider sends (5.17) | The four wire shapes - `providers` builds those |
 | `mentions.py` | `@path` in a typed message: what it names, and what it attaches | Printing - the caller does that |
 | `permissions.py` | Rule loading and the allow/deny/ask decision | |
-| `hooks.py` | `hooks.json` and a trusted `.hooks.json`: which hook matches a call (by permission rule), running it with the call on stdin and no provider keys, and `turn_end` | Where in a call they run - that is `dispatch_tool` |
-| `trust.py` | Which project `.mcp.json` / `.permissions.json` the person trusted: a yes kept in the home against the file's sha256, a no for the session | Asking - `app._settle_trust` does, before either file is read |
+| `hooks.py` | `hooks.json`, a trusted `.hooks.json`, and Claude Code's hooks (its settings files, plugins): which hook matches a call, running it with the call on stdin and no provider keys - Claude's exec form (`args`) directly, its shell form in `sh`, or Git Bash / PowerShell on Windows - and `turn_end` | Where in a call they run - that is `dispatch_tool` |
+| `trust.py` | Which project files (`.mcp.json`, `.permissions.json`, hooks, agent files) and which plugins (by name and version) the person trusted: a file's yes kept in the home against its sha256, a no for the session; a plugin's answer kept either way | Asking - `app._settle_trust` does, as one checklist, before any of them is read |
+| `claudecompat.py` | Claude Code's vocabulary - tool names, argument names, hook matchers - both ways. Imports nothing local | Reading a Claude Code file - each caller reads its own |
+| `plugins.py` | Which plugins there are (Claude Code's installed ones with `CLAUDE_COMPAT`, `/plugin add` folders), which are on, and the folders each adds | Asking - `app._settle_trust` does |
+| `agents.py` | Agent files (`.aetheris/agents`, `.claude/agents`, the home's, plugins'): name, description, tools, model, prompt | Running one - `subagent` does |
+| `sandbox.py` | Wrapping what the model runs in bubblewrap, `sandbox-exec` or a low-integrity token, and the session's scratch directory | Whether a command may run at all - `permissions` decides |
+| `winsandbox.py` | The Windows token and the low labels on writable directories, put back after a crash. Over ctypes | |
+| `vault.py` | `.env` values: kept out of what the model reads and sends, filled back in by the harness | |
+| `mcp_oauth.py` | The MCP authorization flow (discovery, registration, PKCE), the stored tokens and `${user_config.*}` keys, and the pasted callback where no browser can open | Connecting - `mcp_client` asks it for a header |
 | `shell_session.py` | Live commands, waiting-vs-busy detection | |
 | `vm.py` | The scratch Python process: its wire protocol, its ceilings, and restarting it after it dies | How the result is worded - that is `tools.handle_run_python` |
 | `mcp_client.py` | MCP transports, JSON-RPC, MCP tool schemas, which servers are described now | Whether the *built-in* tools are shown - that is `toolspec` |
@@ -709,6 +721,19 @@ app.py            the loop, slash commands, session lifecycle
 | `update.py` | Asking PyPI for the newest version, once a day, and `/update` | Installing without a yes |
 | `atomic.py`, `sse.py`, `paths.py` | One job each. Stdlib only, importing nothing local. `paths` also owns the two names derived from something that was not chosen to be a filename: `safe_name` and `workspace_slug` | |
 | `terms.py` | What the harness does to this machine, asked once before it does it | |
+| `picker.py` | The arrow-key picker: `get_user_input`'s questions and the trust checklist. `Picker` takes key names and knows no terminal | Asking the old way - each caller falls back when it cannot be shown |
+| `modes.py` | The permission mode (manual, plan, accept-edits, deepthink, auto) as a combination of settings, and Shift+Tab | Storing it - the settings are the storage |
+| `connect.py` | `/connect`: picking a provider and a model, keys typed as `****` | The wire - that is `providers` |
+| `doctor.py` | `/doctor`'s checks (`CHECKS`); read-only, and a check that throws is a `fail` line | Fixing anything |
+| `checkpoint.py` | File snapshots for `/undo` where there is no commit to take back | Git's own undo - that is `git_ops` |
+| `rewind.py` | `/rewind`: a snapshot of the history at each typed message | |
+| `todos.py` | `update_todos`' list, kept with the session, and the reminder added to what is sent | The stored history - the reminder never goes there |
+| `notebook.py` | `read_notebook` and `edit_notebook`: cells as code, the JSON written by the harness | Approval and `/undo` - the file tools' path does both |
+| `diagnostics.py` | A linter on the one file a tool just wrote (ruff, else a syntax check) | The suite - that is `verify` |
+| `toolspin.py` | The spinner while a tool runs, stopped by the tool's own first output | |
+| `statusline.py` | The person's status line command, run off the prompt's thread | |
+| `clipimage.py` | A copied picture from the clipboard, saved as a PNG for the next message | Pasting text - `promptkeys` does |
+| `__main__.py` | `python -m aetheris` | |
 
 ---
 
