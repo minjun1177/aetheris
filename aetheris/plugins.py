@@ -162,15 +162,22 @@ def refused_before_1_4(plugin: Plugin) -> bool:
     the old key is exactly what a twin inherited. The old key has no folder,
     so it holds for every folder with that name and version.
     """
-    return (trust.plugin_decision(plugin.key) is None
-            and trust.plugin_decision(f"plugin:{plugin.name}@{plugin.version}") is False)
+    return trust.plugin_decision(plugin.key) is None and _refused_under_1_3(plugin)
+
+
+def _refused_under_1_3(plugin: Plugin) -> bool:
+    return trust.plugin_decision(f"plugin:{plugin.name}@{plugin.version}") is False
 
 
 def state(plugin: Plugin) -> str:
     """problem | off | untrusted | on."""
     if plugin.problem:
         return "problem"
-    decision = False if refused_before_1_4(plugin) else trust.plugin_decision(plugin.key)
+    # Read per keypress, so the old key only when the current one is silent:
+    # one read of the trust file for a decided plugin, two at most.
+    decision = trust.plugin_decision(plugin.key)
+    if decision is None and _refused_under_1_3(plugin):
+        decision = False
     if not plugin.enabled or decision is False:
         return "off"
     return "on" if decision is True else "untrusted"

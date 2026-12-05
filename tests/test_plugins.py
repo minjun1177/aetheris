@@ -251,6 +251,12 @@ legacy = plugins._build("legacy", make_plugin(tempfile.mkdtemp(prefix="plugins-l
                         "local", True)
 check("a 'no' saved under the 1.3 key still holds", plugins.state(legacy) == "off", plugins.state(legacy))
 check("and /plugin says why", plugins.refused_before_1_4(legacy))
+real_plugins_table, reads = trust._plugins, []
+trust._plugins = lambda: reads.append(1) or real_plugins_table()
+plugins.state(plugins._build("fmt", first, "local", True))
+decided_reads = len(reads)
+trust._plugins = real_plugins_table
+check("a decided plugin's state reads the trust file once", decided_reads == 1, decided_reads)
 trust.remember_plugin("plugin:fmt@0", True)
 check("but a 'yes' under it is not inherited", plugins.state(copy) == "untrusted", plugins.state(copy))
 
@@ -288,8 +294,8 @@ check("the declared MCP server loads with the plugin's root",
       srv is not None and all(
           os.path.realpath(value).startswith(os.path.join(os.path.realpath(declared), "")) or
           os.path.realpath(value) == os.path.realpath(declared)
-          for value in [srv.spec.get("command", ""), srv.spec.get("args", [])[-1],
-                        *srv.spec.get("env", {}).values()]),
+          for value in [srv.spec.get("command", ""), *srv.spec.get("env", {}).values(),
+                        *[arg for arg in srv.spec.get("args", []) if not arg.startswith("-")]]),
       str(srv and srv.spec))
 rows = app._plugin_rows(decl)
 check("the trust screen lists the declared hooks and says what is not used",

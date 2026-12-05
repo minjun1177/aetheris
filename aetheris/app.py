@@ -908,7 +908,8 @@ def _plugin_command(rest: str) -> None:
             if plugins.unsupported(plugin):
                 detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
             if mark == "off" and plugin.enabled and plugins.refused_before_1_4(plugin):
-                detail += f" (refused under 1.3; /plugin enable {plugin.name} to change it)"
+                detail += (f" (refused under 1.3; /plugin enable {plugin.name} shows what it "
+                           "runs and asks)")
             print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
                   f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
         print()
