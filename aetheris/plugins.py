@@ -17,7 +17,7 @@ problem and is otherwise skipped quietly.
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aetheris import atomic
 from aetheris import config
@@ -36,6 +36,7 @@ class Plugin:
     source: str                 # "claude" | "local"
     enabled: bool = True        # Claude Code's switch; a local plugin is always enabled
     problem: str = ""
+    manifest: dict = field(default_factory=dict, repr=False)
 
     @property
     def key(self) -> str:
@@ -89,7 +90,7 @@ def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "")
     problem = "" if os.path.isdir(root) else f"{root} is not there"
     # Both are printed on the trust screen, and both come from the plugin.
     return Plugin(config.visible(str(name)), config.visible(version), root, source,
-                  enabled, problem)
+                  enabled, problem, manifest)
 
 
 _cache: dict = {}
@@ -170,14 +171,65 @@ def undecided() -> list[Plugin]:
     return [p for p in discover() if state(p) == "untrusted"]
 
 
+# The manifest keys that name more files of a kind, loaded with the default one
+# (Claude Code's manifest reference: `hooks` and `mcpServers` merge).
+_DECLARED = {"hooks": "hooks", "mcp": "mcpServers"}
+
+
+def _declared(plugin: Plugin, kind: str) -> tuple[list, list]:
+    """(files the manifest names for `kind`, what it declares that is not read here)."""
+    value = plugin.manifest.get(_DECLARED.get(kind, ""))
+    found, skipped = [], []
+    root = os.path.realpath(plugin.root)
+    for item in value if isinstance(value, list) else [] if value is None else [value]:
+        if not isinstance(item, str):
+            skipped.append(f"an inline {_DECLARED[kind]} object in plugin.json")
+            continue
+        if not item.endswith(".json"):
+            skipped.append(f"{item} (only .json files are read)")
+            continue
+        path = os.path.realpath(os.path.join(root, item))
+        if os.path.commonpath([path, root]) != root:
+            skipped.append(f"{item} (outside the plugin's folder)")
+        elif os.path.isfile(path) and path not in found:
+            found.append(path)
+    return found, skipped
+
+
+def files(plugin: Plugin, kind: str) -> list[str]:
+    """The `hooks` or `mcp` files a plugin provides: the default, then the declared."""
+    default = os.path.join(plugin.root, CONVENTION[kind])
+    found = [default] if os.path.isfile(default) else []
+    return found + [p for p in _declared(plugin, kind)[0]
+                    if os.path.realpath(default) != p]
+
+
+def unsupported(plugin: Plugin) -> list[str]:
+    """What the plugin's manifest declares that is not used here, to say so."""
+    return [text for kind in _DECLARED for text in _declared(plugin, kind)[1]]
+
+
 def contributes(plugin: Plugin) -> list[str]:
     return [kind for kind, rel in CONVENTION.items()
-            if os.path.exists(os.path.join(plugin.root, rel))]
+            if (files(plugin, kind) if kind in _DECLARED else
+                os.path.exists(os.path.join(plugin.root, rel)))]
 
 
 def contributions(kind: str) -> list[tuple[str, str]]:
     """(source label, path) of what trusted plugins contribute, e.g. dirs("skills")."""
+    if kind in _DECLARED:
+        return [(f"plugin:{p.name}", path) for p in active() for path in files(p, kind)]
     return [(f"plugin:{p.name}", os.path.join(p.root, CONVENTION[kind])) for p in active()]
+
+
+def root_of(path: str) -> str:
+    """The folder of the trusted plugin a contributed file belongs to, or ""."""
+    real = os.path.realpath(path)
+    for plugin in active():
+        root = os.path.realpath(plugin.root)
+        if os.path.commonpath([real, root]) == root:
+            return plugin.root
+    return ""
 
 
 def add_local(path: str) -> str:

@@ -253,6 +253,7 @@ def save_session(messages: list[dict], session_id: str) -> str:
 
     data = {
         "version": SESSION_FORMAT,
+        "hook_session_id": hooks._session(),
         "title": config.SESSION_TITLE,
         "model": config.MODEL,
         "persona": config.CUSTOM_PERSONA,

@@ -331,6 +331,9 @@ def _adopt_session(loaded) -> list[dict]:
     left behind.
     """
     rewind.forget()
+    # Hooks go on telling plugins the id they were told before; a file from
+    # before there was one gets a new one, kept from its next save.
+    hooks.session_id = str(loaded.get("hook_session_id") or "") if isinstance(loaded, dict) else ""
     # Its own record of the turns, thinking and tool output included, when the
     # file has one - headless runs too, or the next save would write the
     # record of this run alone over it.
@@ -679,7 +682,7 @@ def _trust_summary(kind: str, path: str) -> list:
     return _visible_rows(_trust_rows(kind, path))
 
 
-def _trust_rows(kind: str, path: str) -> list:
+def _trust_rows(kind: str, path: str, plugin: bool = False) -> list:
     if kind == "subagents":
         return agents.summary(path)
     try:
@@ -693,7 +696,9 @@ def _trust_rows(kind: str, path: str) -> list:
     if not isinstance(data, dict):
         return rows
     if kind == "MCP servers":
-        servers = data.get("mcpServers") or data.get("servers") or {}
+        servers = data.get("mcpServers", data.get("servers"))
+        if servers is None and plugin:      # a plugin's file may be the bare table
+            servers = data
         for name, spec in (servers.items() if isinstance(servers, dict) else ()):
             if not isinstance(spec, dict):
                 continue
@@ -848,13 +853,12 @@ def _reload_after_trust() -> None:
 def _plugin_rows(plugin) -> list:
     """What trusting a plugin lets it do, hooks first, as approval-box rows."""
     rows = [("plugin", f"{plugin.name} {plugin.version}"), ("folder", plugin.root)]
-    hooks_file = os.path.join(plugin.root, plugins.CONVENTION["hooks"])
-    if os.path.isfile(hooks_file):
+    for hooks_file in plugins.files(plugin, "hooks"):
         rows += hooks.summary(hooks_file)[1:]
-    mcp_file = os.path.join(plugin.root, plugins.CONVENTION["mcp"])
-    if os.path.isfile(mcp_file):
-        rows += _trust_summary("MCP servers", mcp_file)[1:]
+    for mcp_file in plugins.files(plugin, "mcp"):
+        rows += _trust_rows("MCP servers", mcp_file, plugin=True)[1:]
     rows.append(("provides", ", ".join(plugins.contributes(plugin)) or "nothing"))
+    rows += [("not used here", text) for text in plugins.unsupported(plugin)]
     return _visible_rows(rows)
 
 
@@ -901,6 +905,8 @@ def _plugin_command(rest: str) -> None:
             mark = plugins.state(plugin)
             colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
             detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
+            if plugins.unsupported(plugin):
+                detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
             print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
                   f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
         print()
@@ -2810,7 +2816,7 @@ async def _cmd_help(chat, user_input: str, cmd: str):
 async def _cmd_clear(chat, user_input: str, cmd: str):
     hooks.say(hooks.run_event("SessionEnd", {"reason": "clear"}))
     config.LOADED_MCP_SERVERS.clear()
-    hooks.current_session = ""
+    hooks.current_session = hooks.session_id = ""
     hooks.say(hooks.session_start("clear"))
     chat.messages = [{"role": "system", "content": _compose_system_prompt()}]
     chat.session_id = None
@@ -3015,6 +3021,7 @@ async def _cmd_fork(chat, user_input: str, cmd: str):
     original_id = save_session(chat.messages, chat.session_id)
     original_title = config.SESSION_TITLE
     config.SESSION_TITLE = wanted or (f"{original_title} (fork)" if original_title else "")
+    hooks.session_id = ""                # a fork is a conversation of its own from here
     chat.session_id = save_session(chat.messages, None)
     shown = config.SESSION_TITLE or chat.session_id
     print(f"  {S.OK}✓ Forked:{S.R} {S.WHITE}now in {shown}{S.R} {S.MUTED}({chat.session_id}){S.R}")
@@ -4083,6 +4090,7 @@ async def main(resume_id: str = "") -> None:
     if resumed:
         messages = _adopt_session(resumed)
         current_session_id = resume_id
+        hooks.current_session = resume_id      # so SessionStart already has its transcript
 
     _welcome()
     hooks.say(hooks.session_start("resume" if resumed else "startup"))

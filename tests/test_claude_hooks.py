@@ -90,6 +90,12 @@ check("tool_input has Claude's field names and ours",
 check("event, cwd and session fields are there", got["d"]["hook_event_name"] == "PreToolUse"
       and os.path.realpath(got["d"]["cwd"]) == os.path.realpath(work)
       and "session_id" in got["d"] and "transcript_path" in got["d"])
+check("the session id is there from the first hook, before anything is saved",
+      got["d"]["session_id"] != "", str(got["d"]))
+first_id = got["d"]["session_id"]
+hooks.current_session = "a-title-given-later"
+check("and a rename does not change it", hooks._session() == first_id)
+hooks.current_session = ""
 check("CLAUDE_PROJECT_DIR is set, API keys are not",
       os.path.realpath(got["dir"]) == os.path.realpath(work) and got["key"] == "")
 os.remove(seen)
@@ -302,6 +308,13 @@ hooks.load(force=True)
 started = time.monotonic()
 tool("write_file", {"filepath": "t2.txt", "content": "1"})
 check("an async hook is not waited for", time.monotonic() - started < 4)
+late = os.path.join(work, "late.txt")
+slow = hooks.Hook("PreToolUse", "*", f"{PY} -c \"import time; time.sleep(3); open({late!r}, 'w')\"",
+                  "x", claude=True, timeout=1, background=True)
+hooks._run_claude(slow, "x" * 1_000_000, "write_file")
+time.sleep(4.5)
+check("an async hook that never reads a large stdin is still stopped at its timeout",
+      not os.path.exists(late))
 
 print("\n--- types other than command are listed and skipped ---")
 write_json(USER_SETTINGS, {"hooks": {"Stop": [{"hooks": [
@@ -382,6 +395,12 @@ check("args and shell are read from the file",
       str([(h.args, h.shell) for h in loaded]))
 check("a summary shows the args with the command",
       any("python3 x.py -v" in value for _, value in hooks.summary(exec_file)), str(hooks.summary(exec_file)))
+with open(exec_file, "w", encoding="utf-8") as handle:
+    json.dump({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": "python3", "args": ["C:/a b/x.py"]}]}]}}, handle)
+check("an arg with a space is shown as one argument",
+      any(value == "python3 'C:/a b/x.py'" for _, value in hooks.summary(exec_file)),
+      str(hooks.summary(exec_file)))
 
 print("\n--- shell form on Windows: Git Bash, else PowerShell, as Claude Code ---")
 shell_hook = hooks.Hook("SessionStart", "*", '"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" start', "x",
@@ -391,12 +410,12 @@ check("Git Bash runs it, and expands the placeholder itself",
       shell is False and argv == ["C:/Git/bin/bash.exe", "-c", shell_hook.command], str(argv))
 argv, shell = hooks._command_line(shell_hook, nt=True, git_bash="")
 check("without Git Bash PowerShell runs it, the placeholder as ${env:...}",
-      shell is False and os.path.basename(argv[0]).lower().startswith("powershell")
+      shell is False and os.path.basename(argv[0]).lower().startswith(("powershell", "pwsh"))
       and argv[-1] == '"${env:CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" start', str(argv))
 shell_hook.shell = "powershell"
 argv, _ = hooks._command_line(shell_hook, nt=True, git_bash="C:/Git/bin/bash.exe")
 check("shell: powershell asks for PowerShell even with Git Bash there",
-      os.path.basename(argv[0]).lower().startswith("powershell"), str(argv))
+      os.path.basename(argv[0]).lower().startswith(("powershell", "pwsh")), str(argv))
 argv, shell = hooks._command_line(shell_hook, nt=False, git_bash="")
 check("elsewhere a shell-form hook is still sh", shell is True and argv == shell_hook.command, str(argv))
 

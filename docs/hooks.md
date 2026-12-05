@@ -130,7 +130,7 @@ leave their `matcher` empty, or the hook does not run.
 | :--- | :--- |
 | `command` and `args` (exec form) | `command` started directly with `args` as its arguments, no shell; `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` are filled in as text |
 | `command` alone (shell form), **macOS / Linux** | `sh -c` |
-| `command` alone, **Windows** | Git Bash; PowerShell when there is no Git Bash or the entry says `"shell": "powershell"` (placeholders become `${env:NAME}`) |
+| `command` alone, **Windows** | Git Bash; PowerShell (`pwsh` first, then Windows PowerShell) when the entry says `"shell": "powershell"`, or when there is no Git Bash - which is then said once (placeholders become `${env:NAME}`) |
 
 This is how Claude Code runs them. A hook's `args` used to be dropped, so the
 program ran alone - `python3` with no arguments, which on Windows is the
@@ -138,7 +138,9 @@ Microsoft Store's stand-in and opened the Store at every start and `/clear`.
 
 ### Input and output
 
-stdin is Claude Code's JSON: `session_id`, `transcript_path`, `cwd`,
+stdin is Claude Code's JSON: `session_id` (one id for the whole conversation,
+from its first hook on, kept across `--resume` and a new title; `/clear` and
+`/fork` start a new one), `transcript_path`, `cwd`,
 `hook_event_name`, and per event `tool_name`, `tool_input` (Claude's field names
 beside Aetheris's), `tool_response`, `prompt`, `source`, `reason`, `trigger`,
 `message`, `stop_hook_active`. The environment has `CLAUDE_PROJECT_DIR`, and

@@ -843,7 +843,7 @@ def _read_config(path: str, plugin: bool = False) -> dict:
     except Exception as e:
         raise MCPError(f"{path}: {e}")
 
-    servers = data.get("mcpServers") or data.get("servers")
+    servers = data.get("mcpServers", data.get("servers"))
     if servers is None and plugin:      # a plugin's .mcp.json may be the bare {name: spec} table
         servers = data
     servers = servers or {}
@@ -888,7 +888,8 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             if name in _servers or not isinstance(raw, dict):
                 continue          # first file wins: project overrides user
             if source.startswith("plugin"):
-                root = os.path.dirname(path)
+                from aetheris import plugins
+                root = plugins.root_of(path) or os.path.dirname(path)
                 raw = _expand(raw, lambda name, as_is: root, _PLUGIN_ROOT)
             spec = _expand(raw)
             server = MCPServer(name, spec, source)

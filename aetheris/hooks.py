@@ -173,7 +173,11 @@ def load(force: bool = False) -> list:
 
 def _load_claude(table: dict, path: str, source: str) -> None:
     """Hooks in Claude Code's format: {event: [{matcher, hooks: [{type, command, ...}]}]}."""
-    root = os.path.dirname(os.path.dirname(path)) if source.startswith("plugin") else ""
+    if source.startswith("plugin"):
+        from aetheris import plugins
+        root = plugins.root_of(path) or os.path.dirname(os.path.dirname(path))
+    else:
+        root = ""
     for event, groups in table.items():
         if event not in CLAUDE_EVENTS:
             continue                    # an event Claude Code has and this does not
@@ -318,7 +322,8 @@ def turn_ended(outcome: str) -> list:
 
 # --- Claude Code's events -------------------------------------------------
 
-current_session = ""        # id of the saved session (`session.save_session` keeps it)
+current_session = ""        # file name of the saved session (`session.save_session` keeps it)
+session_id = ""             # what hooks are told: one id for the whole conversation (`_session`)
 session_context = ""        # what SessionStart hooks printed; part of the system prompt
 _halt = ""                  # a hook said `continue: false`; the turn loop ends the turn
 
@@ -348,6 +353,19 @@ def session_section() -> str:
             + "\n") if session_context.strip() else ""
 
 
+def _session() -> str:
+    """The conversation's id for hooks, made on first use and kept in its file.
+
+    Not the file name: that is "" until the first save and changes when the
+    session is titled, and plugins key their per-session state by this.
+    """
+    global session_id
+    if not session_id:
+        import uuid
+        session_id = str(uuid.uuid4())
+    return session_id
+
+
 def _transcript_path() -> str:
     if not current_session:
         return ""
@@ -375,6 +393,15 @@ def _placeholders(hook: Hook) -> dict:
     if hook.plugin_root:
         values["CLAUDE_PLUGIN_ROOT"] = hook.plugin_root
     return values
+
+
+_warned: set = set()
+
+
+def _warn_once(message: str) -> None:
+    if message not in _warned:
+        _warned.add(message)
+        print(f"  {config.S.WARN}⚠ hooks: {message}{config.S.R}")
 
 
 def _git_bash() -> str:
@@ -415,7 +442,13 @@ def _command_line(hook: Hook, nt: bool | None = None, git_bash: str | None = Non
     bash = _git_bash() if git_bash is None else git_bash
     if bash and hook.shell != "powershell":
         return [bash, "-c", hook.command], False
-    powershell = shutil.which("powershell") or "powershell.exe"
+    if hook.shell != "powershell":
+        # Written for bash and given PowerShell: said once, not left to be
+        # found out from a hook that quietly does something else.
+        _warn_once("no Git Bash was found, so shell-form hooks run in PowerShell; install "
+                   "Git for Windows, or set \"shell\": \"powershell\" on hooks written for it")
+    # PowerShell 7 first, as Claude Code does; Windows PowerShell 5.1 otherwise.
+    powershell = shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
     return [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
             _PLACEHOLDER.sub(r"${env:\1}", hook.command)], False
 
@@ -452,12 +485,17 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     except OSError as error:
         return 127, "", f"could not start: {error}"
     if hook.background:
-        def feed():
+        def write():
             try:
                 process.stdin.write(stdin)
                 process.stdin.close()
             except (OSError, ValueError):
                 pass
+
+        def feed():
+            # The write on its own thread: a hook that never reads its stdin
+            # blocks it once the pipe is full, and the timeout must still come.
+            threading.Thread(target=write, daemon=True).start()
             try:
                 process.wait(timeout=seconds)       # reaped, so no zombie
             except subprocess.TimeoutExpired:
@@ -554,7 +592,7 @@ def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None 
         chosen = _claude_for(event, subject)
         if not chosen:
             return result
-        body = {"session_id": current_session, "transcript_path": _transcript_path(),
+        body = {"session_id": _session(), "transcript_path": _transcript_path(),
                 "cwd": os.getcwd(), "hook_event_name": event, **payload}
         if tool:
             body["tool_name"] = claudecompat.to_claude(tool)
@@ -591,7 +629,7 @@ def notify(message: str) -> None:
         chosen = _claude_for("Notification", "")
         if not chosen:
             return
-        body = json.dumps({"session_id": current_session,
+        body = json.dumps({"session_id": _session(),
                            "transcript_path": _transcript_path(), "cwd": os.getcwd(),
                            "hook_event_name": "Notification", "message": message})
         for hook in chosen:
@@ -600,6 +638,12 @@ def notify(message: str) -> None:
             _run_claude(quick, body, "")
     except Exception:
         pass
+
+
+def _shown_argv(argv: list) -> str:
+    """An exec-form command as one line that splits back into the same arguments."""
+    import shlex
+    return " ".join(shlex.quote(a) if a else "''" for a in argv)
 
 
 def summary(path: str) -> list:
@@ -616,8 +660,11 @@ def summary(path: str) -> list:
                 for entry in (group.get("hooks") or []) if isinstance(group, dict) else ():
                     if isinstance(entry, dict) and entry.get("command"):
                         args = entry.get("args") if isinstance(entry.get("args"), list) else []
+                        # Quoted as it will run: each arg is one argument, so
+                        # "C:/a b/x.py" must not read as two.
                         rows.append((f"runs on {event} {group.get('matcher') or '*'}",
-                                     " ".join([str(entry["command"])] + [str(a) for a in args])))
+                                     _shown_argv([str(entry["command"])] + [str(a) for a in args])
+                                     if args else str(entry["command"])))
     elif isinstance(data, dict):
         for event, entries in data.items():
             for entry in entries if isinstance(entries, list) else ():
