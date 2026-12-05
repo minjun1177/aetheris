@@ -97,7 +97,7 @@ Two sources:
 - **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
 
 A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version or folder changes, Aetheris shows its hook commands and MCP servers and asks once - one
-checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
+checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. Since 1.4 the folder is part of what is remembered, so a plugin trusted under 1.3 is asked about once more; one you refused stays refused. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
 
 ## MCP Servers
 

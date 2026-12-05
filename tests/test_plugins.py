@@ -246,6 +246,12 @@ first = make_plugin(tempfile.mkdtemp(prefix="plugins-first-"), "fmt", "0")
 trust.remember_plugin(plugins._build("fmt", first, "local", True).key, True)
 copy = plugins._build("fmt", twin, "local", True)
 check("does not inherit its trust", plugins.state(copy) == "untrusted", plugins.state(copy))
+trust.remember_plugin("plugin:legacy@2.0", False)
+legacy = plugins._build("legacy", make_plugin(tempfile.mkdtemp(prefix="plugins-legacy-"), "legacy", "2.0"),
+                        "local", True)
+check("a 'no' saved under the 1.3 key still holds", plugins.state(legacy) == "off", plugins.state(legacy))
+trust.remember_plugin("plugin:fmt@0", True)
+check("but a 'yes' under it is not inherited", plugins.state(copy) == "untrusted", plugins.state(copy))
 
 print("hook and MCP files the manifest names")
 declared = make_plugin(tempfile.mkdtemp(prefix="plugins-declared-"), "decl", "1.0.0")
@@ -278,8 +284,11 @@ check("their hooks load, with the plugin's root, not the file's parent",
 mcp_client.load_servers(force=True)
 srv = mcp_client._servers.get("decl-srv")
 check("the declared MCP server loads with the plugin's root",
-      srv is not None and any(os.path.realpath(arg) == os.path.realpath(declared)
-                              for arg in srv.spec.get("args", [])), str(srv and srv.spec))
+      srv is not None and any(
+          os.path.realpath(value) == os.path.realpath(declared)
+          for value in [*srv.spec.get("args", []), *srv.spec.get("env", {}).values(),
+                        os.path.dirname(os.path.dirname(srv.spec.get("command", "")))]),
+      str(srv and srv.spec))
 rows = app._plugin_rows(decl)
 check("the trust screen lists the declared hooks and says what is not used",
       any("echo b" in v for _, v in rows) and any(k == "not used here" for k, _ in rows), str(rows))
@@ -301,5 +310,4 @@ check("so is a plugin name's", odd.name == "evil^Mname", odd.name)
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 # Without this the suite, which goes by the exit code, never sees a failure here.
-sys.exit(1 if failures else 0)
 sys.exit(1 if failures else 0)

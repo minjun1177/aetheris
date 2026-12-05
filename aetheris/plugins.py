@@ -158,9 +158,16 @@ def state(plugin: Plugin) -> str:
     """problem | off | untrusted | on."""
     if plugin.problem:
         return "problem"
-    if not plugin.enabled or trust.plugin_decision(plugin.key) is False:
+    decision = trust.plugin_decision(plugin.key)
+    if decision is None and trust.plugin_decision(
+            f"plugin:{plugin.name}@{plugin.version}") is False:
+        # A "no" saved before the folder was part of the key (1.3) still
+        # holds - the key changing must not ask again what was refused. Only
+        # a "no": a "yes" under the old key is exactly what a twin inherited.
+        decision = False
+    if not plugin.enabled or decision is False:
         return "off"
-    return "on" if trust.plugin_decision(plugin.key) is True else "untrusted"
+    return "on" if decision is True else "untrusted"
 
 
 def active() -> list[Plugin]:
