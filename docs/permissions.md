@@ -78,6 +78,13 @@ with `..` resolved and a symlink followed. So `write_file(*/.env)` denies
 allow `src/../../etc/passwd`. A call that names two paths - `copy_file`,
 `move_file` - is allowed only when both are.
 
+A **deny** on a tool that writes a file's content (`write_file`, `edit_file`,
+`multi_edit`, `edit_notebook`, `copy_file`) holds for every tool that writes
+it: `deny write_file(*/.env)` also stops `copy_file`, `move_file` and
+`edit_notebook` from putting anything at `.env`, and from copying it away. An
+allow stays on the tool it names. On Windows and macOS a path is compared
+without regard to case, as their file systems do by default.
+
 **Reading outside the project asks.** `read_file`, `list_dir`, `view_image` and
 the code-structure tools read anything in the working directory without a
 question; a path outside it (`~/.ssh`, another project) gets an approval prompt

@@ -265,9 +265,31 @@ for tool, args in (("delete_file", {"filepath": "src/a.py"}),
                    ("move_file", {"src": "src/a.py", "dst": "src/b.py"})):
     check(f"an Edit allow does not wave {tool} through",
           permissions.decide(tool, args)[0] == "ask", permissions.decide(tool, args))
-check("a native edit_file rule stays narrow",
-      permissions.matches("edit_file(src/*)", "write_file", "src/a.py") is False)
+check("a native edit_file allow stays narrow",
+      permissions.matches("edit_file(src/*)", "write_file", "src/a.py", granting=True) is False)
 permissions._loaded = False
+
+print("\n--- a native deny on writing a file holds for every tool that writes it ---")
+load({"deny": ["write_file(*/.env)"]})
+for tool, args in (("copy_file", {"src": "a.txt", "dst": "/p/.env"}),
+                   ("move_file", {"src": "a.txt", "dst": "/p/.env"}),
+                   ("edit_file", {"filepath": "/p/.env"}),
+                   ("edit_notebook", {"filepath": "/p/.env"})):
+    check(f"deny write_file(*/.env) stops {tool}", verdict(tool, **args) == "deny",
+          permissions.decide(tool, args))
+load({"deny": ["edit_file(*.ipynb)"]})
+check("deny edit_file stops edit_notebook", verdict("edit_notebook", filepath="n.ipynb") == "deny")
+load({"deny": ["delete_file(keep.txt)"]})
+check("a delete deny is not widened into an edit deny",
+      verdict("write_file", filepath="keep.txt") == "ask")
+
+print("\n--- `:*` is Bash's prefix form only ---")
+load({"deny": ["WebFetch(domain:*)"]})
+check("WebFetch(domain:*) denies every host", verdict("get_url", url="https://example.com/x") == "deny")
+
+if sys.platform == "darwin":
+    load({"deny": ["write_file(*/.env)"]})
+    check("macOS: a deny is not dodged by case", verdict("write_file", filepath="/p/.ENV") == "deny")
 
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

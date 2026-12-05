@@ -29,6 +29,7 @@ always count: a rule that can only refuse more is safe to take from anyone.
 
 import json
 import os
+import sys
 from fnmatch import fnmatch
 
 from aetheris import atomic
@@ -262,7 +263,10 @@ def _path_arguments(arguments: dict) -> list:
 
 def _normalise(text: str) -> str:
     # Rules are written with forward slashes; Windows paths arrive with both.
-    return text.replace("\\", "/").casefold() if os.name == "nt" else text.replace("\\", "/")
+    # Case is folded where the file system ignores it by default - macOS too,
+    # or `deny write_file(*/.env)` let `.ENV`, the same file, through.
+    text = text.replace("\\", "/")
+    return text.casefold() if os.name == "nt" or sys.platform == "darwin" else text
 
 
 # What a Claude Code rule name stands for here: Claude's `Edit(...)` is about
@@ -278,6 +282,12 @@ _CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
 # Claude Code has no tool that deletes a file, so its `Edit` allow never meant
 # "may delete": a copied deny covers removing a file, a copied allow does not.
 _REMOVING = ("delete_file", "move_file")
+# A deny on one of these is about the file, whichever tool writes it:
+# `deny write_file(*/.env)` let `copy_file` and `move_file` put a file there,
+# and `deny edit_file(...)` let `edit_notebook` change one. An allow stays on
+# the tool it names. `delete_file` and `move_file` are left out: denying a
+# removal is not denying an edit.
+_WRITES_CONTENT = ("write_file", "edit_file", "multi_edit", "edit_notebook", "copy_file")
 
 
 def _anchor(source: str):
@@ -310,8 +320,10 @@ def _split_rule(rule: str, anchor: str = None) -> tuple[str, str]:
     pattern = pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
     if written in _CLAUDE_GROUPS:
         pattern = _claude_path(pattern, anchor)
-    if pattern.endswith(":*"):
+    if pattern.endswith(":*") and name == "run_cmd":
         # Claude's older prefix form: `Bash(rm:*)` is "rm, with or without arguments".
+        # Only there: `WebFetch(domain:*)` stripped to `domain` matched nothing,
+        # and a deny that matches nothing is silently no deny at all.
         pattern = pattern[:-2].rstrip()
         if any(c in pattern for c in "*?["):
             pattern += "*"
@@ -402,6 +414,8 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
     `anchor` is where a Claude-style `/p` starts (see `_anchor`)."""
     name, pattern = _split_rule(rule, anchor)
     names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
+    if not granting and name in _WRITES_CONTENT:
+        names = _WRITING
     if granting and len(names) > 1:
         names = tuple(each for each in names if each not in _REMOVING)
     if not any(fnmatch(_normalise(tool), _normalise(each)) for each in names):
