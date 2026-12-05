@@ -54,12 +54,16 @@ def check(paths: list) -> str:
         if argv is None:
             continue
         try:
-            done = subprocess.run(argv, capture_output=True, text=True,
-                                  errors="replace", stdin=subprocess.DEVNULL,
-                                  timeout=max(1, int(config.LINT_TIMEOUT)),
-                                  cwd=os.path.dirname(os.path.abspath(path)) or None)
+            # As auto-verify runs: in the sandbox when it is on, and without the
+            # provider keys - the linter reads files the model just wrote.
+            from aetheris import providers, sandbox
+            done = sandbox.run(argv, capture_output=True, text=True,
+                               errors="replace", stdin=subprocess.DEVNULL,
+                               timeout=max(1, int(config.LINT_TIMEOUT)),
+                               env=providers.child_environment(),
+                               cwd=os.path.dirname(os.path.abspath(path)) or None)
         except (OSError, subprocess.TimeoutExpired):
-            continue
+            continue                    # sandbox.Unavailable among them: no lint, no bare run
         if done.returncode == 0:
             continue
         text = _ANSI.sub("", (done.stdout + done.stderr)).strip()

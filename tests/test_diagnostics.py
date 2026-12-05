@@ -51,6 +51,22 @@ config.LINT_OUTPUT_CHARS = 200
 long = diagnostics.check(["bad.py"] * 20)
 check("the output is capped", len(long) < 600 and "cut" in long, len(long))
 
+# The linter reads what the model wrote: it gets no provider key, and goes
+# through the sandbox like auto-verify does.
+os.environ["OPENAI_API_KEY"] = "sk-not-for-linters-1234567890"
+leak = "import os, sys; print('KEY=' + os.environ.get('OPENAI_API_KEY', '')); sys.exit(1)"
+diagnostics.LINTERS = {".py": ((sys.executable, "-c", leak, "{path}"),)}
+said = diagnostics.check(["good.py"])
+check("the linter does not get the provider keys", "KEY=" in said and "sk-not-for" not in said, said)
+from aetheris import sandbox  # noqa: E402
+ran = []
+real_run = sandbox.run
+sandbox.run = lambda *a, **k: ran.append(a) or real_run(*a, **k)
+diagnostics.check(["good.py"])
+sandbox.run = real_run
+check("and runs through sandbox.run", len(ran) == 1, str(ran))
+del os.environ["OPENAI_API_KEY"]
+
 diagnostics.LINTERS = {".py": (("no-such-linter-xyz", "{path}"),)}
 check("a linter that is not installed is skipped", diagnostics.check(["bad.py"]) == "")
 
