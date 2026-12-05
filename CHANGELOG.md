@@ -47,7 +47,9 @@ own, and out to a package of its own only when someone needs it there.
   `.claude/agents/` and `~/.claude/agents/` (`tools`, `model`), and a plugin -
   Claude Code's installed ones or a folder added with `/plugin add` - brings
   its skills, commands, agents, hooks and MCP servers. Nothing of a plugin is
-  used until you say yes to it, and a new version is asked about again. At a
+  used until you say yes to it, and a new version or another folder is asked
+  about again - so a plugin trusted under 1.3 is asked once more, while one
+  refused then stays refused (`/plugin` says so). At a
   terminal every undecided plugin and project file is one checklist: the
   arrows move, Space checks, `a` checks them all, Enter on Approve decides.
   The welcome's skills row is cut to the terminal's width (`+5 more`).
@@ -62,7 +64,9 @@ own, and out to a package of its own only when someone needs it there.
   `Edit(/src/**)`, `Read(~/.ssh/**)` and `WebFetch(domain:example.com)` mean
   here what they mean there: `:*` is a prefix, `Edit` covers every tool that
   writes, `//`, `~/` and `/` anchor a path, and a domain is matched against
-  the host. Hooks are told the current tool names (`Agent`, `TaskStop`) and a
+  the host. A native write deny such as `write_file(*/.env)` now also holds
+  for `copy_file`, `move_file` and `edit_notebook`, but not `delete_file`:
+  add `delete_file(...)` to stop a removal. Hooks are told the current tool names (`Agent`, `TaskStop`) and a
   matcher with an old one (`Task`, `KillShell`) still matches.
 - **A sandbox for what the model runs.** `/set SANDBOX on` confines
   `run_cmd`, `run_python` and auto-verify: writes only in the project, the
