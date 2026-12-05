@@ -59,6 +59,15 @@ def writes_then_fails(argv, **kwargs):
     return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"")
 
 
+seen_argv = []
+quoted_dir = tempfile.mkdtemp(prefix="clip-o'brien-")
+clipimage.grab(quoted_dir, runner=lambda argv, **k: seen_argv.append(argv) or
+               subprocess.CompletedProcess(argv, 1, b"", b""),
+               candidates=[["powershell", "-Command", "$i.Save('" + clipimage.OUT + "')"]])
+check("a ' in the path is doubled inside PowerShell's quotes",
+      seen_argv and "o''brien" in seen_argv[0][-1] and "o'brien" not in seen_argv[0][-1].replace("''", ""),
+      str(seen_argv))
+
 left_dir = tempfile.mkdtemp(prefix="clip-left-")
 clipimage.grab(left_dir, runner=writes_then_fails, candidates=[["fake", clipimage.OUT]])
 check("a reader that fails after writing leaves no file behind", os.listdir(left_dir) == [],

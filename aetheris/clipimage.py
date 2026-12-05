@@ -99,7 +99,11 @@ def grab(directory: str, runner=None, candidates=None) -> str:
     path = os.path.join(directory, f"clip-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
                                    f"-{time.monotonic_ns() % 100000}.png")
     for argv in candidates:
-        argv = [part.replace(OUT, path) for part in argv]
+        # OUT sits in a single-quoted PowerShell string, where `'` is written
+        # `''`: a home like C:\Users\O'Brien ended the string early.
+        quoted = path.replace("'", "''") if os.path.basename(argv[0]).lower().startswith(
+            ("powershell", "pwsh")) else path
+        argv = [part.replace(OUT, quoted) for part in argv]
         try:
             done = runner(argv, capture_output=True, timeout=TIMEOUT)
         except (OSError, subprocess.SubprocessError):
