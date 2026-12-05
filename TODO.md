@@ -91,6 +91,7 @@ Tools, permissions, checkpoints
 * [ ] `/sessions <word>` parses every session file per query, on the UI thread
 
 Sandbox and git
+* [ ] `sandbox.local_sockets()` walks `/run` and globs the home on every wrapped command; cache with a short TTL
 * [ ] Only `TMPDIR` (or `TEMP` on Windows) is pointed at the sandbox's temp dir; set `TMP`/`TEMP` too
 * [ ] SBPL string escaping handles `\` and `"` only; a newline in a path breaks the profile (fails closed)
 * [ ] The "may be the sandbox" hint fires on everyday errors and disappears when there is no output
@@ -114,7 +115,8 @@ MCP and OAuth
 * [ ] Refresh: the expiry check is outside the lock (a single-use refresh token makes the second caller ask to log in again), and the network call holds the global lock
 * [ ] `mcp-oauth.json` has a thread lock only; two processes overwrite each other's logins
 * [ ] A malformed authorization server reply raises `ValueError`/`AttributeError`, not `OAuthError`
-* [ ] `canonical()` does not drop default ports (`https://h:443/mcp` vs `https://h/mcp`)
+* [ ] `canonical()` and `_origin()` (mcp_oauth, mcp_client) do not drop default ports, so `https://h:443` is another origin than `https://h`
+* [ ] OAuth discovery no longer follows redirects or another origin's metadata: say which URL refused and why, so a server that moved its `.well-known` is diagnosable
 * [ ] The `sse` transport never sends the stored OAuth token
 * [ ] A refresh that fails mid-session with 401 does not mark the server as needing login in `/mcp`
 
