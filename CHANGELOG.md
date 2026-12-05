@@ -66,8 +66,9 @@ own, and out to a package of its own only when someone needs it there.
   writes, `//`, `~/` and `/` anchor a path, and a domain is matched against
   the host. A native write deny such as `write_file(*/.env)` now also holds
   for `copy_file`, `move_file` and `edit_notebook`, but not `delete_file`:
-  add `delete_file(...)` to stop a removal. Hooks are told the current tool names (`Agent`, `TaskStop`) and a
-  matcher with an old one (`Task`, `KillShell`) still matches.
+  add `delete_file(...)` to stop a removal. Hooks are told the current tool
+  names (`Agent`, `TaskStop`) and a matcher with an old one (`Task`,
+  `KillShell`) still matches.
 - **A sandbox for what the model runs.** `/set SANDBOX on` confines
   `run_cmd`, `run_python` and auto-verify: writes only in the project, the
   `/add-dir` directories and a scratch dir, and no network unless
