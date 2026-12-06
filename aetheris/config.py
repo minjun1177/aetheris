@@ -818,6 +818,7 @@ SIDEBAR = True
 SIDEBAR_WIDTH = 42
 SIDEBAR_MIN_COLUMNS = 121
 SIDEBAR_MIN_ROWS = 20
+_sidebar_held = False         # off while startup asks and connects (`sidebar.hold`)
 
 
 def sidebar_capable() -> bool:
@@ -838,7 +839,7 @@ def sidebar_capable() -> bool:
 
 def sidebar_shown(size=None) -> bool:
     """Whether the panel is on screen at `size` (the terminal's, by default)."""
-    if not SIDEBAR or not sidebar_capable():
+    if not SIDEBAR or _sidebar_held or not sidebar_capable():
         return False
     try:
         size = size or shutil.get_terminal_size()

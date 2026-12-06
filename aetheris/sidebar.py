@@ -447,6 +447,34 @@ def _erase_on_exit() -> None:
             pass
 
 
+_held_from = 0
+
+
+def hold() -> None:
+    """No panel while startup asks about trust and connects its MCP servers:
+    those rows are long, and are read once, at the terminal's full width."""
+    global _held_from
+    from aetheris import screen
+    config._sidebar_held = True
+    _held_from = screen.ledger.count
+
+
+def release() -> None:
+    """The panel from here on. What startup printed while it was held is
+    scrolled into the scrollback first, whole, so the panel is not drawn over
+    rows that were laid out at the full width."""
+    if not config._sidebar_held:
+        return
+    config._sidebar_held = False
+    from aetheris import screen
+    size = _size()
+    if not config.sidebar_shown(size) or screen.ledger.count == _held_from:
+        return
+    with screen.ledger.lock:
+        sys.__stdout__.write("\n" * size.lines + "\033[H")
+        sys.__stdout__.flush()
+
+
 def start() -> None:
     """Keep the panel current while nothing else draws it. Once per process."""
     global _started

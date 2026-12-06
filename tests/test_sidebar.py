@@ -110,6 +110,27 @@ check("a long folder loses its start, not its branch",
       narrow.startswith("…") and narrow.endswith(":spike/sidebar") and len(narrow) <= 16, narrow)
 check("it stays when the panel is short", crowded[-1][1].endswith("sub:spike/sidebar"), str(crowded))
 
+print("--- held while startup asks ---")
+from aetheris import screen                    # noqa: E402
+sidebar.hold()
+check("not shown while held", not config.sidebar_shown(os.terminal_size((200, 40))))
+check("the transcript at the full width while held",
+      config.tw() == os.get_terminal_size().columns if sys.stdout.isatty() else True)
+written = []
+real_out = sys.__stdout__
+sys.__stdout__ = type("Out", (), {"write": lambda self, t: written.append(t), "flush": lambda self: None})()
+sidebar.release()
+sys.__stdout__ = real_out
+check("shown again once released", config.sidebar_shown(os.terminal_size((200, 40))))
+check("nothing scrolled when nothing was printed", written == [], repr(written))
+sidebar.hold()
+screen.ledger.feed("asked something\n")
+sys.__stdout__ = type("Out", (), {"write": lambda self, t: written.append(t), "flush": lambda self: None})()
+sidebar._size = lambda: os.terminal_size((200, 25))
+sidebar.release()
+sys.__stdout__ = real_out
+check("what was printed is scrolled off first", written == ["\n" * 25 + "\033[H"], repr(written))
+
 print("--- taken off once it no longer fits ---")
 sidebar._size = lambda: os.terminal_size((121, 3))
 sidebar.paint()
