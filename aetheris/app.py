@@ -41,6 +41,7 @@ from aetheris import mentions
 from aetheris import modes
 from aetheris import todos
 from aetheris import statusline
+from aetheris import sidebar
 from aetheris import transcript
 from aetheris import update
 from aetheris import tui
@@ -4070,6 +4071,7 @@ async def main(resume_id: str = "") -> None:
         os.system("")
 
     screen.install()
+    sidebar.start()
     print("\033[2J\033[H", end="")
     global _session_start_head
     _session_start_head = git_ops.head()
@@ -4135,6 +4137,7 @@ async def main(resume_id: str = "") -> None:
     give_back_ctrl_c = _own_ctrl_c()
     chat = _Chat(messages, current_session_id, mcp_servers_in_prompt)
     statusline.info = lambda: _status_info(chat)
+    sidebar.info = statusline.info
 
     while True:
         if _deferred_interrupt:

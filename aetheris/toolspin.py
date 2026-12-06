@@ -16,11 +16,11 @@ Two rules keep it from ever getting in the way:
 """
 
 import re
-import shutil
 import sys
 import threading
 from contextlib import contextmanager
 
+from aetheris import config
 from aetheris.config import S
 
 DELAY = 0.3
@@ -124,7 +124,7 @@ class _Spinner:
         self.drawn = False
 
     def _line(self, frame: str) -> str:
-        width = shutil.get_terminal_size((80, 24)).columns
+        width = config.tw()
         room = max(0, width - len(frame) - len(self.word) - 8)
         detail = self.detail if len(self.detail) <= room else self.detail[:max(0, room - 1)] + "…"
         return f"\r  {S.ACCENT}{frame}{S.R} {self.word}  {S.GRAY}{detail}{S.R}\033[K"

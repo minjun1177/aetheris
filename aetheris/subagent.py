@@ -28,10 +28,12 @@ delegated precisely so they would not have to watch it.
 import asyncio
 import os
 import threading
+import time
 
 from aetheris import config
 from aetheris import images
 from aetheris import providers
+from aetheris import sidebar
 from aetheris import toolspec
 from aetheris.config import S, _hr
 from aetheris.systemprompt import tool_rules
@@ -322,7 +324,12 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
     try:
         if tree is not None:
             os.chdir(tree.path)
-        report = _run_off_thread(task, context, depth + 1, model, persona, allowed)
+        working = {"model": label, "task": task.splitlines()[0], "since": time.monotonic()}
+        sidebar.RUNNING.append(working)
+        try:
+            report = _run_off_thread(task, context, depth + 1, model, persona, allowed)
+        finally:
+            sidebar.RUNNING.remove(working)
     finally:
         os.chdir(here)
         config.SUBAGENT_DEPTH = depth

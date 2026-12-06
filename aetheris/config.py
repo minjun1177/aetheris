@@ -811,14 +811,50 @@ class speaking:
 
 _WIDTH_OVERRIDE = 0          # set by `narrowed`; 0 means the terminal's own
 
+# The panel on the right (`sidebar.py`): shown only on a terminal at least this
+# big, and only on one that can be drawn on by position (`sidebar_capable`).
+SIDEBAR = True
+SIDEBAR_WIDTH = 32
+SIDEBAR_MIN_COLUMNS = 120
+SIDEBAR_MIN_ROWS = 20
+
+
+def sidebar_capable() -> bool:
+    """A terminal the panel can be drawn on: a real one, and not a legacy console.
+
+    The Windows console before Windows Terminal (no `WT_SESSION`) and `dumb`
+    terminals get no panel at all rather than a broken one.
+    """
+    if os.environ.get("TERM", "") == "dumb":
+        return False
+    if CURRENT_OS == "Windows" and not os.environ.get("WT_SESSION"):
+        return False
+    try:
+        return os.isatty(1)
+    except Exception:
+        return False
+
+
+def sidebar_shown(size=None) -> bool:
+    """Whether the panel is on screen at `size` (the terminal's, by default)."""
+    if not SIDEBAR or not sidebar_capable():
+        return False
+    try:
+        size = size or shutil.get_terminal_size()
+    except Exception:
+        return False
+    return size.columns >= SIDEBAR_MIN_COLUMNS and size.lines >= SIDEBAR_MIN_ROWS
+
 
 def tw() -> int:
+    """Columns the transcript is laid out in: the terminal's, less the panel."""
     if _WIDTH_OVERRIDE > 0:
         return _WIDTH_OVERRIDE
     try:
-        return shutil.get_terminal_size().columns
+        size = shutil.get_terminal_size()
     except Exception:
         return 80
+    return size.columns - SIDEBAR_WIDTH if sidebar_shown(size) else size.columns
 
 
 class narrowed:
