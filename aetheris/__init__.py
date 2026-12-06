@@ -12,7 +12,7 @@ harness's implementation and changes when the harness needs it to.
 
 from typing import TYPE_CHECKING
 
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 
 __all__ = ["MCPError", "MCPServer", "ShellSession", "start_shell"]
 

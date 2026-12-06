@@ -32,7 +32,7 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
-## Unreleased
+## 1.4.0 - 2026-12-06
 
 - **Claude Code's hooks run here.** A `"hooks"` object in
   `~/.claude/settings.json`, a trusted `.claude/settings.json` or
