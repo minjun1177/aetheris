@@ -61,6 +61,7 @@ _live: list = []              # prompt_toolkit applications running now
 _started = False
 _last = None
 _drawn = False                # whether a panel may be on screen to erase
+_drawn_at = 0                 # the column it was drawn from
 
 SYNC_ON, SYNC_OFF = "\033[?2026h", "\033[?2026l"   # drawn in one frame where supported
 
@@ -132,33 +133,30 @@ def lines(height: int, width: int) -> list:
         rows.append((S.MUTED, f"{_tokens(used)} tokens"))
     rows.append(("", ""))
 
+    # Todo and sub-agents come and go: a section only while it has something.
     items = list(config.TODOS)
-    left = sum(1 for item in items if not item.get("done"))
-    rows.append((S.INFO, f"Todo  {len(items) - left}/{len(items)}" if items else "Todo"))
-    if attacca is not None and not items:
-        # Its `todo_change` events are only kept so far (`attacca.TODO_LOG`).
-        rows.append((S.MUTED, "not shown for Attacca yet"))
-    elif not items:
-        rows.append((S.MUTED, "nothing yet"))
-    for item in items:
-        done = item.get("done")
-        rows.append((S.MUTED if done else S.WHITE,
-                     f"{'✓' if done else '○'} {item.get('text', '')}"))
-    rows.append(("", ""))
+    if items:
+        left = sum(1 for item in items if not item.get("done"))
+        rows.append((S.INFO, f"Todo  {len(items) - left}/{len(items)}"))
+        for item in items:
+            done = item.get("done")
+            rows.append((S.MUTED if done else S.WHITE,
+                         f"{'✓' if done else '○'} {item.get('text', '')}"))
+        rows.append(("", ""))
 
-    rows.append((S.PURPLE, f"Sub-agents  {len(RUNNING)}" if RUNNING else "Sub-agents"))
-    if not RUNNING:
-        rows.append((S.MUTED, "none at work"))
-    now = time.monotonic()
-    for agent in list(RUNNING):
-        rows.append((S.GRAY, f"● {agent['model']}  {int(now - agent['since'])}s"))
-        rows.append((S.MUTED, f"  {agent['task']}"))
+    if RUNNING:
+        rows.append((S.PURPLE, f"Sub-agents  {len(RUNNING)}"))
+        now = time.monotonic()
+        for agent in list(RUNNING):
+            rows.append((S.GRAY, f"● {agent['model']}  {int(now - agent['since'])}s"))
+            rows.append((S.MUTED, f"  {agent['task']}"))
+        rows.append(("", ""))
     return rows[:height]
 
 
 def paint() -> str:
     """The panel, drawn at its place, with the cursor put back where it was."""
-    global _drawn
+    global _drawn, _drawn_at
     size = _size()
     inner = config.SIDEBAR_WIDTH - 3        # the rule, a space, and the last column left free
     x = size.columns - config.SIDEBAR_WIDTH + 1
@@ -168,7 +166,7 @@ def paint() -> str:
         style, text = shown[row] if row < len(shown) else ("", "")
         out.append(f"\033[{row + 1};{x}H\033[0m{S.MUTED}│{S.R} {style}{_clip(text, inner)}{S.R}")
     out.append("\0338")
-    _drawn = True
+    _drawn, _drawn_at = True, x
     return "".join(out)
 
 
@@ -177,6 +175,24 @@ def clear(size=None) -> str:
     size = size or _size()
     x = size.columns - config.SIDEBAR_WIDTH + 1
     return "\0337" + "".join(f"\033[{row + 1};{x}H\033[K" for row in range(size.lines)) + "\0338"
+
+
+def withdraw() -> str:
+    """The panel last drawn erased, once it is no longer shown.
+
+    Narrowing the terminal by a column or two leaves most of it on screen: the
+    columns it stood in are erased where it was drawn, which on a terminal now
+    too small for it is still beside the transcript, not over it.
+    """
+    global _drawn
+    if not _drawn:
+        return ""
+    _drawn = False
+    size = _size()
+    if _drawn_at > size.columns:
+        return ""                 # cut off with the columns it stood in
+    return "\0337" + "".join(f"\033[{row + 1};{_drawn_at}H\033[K"
+                              for row in range(size.lines)) + "\0338"
 
 
 def _prompt_open() -> bool:
@@ -234,6 +250,9 @@ def _hook() -> None:
         narrow(self.output)
         shown = config.sidebar_shown()
         if not shown:
+            gone = withdraw()
+            if gone:
+                self.output.write_raw(gone)
             return render(self, app, layout, is_done)
         self.output.write_raw(SYNC_ON + clear())
         try:
@@ -260,6 +279,15 @@ def _tick() -> None:
         try:
             if not config.sidebar_shown():
                 _last = None
+                if _drawn:
+                    if _prompt_open():
+                        for app in list(_live):
+                            app.invalidate()      # the render takes it off
+                    else:
+                        from aetheris import screen
+                        with screen.ledger.lock:
+                            sys.__stdout__.write(withdraw())
+                            sys.__stdout__.flush()
                 continue
             size = _size()
             now = lines(size.lines, config.SIDEBAR_WIDTH - 3)

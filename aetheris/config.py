@@ -813,9 +813,10 @@ _WIDTH_OVERRIDE = 0          # set by `narrowed`; 0 means the terminal's own
 
 # The panel on the right (`sidebar.py`): shown only on a terminal at least this
 # big, and only on one that can be drawn on by position (`sidebar_capable`).
+# Width and threshold follow opencode's: 42 columns, on a terminal wider than 120.
 SIDEBAR = True
-SIDEBAR_WIDTH = 32
-SIDEBAR_MIN_COLUMNS = 120
+SIDEBAR_WIDTH = 42
+SIDEBAR_MIN_COLUMNS = 121
 SIDEBAR_MIN_ROWS = 20
 
 
