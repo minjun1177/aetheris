@@ -32,8 +32,28 @@ from aetheris.config import S
 REFRESH = 1.0                 # seconds between looks at what the panel shows
 
 # Sub-agents at work, oldest first: {"model", "task", "since"}. Kept by
-# `subagent.run`.
+# `subagent.run`, and for the ones Attacca's agent delegates to, by
+# `attacca_agent` (those also carry the event's "key").
 RUNNING: list = []
+
+
+def attacca_agent(key, task: str, status: str) -> None:
+    """A `subagent_update` from Attacca: listed while running, dropped once over."""
+    known = next((agent for agent in RUNNING if agent.get("key") == key), None)
+    if status != "running":
+        if known is not None:
+            RUNNING.remove(known)
+        return
+    if known is None:
+        RUNNING.append({"key": key, "model": "Attacca", "task": task or "sub-agent",
+                        "since": time.monotonic()})
+    else:
+        known["task"] = task or known["task"]
+
+
+def forget_attacca_agents() -> None:
+    """The turn is over: none of its delegations is still running."""
+    RUNNING[:] = [agent for agent in RUNNING if "key" not in agent]
 
 # Set by `app`: what the session looks like (`app._status_info`).
 info = lambda: {}             # noqa: E731
@@ -65,6 +85,18 @@ def _tokens(n) -> str:
     return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
 
+def _attacca_usage():
+    """Attacca's own count when it drives the turns ({} until its first), or None."""
+    try:
+        from aetheris import providers
+        if not getattr(providers.current(), "drives_turns", False):
+            return None
+    except Exception:
+        return None
+    attacca = sys.modules.get("aetheris.attacca")     # never imported just for this
+    return dict(getattr(attacca, "last_usage", {}) or {})
+
+
 def lines(height: int, width: int) -> list:
     """What the panel shows, one (style, text) per row, at most `height` rows."""
     state = {}
@@ -78,9 +110,18 @@ def lines(height: int, width: int) -> list:
         rows.append((S.MUTED, f"{model} · {state.get('mode', '')}".rstrip(" ·")))
     rows.append(("", ""))
 
-    used, window = int(state.get("used_tokens") or 0), int(state.get("window") or 0)
     rows.append((S.INFO, "Context"))
-    if window:
+    attacca = _attacca_usage()
+    used, window = int(state.get("used_tokens") or 0), int(state.get("window") or 0)
+    if attacca is not None:
+        # Attacca counts the session itself; what is held here is not it.
+        if not attacca:
+            rows.append((S.MUTED, "after the first turn"))
+        if attacca.get("context_tokens") is not None:
+            rows.append((S.GRAY, f"{_tokens(attacca['context_tokens'])} tokens in context"))
+        if attacca.get("credits_used"):
+            rows.append((S.GRAY, f"credits used {attacca['credits_used']}"))
+    elif window:
         share = min(1.0, used / window)
         bar = width - 6
         filled = round(share * bar)
@@ -94,7 +135,10 @@ def lines(height: int, width: int) -> list:
     items = list(config.TODOS)
     left = sum(1 for item in items if not item.get("done"))
     rows.append((S.INFO, f"Todo  {len(items) - left}/{len(items)}" if items else "Todo"))
-    if not items:
+    if attacca is not None and not items:
+        # Its `todo_change` events are only kept so far (`attacca.TODO_LOG`).
+        rows.append((S.MUTED, "not shown for Attacca yet"))
+    elif not items:
         rows.append((S.MUTED, "nothing yet"))
     for item in items:
         done = item.get("done")

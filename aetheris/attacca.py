@@ -39,7 +39,7 @@ import socket
 import threading
 import time
 
-from aetheris import config, providers, zyris
+from aetheris import config, providers, sidebar, zyris
 from aetheris.tui import S
 
 NAME = "attacca"
@@ -1006,11 +1006,14 @@ def _event(turn: Turn, event: dict) -> bool:
         # Anything but the two endings is still running: saying "done" over
         # work that is going on is the one mistake worth avoiding here.
         status = {"completed": "done", "failed": "failed"}.get(payload.get("status"), "running")
+        sidebar.attacca_agent(key, summary, status)
         if summary and _once(turn, ("subagent", key), status):
             colour = S.ERR if status == "failed" else S.MUTED
             turn.notices.append(f"  {colour}↳ sub-agent {status}:{S.R} {S.GRAY}{summary}{S.R}")
             return True
         return False
+    if kind == "todo_change":
+        _keep_todo_change(payload)
     # chat_system, recall, todo_change: the model's own bookkeeping.
     return False
 
@@ -1247,6 +1250,7 @@ async def run_turn(messages: list) -> str:
         turn.stop = True
         turn.released.wait(1.0)       # so the cursor below is the last one read
         current_turn = None
+        sidebar.forget_attacca_agents()
         if turn.stream is not None:
             turn.stream.cancel()
         if turn.cursor:
@@ -1620,6 +1624,7 @@ async def follow(messages: list) -> bool:
         turn.stop = True
         turn.released.wait(1.0)       # the segment's reader, off the stream
         current_turn = None
+        sidebar.forget_attacca_agents()
         if turn.cursor:
             config.ATTACCA_CURSOR = turn.cursor
         if turn.parked:
@@ -1871,6 +1876,31 @@ def account(live: zyris.Link, fresh: bool = False) -> dict:
     return seen
 
 
+# The latest `session_usage` answer, as `_report_usage` got it at a turn's end.
+last_usage: dict = {}
+
+# Where `todo_change` payloads are kept until their shape is known (nothing in
+# this repository says what one holds), and how many are kept.
+TODO_LOG = "attacca-todo-change.jsonl"
+TODO_LOG_LIMIT = 50
+
+
+def _keep_todo_change(payload) -> None:
+    """Append one `todo_change` payload to `TODO_LOG`, up to its limit."""
+    from aetheris import paths
+    try:
+        where = paths.state(TODO_LOG)
+        if os.path.exists(where):
+            with open(where, encoding="utf-8") as kept:
+                if sum(1 for _ in kept) >= TODO_LOG_LIMIT:
+                    return
+        paths.ensure_home()
+        with open(where, "a", encoding="utf-8") as log:
+            log.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+    except Exception:
+        pass                          # a sample not kept is not worth a turn
+
+
 def _usage(live: zyris.Link, session: str) -> dict:
     try:
         return live.call("attacca_api.session_usage", {"session_id": session},
@@ -1881,7 +1911,10 @@ def _usage(live: zyris.Link, session: str) -> dict:
 
 def _report_usage(live: zyris.Link, session: str) -> None:
     """What the session has cost, once per turn - Attacca counts per session."""
+    global last_usage
     usage = _usage(live, session)
+    if usage:
+        last_usage = dict(usage)      # for the sidebar, which must not ask the network
     # `ZUsage` (zyris-attacca): every field optional, credits a string because
     # the unit and precision are the deployment's business, not ours.
     parts = []
