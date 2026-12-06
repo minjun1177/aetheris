@@ -32,6 +32,7 @@ from aetheris import toolspin
 from aetheris import toolspec
 from aetheris import vault
 from aetheris import verify
+from aetheris import sidebar
 from aetheris import vm
 from aetheris.websearch import search_web as search_pipeline, strip_html
 
@@ -3918,6 +3919,7 @@ def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
     # pay for one run of the suite against the finished state, not three
     # against states it was halfway through. `llm_client` runs what is noted.
     verify.note_written(written)
+    sidebar.note_changed(written)
     # After the run, so a formatter sees the file as written; what a failing
     # hook printed travels with the result, since the call cannot be undone.
     said = hooks.after_tool(function_name, arguments, result)

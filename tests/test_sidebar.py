@@ -42,21 +42,73 @@ print("--- sections that come and go ---")
 config.TODOS = []
 sidebar.RUNNING[:] = []
 empty = shown()
-check("no todo section without items", not any(t.startswith("Todo") for t in empty), str(empty))
+check("no todo section without items", not any(t.startswith("Todo") for t in empty), str([t for t in empty if t]))
 check("no sub-agent section without one at work",
-      not any(t.startswith("Sub-agents") for t in empty), str(empty))
+      not any(t.startswith("Sub-agents") for t in empty), str([t for t in empty if t]))
 check("the context section is always there", "Context" in empty)
 
 config.TODOS = [{"text": "read the parser", "done": True}, {"text": "fix the bug", "done": False}]
 listed = shown()
-check("a todo section once there are items", "Todo  1/2" in listed, str(listed))
+check("a todo section once there are items", "Todo  1/2" in listed, str([t for t in listed if t]))
 check("its items listed", "✓ read the parser" in listed and "○ fix the bug" in listed)
 
 sidebar.attacca_agent("k1", "look around", "running")
 working = shown()
-check("a sub-agent section while one works", "Sub-agents  1" in working, str(working))
+check("a sub-agent section while one works", "Sub-agents  1" in working, str([t for t in working if t]))
 sidebar.attacca_agent("k1", "look around", "done")
 check("gone again when it is over", not any(t.startswith("Sub-agents") for t in shown()))
+
+print("--- what else is going on ---")
+import types                                   # noqa: E402
+from aetheris import background, mcp_client, shell_session   # noqa: E402
+
+quiet = shown()
+check("nothing else listed while nothing runs",
+      not any(t.startswith(("Background", "Shells", "MCP", "Changed files")) for t in quiet),
+      str([t for t in quiet if t]))
+
+background._jobs["b1"] = types.SimpleNamespace(running=True, seconds=75, command="npm run dev")
+background._jobs["b2"] = types.SimpleNamespace(running=False, seconds=3, command="ls")
+shell_session._sessions["s1"] = types.SimpleNamespace(alive=True, age=4, command="python -i")
+mcp_client._servers["docs"] = types.SimpleNamespace(name="docs", state="connected", www_authenticate="")
+mcp_client._servers["mail"] = types.SimpleNamespace(name="mail", state="failed", www_authenticate="Bearer")
+config.MCP_ENABLED = True
+busy = shown()
+check("a running background job", "Background  1" in busy and "● 1m15s  npm run dev" in busy,
+      str([t for t in busy if t]))
+check("a finished one is not", not any("  ls" in t for t in busy))
+check("a live interactive command", "Shells  1" in busy and "$ 4s  python -i" in busy)
+check("MCP servers and how each is doing",
+      "MCP" in busy and "● docs  connected" in busy and "● mail  sign in" in busy)
+background._jobs.clear()
+shell_session._sessions.clear()
+mcp_client._servers.clear()
+
+sidebar.note_changed(["a.py", "b.py", "a.py"])
+changed = shown()
+check("changed files, newest first, each once",
+      "Changed files  2" in changed and changed.index("a.py") < changed.index("b.py"),
+      str([t for t in changed if t]))
+sidebar.note_changed([f"f{n}.py" for n in range(10)])
+check("a long list counted past the newest", "+4 more" in shown())
+sidebar.CHANGED.clear()
+
+print("--- the folder at the bottom ---")
+here = tempfile.mkdtemp(prefix="sidebar-repo-")
+os.makedirs(os.path.join(here, ".git"))
+with open(os.path.join(here, ".git", "HEAD"), "w") as f:
+    f.write("ref: refs/heads/spike/sidebar\n")
+os.makedirs(os.path.join(here, "sub"))
+os.chdir(os.path.join(here, "sub"))
+bottom = sidebar.lines(30, config.SIDEBAR_WIDTH - 3)
+check("as many rows as asked for", len(bottom) == 30, str(len(bottom)))
+check("the last is the folder and its branch",
+      bottom[-1][1].endswith("sub:spike/sidebar"), bottom[-1][1])
+crowded = sidebar.lines(3, config.SIDEBAR_WIDTH - 3)
+narrow = sidebar.lines(5, 16)[-1][1]
+check("a long folder loses its start, not its branch",
+      narrow.startswith("…") and narrow.endswith(":spike/sidebar") and len(narrow) <= 16, narrow)
+check("it stays when the panel is short", crowded[-1][1].endswith("sub:spike/sidebar"), str(crowded))
 
 print("--- taken off once it no longer fits ---")
 sidebar._size = lambda: os.terminal_size((121, 3))

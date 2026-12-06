@@ -55,6 +55,20 @@ def forget_attacca_agents() -> None:
     """The turn is over: none of its delegations is still running."""
     RUNNING[:] = [agent for agent in RUNNING if "key" not in agent]
 
+
+# The files this conversation's tools changed, first change first. Kept by
+# `tools._after_tool`, emptied by `/clear`.
+CHANGED: list = []
+CHANGED_SHOWN = 8             # the newest this many listed, the rest counted
+
+
+def note_changed(paths) -> None:
+    for path in paths or []:
+        path = os.path.abspath(str(path))
+        if path in CHANGED:
+            CHANGED.remove(path)
+        CHANGED.append(path)
+
 # Set by `app`: what the session looks like (`app._status_info`).
 info = lambda: {}             # noqa: E731
 _live: list = []              # prompt_toolkit applications running now
@@ -96,6 +110,116 @@ def _attacca_usage():
         return None
     attacca = sys.modules.get("aetheris.attacca")     # never imported just for this
     return dict(getattr(attacca, "last_usage", {}) or {})
+
+
+def _shown_path(path: str) -> str:
+    try:
+        relative = os.path.relpath(path)
+    except ValueError:
+        relative = path           # another drive on Windows
+    if not relative.startswith(".."):
+        return relative
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
+
+def _ago(seconds: float) -> str:
+    seconds = int(seconds)
+    return f"{seconds}s" if seconds < 60 else f"{seconds // 60}m{seconds % 60:02d}s"
+
+
+def _mcp_rows() -> list:
+    """The MCP servers known so far, and how each is doing; none until loaded."""
+    mcp = sys.modules.get("aetheris.mcp_client")     # never loaded just for this
+    if mcp is None or not config.MCP_ENABLED:
+        return []
+    servers = list(getattr(mcp, "_servers", {}).values())
+    if not servers:
+        return []
+    label = {"connected": (S.OK, "connected"), "failed": (S.ERR, "error"),
+             "disabled": (S.MUTED, "disabled"), "idle": (S.MUTED, "not started")}
+    rows = [(S.INFO, "MCP")]
+    for server in servers:
+        style, said = label.get(server.state, (S.MUTED, server.state))
+        if server.state == "failed" and getattr(server, "www_authenticate", ""):
+            style, said = S.WARN, "sign in"
+        rows.append((style, f"● {server.name}  {said}"))
+    return rows + [("", "")]
+
+
+def _job_rows() -> list:
+    """Background jobs and live interactive commands, while they run."""
+    rows = []
+    background = sys.modules.get("aetheris.background")
+    jobs = [job for job in getattr(background, "_jobs", {}).values() if job.running] if background else []
+    if jobs:
+        rows.append((S.INFO, f"Background  {len(jobs)}"))
+        rows += [(S.GRAY, f"● {_ago(job.seconds)}  {job.command}") for job in jobs]
+        rows.append(("", ""))
+    shells = sys.modules.get("aetheris.shell_session")
+    live = [one for one in getattr(shells, "_sessions", {}).values() if one.alive] if shells else []
+    if live:
+        rows.append((S.INFO, f"Shells  {len(live)}"))
+        rows += [(S.GRAY, f"$ {_ago(one.age)}  {one.command}") for one in live]
+        rows.append(("", ""))
+    return rows
+
+
+def _changed_rows() -> list:
+    if not CHANGED:
+        return []
+    rows = [(S.INFO, f"Changed files  {len(CHANGED)}")]
+    rows += [(S.GRAY, _shown_path(path)) for path in CHANGED[-CHANGED_SHOWN:][::-1]]
+    if len(CHANGED) > CHANGED_SHOWN:
+        rows.append((S.MUTED, f"+{len(CHANGED) - CHANGED_SHOWN} more"))
+    return rows + [("", "")]
+
+
+_branch_cache = {"at": 0.0, "cwd": "", "branch": ""}
+
+
+def _branch() -> str:
+    """The checked-out branch, read from `.git/HEAD`; looked at every few seconds."""
+    now, cwd = time.monotonic(), os.getcwd()
+    if cwd == _branch_cache["cwd"] and now - _branch_cache["at"] < 5:
+        return _branch_cache["branch"]
+    branch, directory = "", cwd
+    while True:
+        dot_git = os.path.join(directory, ".git")
+        if os.path.exists(dot_git):
+            try:
+                if os.path.isfile(dot_git):        # a worktree: "gitdir: <path>"
+                    with open(dot_git, encoding="utf-8") as f:
+                        dot_git = os.path.join(directory, f.read().split(":", 1)[1].strip())
+                with open(os.path.join(dot_git, "HEAD"), encoding="utf-8") as f:
+                    head = f.read().strip()
+                branch = (head.split(":", 1)[1].strip().removeprefix("refs/heads/")
+                          if head.startswith("ref:") else head[:7])   # detached: the commit
+            except (OSError, IndexError):
+                pass
+            break
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+    _branch_cache.update(at=now, cwd=cwd, branch=branch)
+    return branch
+
+
+def _footer(width: int) -> str:
+    """Where the session works: the folder, and the git branch if there is one.
+
+    Too long, it loses its start rather than its end, which names the folder
+    and the branch.
+    """
+    cwd = os.getcwd()
+    home = os.path.expanduser("~")
+    shown = "~" + cwd[len(home):] if cwd == home or cwd.startswith(home + os.sep) else cwd
+    branch = _branch()
+    text = f"{shown}:{branch}" if branch else shown
+    while text and sum(config.cell_width(char) for char in text) > width:
+        text = "…" + text[2:]
+    return text
 
 
 def lines(height: int, width: int) -> list:
@@ -151,7 +275,16 @@ def lines(height: int, width: int) -> list:
             rows.append((S.GRAY, f"● {agent['model']}  {int(now - agent['since'])}s"))
             rows.append((S.MUTED, f"  {agent['task']}"))
         rows.append(("", ""))
-    return rows[:height]
+
+    for section in (_job_rows, _mcp_rows, _changed_rows):
+        try:
+            rows += section()
+        except Exception:
+            pass                  # a section that cannot be read is left out
+
+    # The folder at the bottom, as opencode has it; the sections give way to it.
+    body = rows[:max(0, height - 2)]
+    return body + [("", "")] * (height - 1 - len(body)) + [(S.MUTED, _footer(width))]
 
 
 def paint() -> str:

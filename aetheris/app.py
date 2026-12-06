@@ -2834,6 +2834,7 @@ async def _cmd_clear(chat, user_input: str, cmd: str):
     config.turn_index = 0
     config.LOADED_SKILLS.clear()
     config.TODOS.clear()
+    sidebar.CHANGED.clear()
     rewind.forget()
     transcript.reset()
     # The new conversation knows nothing of what the old one computed, so
