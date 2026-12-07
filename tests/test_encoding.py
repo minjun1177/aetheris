@@ -137,6 +137,21 @@ check("the prompt names the file it replaces",
 check("and says nothing of the kind for a new name",
       all(label != "replaces" for label, _ in shown_details[1]), shown_details[1])
 
+print("\n--- a path under the wrong key is refused before any prompt ---")
+asked = []
+tools._approval_prompt = lambda label, details, **_: asked.append(details) or True
+try:
+    for tool in ("write_file", "delete_file"):
+        result = tools.dispatch_tool(tool, {"path": os.path.join(folder, "elsewhere.txt"),
+                                            "content": "x"})
+        check(f"{tool} with no filepath says so", "No 'filepath' was given" in result,
+              result[:120])
+    result = tools.dispatch_tool("copy_file", {"src": new, "dst": "  "})
+    check("a blank destination too", "No 'dst' was given" in result, result[:120])
+finally:
+    tools._approval_prompt = real_prompt
+check("and nobody was asked to approve writing to no file", asked == [], asked)
+
 print("\n--- neither ---")
 noise = os.path.join(folder, "noise.bin.txt")
 with open(noise, "wb") as handle:
