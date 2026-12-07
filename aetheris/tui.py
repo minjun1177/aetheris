@@ -1426,8 +1426,10 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
             continue          # drawn in colour above the box (`tools._show_diff`)
         label_w = _disp_width(label)
         max_val = w - label_w - 5
-        val_display = value if len(value) <= max_val else value[:max_val - 3] + "..."
-        val_lines = val_display.split("\n")
+        # Wrapped, never cut: this box is what is being said yes to, and a long
+        # command cut to "..." hid its end - `&& rm -rf ...` included.
+        val_lines = [row for line in value.split("\n")
+                     for row in (config.wrap_cells(line, max_val) or [""])]
         first = True
         for vl in val_lines:
             vl_w = _disp_width(vl)
@@ -1451,7 +1453,10 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
               f"this runs - the model has not seen {'it' if len(filled) == 1 else 'them'}{S.R}")
 
     if rule:
-        print(f"  {S.MUTED}a = always allow {S.GRAY}{rule}{S.MUTED} (saved to .permissions.json){S.R}")
+        # A rule as long as the command it allows only says the box again.
+        named = (rule if len(rule) <= 60 and "\n" not in rule
+                 else f"{rule.split('(', 1)[0]}(…) for exactly what is above")
+        print(f"  {S.MUTED}a = always allow {S.GRAY}{named}{S.MUTED} (saved to .permissions.json){S.R}")
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}/{S.INFO}a{S.MUTED}]{S.R}"
     else:
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]{S.R}"

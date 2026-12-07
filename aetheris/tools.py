@@ -555,9 +555,8 @@ def handle_run_python(content: str, stdin: str = "", reset: bool = False) -> str
                 "run_python again with the Python in a <content> block right "
                 "after the JSON object.")
 
-    lines = code.strip().splitlines()
-    preview = "\n".join(lines[:6]) + ("\n..." if len(lines) > 6 else "")
-    details = [("code", preview), ("in", vm.scratch_dir())]
+    # All of it: the approval is for the code that runs, not its first lines.
+    details = [("code", code.strip()), ("in", vm.scratch_dir())]
     if stdin_text.strip():
         details.append(("input", stdin_text.replace("\n", " ⏎ ").strip()))
     if not _approval_prompt("Run Python", details, rule="run_python"):
