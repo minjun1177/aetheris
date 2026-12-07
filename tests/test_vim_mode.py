@@ -4,9 +4,13 @@ The prompt is the real one `app` builds, driven through a pipe: Esc then `0x`
 deletes the first character, Shift+Tab still cycles the permission mode in
 insert mode, and the toolbar names the vi state.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="vim_mode-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="vim-home-")

@@ -5,12 +5,16 @@ prompt is reached, and says why in a `[System]` result. A `post_tool` hook that
 fails adds what it printed to the result. A project's `.hooks.json` runs nothing
 until it is trusted, and no hook is handed this harness's API keys.
 """
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="hooks-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="hooks-home-")

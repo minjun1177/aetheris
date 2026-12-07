@@ -1,8 +1,12 @@
 """read_notebook and edit_notebook, through dispatch, on a real .ipynb file."""
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="notebook-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="nb-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

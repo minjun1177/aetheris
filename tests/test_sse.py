@@ -9,14 +9,18 @@ compressed stream is decoded, that decoding it has not made the reader wait for
 the end of the stream, and that the provider built on it answers.
 """
 import asyncio
+import atexit
 import http.server
 import json
 import os
+import shutil
 import socketserver
 import sys
 import tempfile
 import threading
 import zlib
+tempfile.tempdir = tempfile.mkdtemp(prefix="sse-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="sse-home-"))

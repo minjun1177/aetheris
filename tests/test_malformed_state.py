@@ -17,11 +17,15 @@ except to the user's own source files. The line endings came with it: a read
 through universal newlines and a write through `os.linesep` turns a whole file
 from Unix endings to Windows ones, so a one-line edit reads as a rewrite.
 """
+import atexit
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="malformed_state-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="malformed-home-"))

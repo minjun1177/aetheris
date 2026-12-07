@@ -5,10 +5,14 @@ claims worth making are about what git actually does. Two of them matter more
 than the rest: a commit takes *only* the files the tool named, and an undo
 refuses rather than destroying work it did not create.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="git_ops-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config

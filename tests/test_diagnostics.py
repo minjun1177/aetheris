@@ -4,9 +4,13 @@ linter's complaint attached; a clean one comes back as it was.
 The linter table is pinned to the syntax check, which every machine has, so
 the result does not depend on whether ruff or pyright happen to be installed.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="diagnostics-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="diag-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

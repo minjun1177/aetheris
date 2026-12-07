@@ -6,11 +6,15 @@ fails or prints escapes that move the cursor shows nothing harmful, and the
 line is re-run only when stale and redrawn only when it changed - never a
 loop that keeps the prompt busy.
 """
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="statusline-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="status-home-")

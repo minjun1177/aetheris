@@ -4,11 +4,15 @@ Before, it connected and said "run: ollama pull ..." - the one step of a local
 setup the harness could have done itself. The daemon is faked: what matters
 is what is asked, what is shown, and that the cached answers are dropped.
 """
+import atexit
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="pull-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="pull-home-")

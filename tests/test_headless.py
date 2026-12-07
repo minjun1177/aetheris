@@ -8,13 +8,17 @@ each ended, the prompt can arrive on stdin, and a failure is an exit status and
 an `error` field rather than a traceback in the middle of the output.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="headless-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

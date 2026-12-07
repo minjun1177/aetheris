@@ -4,11 +4,15 @@ What `search_in_file` cannot do: tell a definition from a call, a comment or a
 string, and say which class a method belongs to. The table is cached per file
 and must notice a file that changed.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="symbols-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="symbols-home-")

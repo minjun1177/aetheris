@@ -6,12 +6,16 @@ a file outside the sessions directory, and a rename moves the file to match
 its new title while the conversation open keeps its own.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="session_ops-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="sessionops-home-")

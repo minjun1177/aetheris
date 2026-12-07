@@ -6,15 +6,19 @@ flow runs for real: 401, metadata discovery, dynamic registration, PKCE,
 the loopback callback, the token exchange, the authorised connection - and a
 refresh when the access token is refused.
 """
+import atexit
 import base64
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+tempfile.tempdir = tempfile.mkdtemp(prefix="mcp_oauth-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="oauth-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

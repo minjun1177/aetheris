@@ -4,13 +4,17 @@ Against a real repository: the AI's commits are made by `dispatch_tool` as in
 a session, the person's own commit in between is not the AI's to show, and
 `/undo` takes a commit out of the list.
 """
+import atexit
 import contextlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="diff-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="diff-home-")

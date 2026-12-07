@@ -7,12 +7,15 @@ rewritten down to the one function asked about, the call made when none was
 wanted, the write before the read - and the fixture is checked to still have
 the bug the edit task asks to fix.
 """
+import atexit
 import importlib.util
 import json
 import os
 import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="bench-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("bench_run", os.path.join(ROOT, "bench", "run.py"))

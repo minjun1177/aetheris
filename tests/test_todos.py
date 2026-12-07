@@ -8,11 +8,15 @@ never lands in the stored conversation, and the list lives and dies with the
 session.
 """
 import asyncio
+import atexit
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="todos-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="todos-home-")

@@ -8,11 +8,14 @@ ways to narrow or widen it: a glob, and lines of context. ripgrep and the
 Python fallback must say the same thing, so both are run where ripgrep exists
 (on PATH, or named by AETHERIS_TEST_RG).
 """
+import atexit
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="search-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="search-home-"))

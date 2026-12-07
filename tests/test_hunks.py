@@ -3,9 +3,13 @@
 The prompt and the per-hunk question are replaced with scripted answers; the
 file on disk and the tool result are what is checked.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="hunks-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="hunks-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

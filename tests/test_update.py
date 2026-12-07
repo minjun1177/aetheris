@@ -7,13 +7,17 @@ runs at most once a day and says so once, `/update` asks before running
 anything, runs the command for how this copy was installed, and reports a
 failure with its output. PyPI and the installer are both stood in for.
 """
+import atexit
 import builtins
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="update-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="update-home-")

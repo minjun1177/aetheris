@@ -4,11 +4,15 @@ The body is the message, `$ARGUMENTS` and `$1`..`$9` take what was typed after
 the name, a project's file wins over the person's, and no file can take over a
 built-in command.
 """
+import atexit
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="commands-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="commands-home-")

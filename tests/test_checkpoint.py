@@ -4,9 +4,13 @@ Runs in a directory that is not a repository, with its own AETHERIS_HOME, and
 writes through `tools.dispatch_tool` so the snapshot is taken where it is in
 real use. The claim that matters most: undo refuses a file changed since.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="checkpoint-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HOME = tempfile.mkdtemp(prefix="ckpt-home-")
 os.environ["AETHERIS_HOME"] = HOME
@@ -67,7 +71,6 @@ check("nothing to undo says so", not ok and "no checkpoints" in message, message
 
 print("\n--- another session's edit is not this one's to undo ---")
 import json  # noqa: E402
-import shutil  # noqa: E402
 tools.dispatch_tool("write_file", {"filepath": "theirs.txt", "content": "from the other one\n"})
 mine = checkpoint._entries(mine=True)[-1]
 os.rename(mine, mine.rsplit("-", 1)[0] + "-999999999")     # as if another process wrote it

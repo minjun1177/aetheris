@@ -24,12 +24,15 @@ What the checks below are actually protecting:
   builds - it is a cache prefix, and an mtime ordering would reshuffle it on
   every write.
 """
+import atexit
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="notes-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="notes-home-")

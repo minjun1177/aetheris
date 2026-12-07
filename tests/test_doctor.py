@@ -5,12 +5,15 @@ Every check is a function returning lines; a check that throws becomes a
 the network: the provider probe is off and the version check reads only the
 saved daily result.
 """
+import atexit
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="doctor-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="doctor-home-")

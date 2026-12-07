@@ -6,11 +6,15 @@ no image or a reader that hangs gives nothing (the key then pastes text as
 before), a machine without a display has no reader at all, and the label in the
 box turns into a mention that `mentions.expand` attaches as a picture.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="clipimage-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="clip-home-")

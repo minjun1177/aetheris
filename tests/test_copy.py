@@ -6,10 +6,14 @@ What is checked: the answers are found newest first without their calls or
 thinking, a block is offered on its own, the text goes to the clipboard tool
 and to the terminal both, and a file is written only where nothing is.
 """
+import atexit
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="copy-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="copy-home-")

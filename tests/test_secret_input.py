@@ -7,13 +7,17 @@ and since stdout is wrapped there was no line editing: the arrow keys put
 key reading is checked here with the byte streams a terminal and Windows'
 `getwch` send, and once for real through a pseudo-terminal where there is one.
 """
+import atexit
 import builtins
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="secret_input-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="secret-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
