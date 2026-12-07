@@ -57,6 +57,11 @@ Two prefixes act on the message itself rather than being commands:
 | :--- | :--- |
 | `@<path>` | Attach a file (or a directory's listing) to this message. Typing `@` opens a completion menu of the current directory - arrows to move, Tab to insert |
 | `!<command>` | Run a shell command yourself. It skips the approval prompt, because you typed it, and its output is added to the conversation - unless `RETURN_SHELL_OUTPUT` is off |
+
+More commands:
+
+| Command | Description |
+| :--- | :--- |
 | `/connect [provider] [model]` | Connect a provider, or pick one interactively |
 | `/connect attacca` | Pair this machine with Attacca by a code (once), then pick an agent |
 | `/connect status` | Show every provider and whether it is usable |
@@ -91,7 +96,9 @@ Two prefixes act on the message itself rather than being commands:
 
 The nine commands those switches used to be - `/deepthink`, `/planmode`, `/automode`, `/autoverify`, `/autocommit`, `/autotitle`, `/think`, `/fullcontent` and `/record` - still answer, as they always did: for this session only, and each says once that `/set` is the way that lasts. They are no longer in `/help` or the menu.
 
-| `/undo` | Take back the last file change the AI committed |
+| Command or key | Description |
+| :--- | :--- |
+| `/undo` | Take back the last file change the AI made: its commit, or - for a write git did not commit, or outside a repository - the copy taken before it |
 | `/diff [n\|all]` | What the AI committed since the harness started: numbered, oldest first, with lines added and removed per file. `/diff 2` shows that commit's patch; `/diff all` the net change to every file the AI touched, against how it stood at the start. Patches are drawn as an edit's diff is: each file with how much changed, numbered rows on red and green, the changed words marked. Your own commits are not listed, and an undone commit disappears |
 | `/tdd <request>` | Run one request with this project's test files locked |
 | `/tdd` | Arm that for your next message |
