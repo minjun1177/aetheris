@@ -85,14 +85,9 @@ def _size():
 
 
 def _clip(text: str, width: int) -> str:
-    out, used = [], 0
-    for char in text:
-        cells = config.cell_width(char)
-        if used + cells > width:
-            return "".join(out)[:-1] + "…" if out else ""
-        out.append(char)
-        used += cells
-    return "".join(out) + " " * (width - used)
+    """One row of the panel, padded to `width`: a short row covers what was there."""
+    shown = config.clip_cells(text, width)
+    return shown + " " * (width - sum(config.cell_width(char) for char in shown))
 
 
 def _tokens(n) -> str:

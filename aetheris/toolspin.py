@@ -124,9 +124,11 @@ class _Spinner:
         self.drawn = False
 
     def _line(self, frame: str) -> str:
+        # In cells: a line wider than the screen wraps, and `\r` then returns
+        # to the wrapped row, so every frame after it started a new row.
         width = config.tw()
-        room = max(0, width - len(frame) - len(self.word) - 8)
-        detail = self.detail if len(self.detail) <= room else self.detail[:max(0, room - 1)] + "…"
+        taken = sum(config.cell_width(char) for char in frame + self.word)
+        detail = config.clip_cells(self.detail, max(0, width - taken - 8))
         return f"\r  {S.ACCENT}{frame}{S.R} {self.word}  {S.GRAY}{detail}{S.R}\033[K"
 
     def run(self) -> None:

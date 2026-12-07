@@ -144,6 +144,17 @@ check("erased where it was drawn, on every row",
       all(f"\033[{row};80H\033[K" in gone for row in (1, 2, 3)), repr(gone))
 check("only once", sidebar.withdraw() == "")
 
+print("--- one row each, whatever the text ---")
+for text in ("first line\nsecond line", "a\ttab", "\033[31mred"):
+    row = sidebar._clip(text, 20)
+    check(f"no control character reaches the panel: {text!r}",
+          not any(ord(char) < 32 for char in row) and len(row) == 20, repr(row))
+for text in ("한글" * 10, "ab" + "한" * 10, "😀" * 10):
+    row = sidebar._clip(text, 9)
+    cells = sum(config.cell_width(char) for char in row)
+    check(f"a cut row of wide text fills its width exactly: {text[:4]!r}", cells == 9
+          and row.rstrip().endswith("…"), f"{cells} {row!r}")
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")
