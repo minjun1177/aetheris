@@ -863,6 +863,28 @@ def cell_width(char: str) -> int:
     return 2 if unicodedata.east_asian_width(char) in "WF" else 1
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def clip_cells(text: str, width: int) -> str:
+    """`text` on one row of at most `width` cells, ending in "…" when cut.
+
+    Control characters become a space: a newline or an escape in a command or
+    a todo, drawn by position, would land outside the row it was given.
+    Measured in cells, so a cut before a Hangul syllable never overflows.
+    """
+    out, used = [], 0
+    for char in _CONTROL.sub(" ", text):
+        cells = cell_width(char)
+        if used + cells > width:
+            while out and used + 1 > width:
+                used -= cell_width(out.pop())
+            return "".join(out) + "…" if width > 0 else ""
+        out.append(char)
+        used += cells
+    return "".join(out)
+
+
 def wrap_cells(text: str, width: int, by_word: bool = False,
                joins: list | None = None) -> list[str]:
     """`text` as rows no wider than `width` cells, for a line drawn in a gutter.

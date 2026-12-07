@@ -85,6 +85,17 @@ check("off the main thread it stays out of the way", screen.getvalue() == "")
 check("every tool has a kind", toolspin.kind_of("mcp__x__y") == "other"
       and toolspin.kind_of("search_web") == "search")
 
+print("\n--- one row, measured in cells ---")
+import re  # noqa: E402
+config._WIDTH_OVERRIDE = 60
+spinner = toolspin._Spinner(io.StringIO(), "Working", ("◐",), "echo " + "한국어테스트" * 12)
+shown = re.sub(r"\033\[[0-9;]*[A-Za-z]|\r", "", spinner._line("◐"))
+cells = sum(config.cell_width(char) for char in shown)
+check("a Hangul command fits the row, so the next frame redraws it", cells <= 60,
+      f"{cells} cells: {shown!r}")
+check("and is cut with an ellipsis", shown.rstrip().endswith("…"), repr(shown))
+config._WIDTH_OVERRIDE = 0
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
