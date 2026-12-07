@@ -162,7 +162,8 @@ def _copy(messages: list, arg: str) -> None:
     if not said:
         print(f"  {S.WARN}⚠ There is no answer to copy yet.{S.R}\n")
         return
-    if not 1 <= nth <= len(said):
+    if not 1 <= nth <= len(said) or re.fullmatch(r"[-+]\d+", target):
+        # `-1` is an answer number mistyped, not a file to write it into.
         print(f"  {S.ERR}✗ /copy can reach answers 1 to {len(said)}; 1 is the "
               f"latest.{S.R}\n")
         return
