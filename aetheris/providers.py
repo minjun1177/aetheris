@@ -813,7 +813,13 @@ def ollama_model_problem(model: str, host: str = "") -> str:
     wanted = model if ":" in model else f"{model}:latest"
     if model in installed or wanted in installed:
         return ""
-    return f"{model} is not pulled - run: ollama pull {model}"
+    others = f", or /model to pick one you have ({_some(installed)})" if installed else ""
+    return f"{model} is not pulled - run: ollama pull {model}{others}"
+
+
+def _some(names, shown: int = 3) -> str:
+    names = sorted(names)
+    return ", ".join(names[:shown]) + (f" +{len(names) - shown}" if len(names) > shown else "")
 
 
 def ollama_needs_pull(model: str, host: str = "") -> bool:
@@ -1098,6 +1104,11 @@ class OllamaProvider(Provider):
         except Exception as error:
             if _refused_connection(error):
                 raise ProviderError(ollama_not_running(self.host)) from None
+            if getattr(error, "status_code", 0) == 404 and ollama_needs_pull(self.model, self.host):
+                # Ollama's own words were "try pulling it first (status code:
+                # 404)" - nothing about the models already there to switch to.
+                raise ProviderError(ollama_model_problem(self.model, self.host),
+                                    status=404) from None
             raise
         if first is None:
             return
