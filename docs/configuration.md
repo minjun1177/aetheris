@@ -38,7 +38,7 @@ The settings worth knowing:
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `MODEL` | `gemma4:e4b` | The Ollama model used until `/connect` says otherwise |
+| `MODEL` | `gemma4:e4b` | The Ollama model used until `/connect` or `/model` says otherwise. Not a `/set` setting: those two commands choose it, and remember it per provider |
 | `OLLAMA_HOST` | `http://localhost:11434` | Where the Ollama daemon is. `/set OLLAMA_HOST http://box:11434` points the harness at another machine - the chat, the model list, the tool-support probe and the summariser all follow it. While this is at its default a `$OLLAMA_HOST` in the environment is honoured instead; changing it here wins over both |
 | `NUM_CTX` | 65536 | Context window asked of Ollama, and the one used for any model whose own is unknown. A hosted model that reports its window (Anthropic, Gemini, many OpenAI-compatible servers) uses that instead; `/context <tokens>` sets one model's by hand. The system prompt and tools alone are ~6-8k tokens, so below 16384 there is no room left to work in (the harness says so rather than compressing). A big window costs GPU memory for the KV cache: on an 8GB card Ollama may spill to the CPU and slow down - lower it there with `/context` |
 | `NUM_PREDICT` | 6144 | Output cap. Must be an int - every hosted API rejects a float |
