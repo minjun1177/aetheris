@@ -92,9 +92,14 @@ for name, raw, why in [
     ("NUM_CTX", "lots", "not a number"),
     ("SHOW_THINKING", "maybe", "not on or off"),
     ("CMD_TIMEOUT", "-5", "negative"),
+    ("CMD_IDLE_TIMEOUT", "inf", "not finite"),
+    ("OLLAMA_TEMPERATURE", "nan", "not finite"),
 ]:
     value, problem = config.parse_setting(name, raw)
     check(f"{name} = {raw!r} is refused ({why})", value is None and bool(problem), problem)
+
+check("SHELL_PREFIX is not offered: `!` is fixed in the loop",
+      "SHELL_PREFIX" not in config.settable())
 
 print("\n--- a number that may be absent: unset is not zero ---")
 for name, raw, expected in [

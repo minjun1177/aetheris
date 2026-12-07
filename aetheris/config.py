@@ -5,6 +5,7 @@
 # the import graph (ARCHITECTURE 5.2). A machine with no `bs4` could not open a
 # chat window, let alone search.
 import json
+import math
 import os
 import platform
 import re
@@ -285,7 +286,7 @@ NOTE_MAX_CHARS = 20000
 AUTO_TITLE = True
 SESSION_TITLE = ""
 # The Attacca session this conversation continues, when Attacca is the
-# provider. Saved with the session file, so /resume picks the same one up.
+# provider. Saved with the session file, so /load picks the same one up.
 ATTACCA_SESSION = ""
 # The last event of that session this terminal has drawn. What Attacca holds
 # past it was said somewhere else - a message typed into the web app - and is
@@ -1036,6 +1037,9 @@ _NOT_A_SETTING = frozenset({
     # Invariant 5.9: these two are anchors that `tools`, `llm_client` and `tui`
     # each test with `startswith`. They are a protocol, not a preference.
     "TOOL_ERROR_PREFIX", "TOOL_REFUSAL_PREFIX",
+    # What the prompt colours as a shell line. `!` itself is fixed in app.py,
+    # so changing only this coloured `$ls` as a command and sent it to the model.
+    "SHELL_PREFIX",
     # This machinery's own bookkeeping. Listing the settings file among the
     # settings would offer to move it with a command that writes to it.
     "SETTINGS_FILE", "SETTINGS_APPLIED", "SETTINGS_PROBLEMS",
@@ -1080,6 +1084,8 @@ def parse_setting(name: str, raw) -> tuple:
         except (TypeError, ValueError):
             label = "a whole number" if kind is int else "a number"
             return None, f"{name} is {label} or none, not '{raw}'"
+        if not math.isfinite(value):
+            return None, f"{name} is a finite number, not '{raw}'"
         if value < 0:
             return None, f"{name} cannot be negative"
         return value, ""
@@ -1104,6 +1110,8 @@ def parse_setting(name: str, raw) -> tuple:
         # later and somewhere else - a timeout that never waits, a ceiling that
         # trims everything. Nothing above zero is second-guessed: this file was
         # always editable by hand and the same latitude belongs here.
+        if not math.isfinite(value):
+            return None, f"{name} is a finite number, not '{raw}'"
         if value < 0:
             return None, f"{name} cannot be negative"
         return value, ""
