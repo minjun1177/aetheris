@@ -116,6 +116,13 @@ check("renaming the open one moves the title on screen with it",
       config.SESSION_TITLE == "Renamed open" and chat.session_id != open_id
       and chat.session_id in ids(), shown)
 
+print("\n--- a title someone typed is kept as typed ---")
+for typed in ("#42 login bug", "Why is it slow?", "- fix the build", "Title: Release plan"):
+    check(f"{typed!r} survives", session.tidy_title(typed) == typed, session.tidy_title(typed))
+check("only its spacing is tidied", session.tidy_title("  two\n lines  ") == "two lines")
+check("a model's title is still peeled", session.clean_title("**Title: Release plan**")
+      == "Release plan", session.clean_title("**Title: Release plan**"))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

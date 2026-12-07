@@ -216,6 +216,17 @@ def clean_title(raw: str) -> str:
     return title[:config.SESSION_TITLE_MAX_LEN].strip()
 
 
+def tidy_title(raw: str) -> str:
+    """A title someone typed, kept as typed: one line, its length capped.
+
+    `clean_title` peels what a model wraps a title in - `**`, `Title:`, a
+    leading `#` or `-`, the final `?` - and typed by a person those are theirs:
+    `/title #42 login bug` came out as "42 login bug".
+    """
+    text = re.sub(r"\s+", " ", str(raw or "")).strip()
+    return text[:config.SESSION_TITLE_MAX_LEN].strip()
+
+
 def slugify_title(title: str) -> str:
     """Turn a human title into a filesystem-safe session id ("" if nothing survives).
 
@@ -289,8 +300,11 @@ def save_session(messages: list[dict], session_id: str) -> str:
 
 
 def rename_session(session_id: str, new_title: str) -> str:
-    """Retitle a session and move its file to match. Returns the (possibly new) id."""
-    new_title = clean_title(new_title)
+    """Retitle a session and move its file to match. Returns the (possibly new) id.
+
+    A model's title is put through `clean_title` before it gets here.
+    """
+    new_title = tidy_title(new_title)
     if not new_title:
         return session_id
 
@@ -351,7 +365,7 @@ def retitle_saved(session_id: str, new_title: str) -> str:
     belongs to the conversation on screen. This rewrites only the file.
     "" when the session or the title is not usable.
     """
-    new_title = clean_title(new_title)
+    new_title = tidy_title(new_title)
     path = _saved_path(session_id)
     if not new_title or not path:
         return ""
