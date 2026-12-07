@@ -144,6 +144,37 @@ check("erased where it was drawn, on every row",
       all(f"\033[{row};80H\033[K" in gone for row in (1, 2, 3)), repr(gone))
 check("only once", sidebar.withdraw() == "")
 
+print("--- taken off before a newline, not a second later ---")
+sidebar._size = lambda: os.terminal_size((121, 3))
+sidebar.paint()
+sidebar._size = lambda: os.terminal_size((120, 3))
+sent = []
+recorder = screen.Recorder(type("T", (), {"write": lambda self, t: sent.append(t),
+                                          "flush": lambda self: None})())
+real_shown = config.sidebar_shown
+config.sidebar_shown = lambda size=None: False
+try:
+    recorder.write("a line that may scroll\n")
+finally:
+    config.sidebar_shown = real_shown
+check("the panel is erased before the text that scrolls",
+      len(sent) == 2 and "\033[1;80H\033[K" in sent[0] and sent[1].startswith("a line"),
+      repr(sent))
+
+print("--- moved right when the terminal widens, and gone from where it was ---")
+sidebar._size = lambda: os.terminal_size((121, 3))
+sidebar.paint()
+screen.ledger.feed("\nabc")                   # the cursor row holds 3 cells
+sidebar._size = lambda: os.terminal_size((140, 3))
+moved = sidebar.clear()
+check("the old columns are erased above and below the cursor",
+      "\033[1A\033[80G\033[19X" in moved and "\033[1B\033[80G\033[19X" in moved, repr(moved))
+check("and on the cursor's own row, past what is written there",
+      "\0338\033[80G\033[19X" in moved, repr(moved))
+check("then the panel is cleared at its new place", "\033[1;99H\033[K" in moved, repr(moved))
+check("only once", "\033[80G" not in sidebar.clear())
+screen.ledger.feed("\n")
+
 print("--- one row each, whatever the text ---")
 for text in ("first line\nsecond line", "a\ttab", "\033[31mred"):
     row = sidebar._clip(text, 20)

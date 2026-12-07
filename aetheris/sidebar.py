@@ -282,6 +282,31 @@ def lines(height: int, width: int) -> list:
     return body + [("", "")] * (height - 1 - len(body)) + [(S.MUTED, _footer(width))]
 
 
+def _moved_off(x: int, size) -> str:
+    """The columns the panel stood in before the terminal was widened, erased.
+
+    Wider, the panel is drawn further right, and the columns it stood in are
+    the transcript's now. Left as they were, its old rule and text stayed
+    beside the transcript and scrolled into the scrollback with it. Rows are
+    reached relative to the cursor, so the row being written keeps what has
+    been written on it (`screen.ledger`'s cells).
+    """
+    global _drawn_at
+    if not _drawn or not 0 < _drawn_at < x:
+        return ""
+    old, _drawn_at = _drawn_at, x
+    from aetheris import screen
+    out = ["\0337"]
+    for k in range(1, size.lines):
+        # Up and down from the cursor: a move past the edge stops there.
+        out.append(f"\0338\033[{k}A\033[{old}G\033[{x - old}X")
+        out.append(f"\0338\033[{k}B\033[{old}G\033[{x - old}X")
+    start = max(old, screen.ledger._used + 1)
+    if start < x:
+        out.append(f"\0338\033[{start}G\033[{x - start}X")
+    return "".join(out) + "\0338"
+
+
 def paint() -> str:
     """The panel, drawn at its place, with the cursor put back where it was."""
     global _drawn, _drawn_at
@@ -289,7 +314,7 @@ def paint() -> str:
     inner = config.SIDEBAR_WIDTH - 3        # the rule, a space, and the last column left free
     x = size.columns - config.SIDEBAR_WIDTH + 1
     shown = lines(size.lines, inner)
-    out = ["\0337"]
+    out = [_moved_off(x, size), "\0337"]
     for row in range(size.lines):
         style, text = shown[row] if row < len(shown) else ("", "")
         out.append(f"\033[{row + 1};{x}H\033[0m{S.MUTED}│{S.R} {style}{_clip(text, inner)}{S.R}")
@@ -302,7 +327,8 @@ def clear(size=None) -> str:
     """The panel's columns erased on every row, the cursor put back."""
     size = size or _size()
     x = size.columns - config.SIDEBAR_WIDTH + 1
-    return "\0337" + "".join(f"\033[{row + 1};{x}H\033[K" for row in range(size.lines)) + "\0338"
+    return (_moved_off(x, size) + "\0337"
+            + "".join(f"\033[{row + 1};{x}H\033[K" for row in range(size.lines)) + "\0338")
 
 
 def withdraw() -> str:

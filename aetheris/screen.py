@@ -446,11 +446,25 @@ class Recorder:
         text = text if isinstance(text, str) else str(text)
         if config.sidebar_shown():
             return self._beside_sidebar(text)
+        if "\n" in text:
+            self._off_sidebar()
         try:
             ledger.feed(text)
         except Exception:
             pass                  # the account is a convenience; printing is not
         return self.target.write(text)
+
+    def _off_sidebar(self):
+        """A panel the terminal is now too small for, erased before a newline.
+
+        Left to the panel's own second-by-second look, the rows that scrolled
+        off in the meantime took it into the scrollback.
+        """
+        from aetheris import sidebar
+        if not sidebar._drawn or sidebar._prompt_open():
+            return
+        with ledger.lock:
+            self.target.write(sidebar.withdraw())
 
     def _beside_sidebar(self, text):
         """`text` wrapped where the ledger wraps it, and the panel kept whole."""
