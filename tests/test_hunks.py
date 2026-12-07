@@ -5,6 +5,7 @@ file on disk and the tool result are what is checked.
 """
 import atexit
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -198,6 +199,24 @@ check("the remote gets the same cleaned, redacted values",
 check("and still the diff, which the box itself does not draw",
       [label for label, _ in sent[0]] == ["command", "diff"] and "1 + a" not in box, sent)
 check("visible() keeps newlines and tabs", config.visible("a\tb\nc\x9b") == "a\tb\nc\\x9b")
+
+long_command = "cd /tmp && echo " + "step-" * 40 + " && echo THE-END"
+tui.ask_the_driver = lambda *a, **k: "n"
+out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(out):
+        tui._ask_approval("Run Command", [("command", long_command),
+                                          ("code", "\n".join(f"line{n}" for n in range(1, 21)))])
+finally:
+    tui.ask_the_driver = real_ask
+box = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+joined = "".join(row.strip(" │") for row in box.splitlines())
+check("a long command is shown to its end, wrapped rather than cut",
+      "THE-END" in box and "..." not in box and long_command.replace(" ", "") in joined.replace(" ", ""),
+      box[-300:])
+check("every line of a long body is in the box", all(f"line{n}" in box for n in range(1, 21)))
+widths = {sum(config.cell_width(c) for c in row) for row in box.splitlines() if "│" in row}
+check("and every row of the box is the same width", len(widths) == 1, widths)
 
 print()
 if failures:
