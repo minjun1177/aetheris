@@ -113,6 +113,17 @@ def drop(entry: str) -> None:
         shutil.rmtree(entry, ignore_errors=True)
 
 
+def set_aside_newest() -> None:
+    """Drop this session's newest checkpoint, which `undo_last` has refused.
+
+    In a repository it would otherwise stand in front of every AI commit
+    below it, refused again on each `/undo`.
+    """
+    entries = _entries(mine=True)
+    if entries:
+        shutil.rmtree(entries[-1], ignore_errors=True)
+
+
 def available() -> int:
     return len(_entries(mine=True))
 
