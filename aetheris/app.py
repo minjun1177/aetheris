@@ -60,7 +60,7 @@ from aetheris.tui import (_welcome, _show_help, _show_skills, _show_mcp, _show_p
 from aetheris.renderer import _render_full
 from aetheris.session import (save_session, load_session, list_sessions, find_sessions,
                      search_sessions,
-                     latest_in_dir, rename_session, generate_session_title, clean_title,
+                     latest_in_dir, rename_session, generate_session_title, clean_title, tidy_title,
                      memory_prompt_section, delete_session, retitle_saved)
 from aetheris.context import (manage_context, _estimate_tokens,
                                     _get_ctx_budget, token_turns)
@@ -2950,7 +2950,7 @@ def _rename_saved(chat, query: str) -> None:
     wanted = connect._ask(
         f"  {S.INFO}New title for{S.R} {S.WHITE}{shown}{S.R} {S.MUTED}(Enter "
         f"keeps it){S.R} {S.INFO}›{S.R} ", title="Rename a saved session")
-    if not clean_title(wanted):
+    if not tidy_title(wanted):
         if not isinstance(wanted, connect.Cancelled):
             print(f"  {S.GRAY}Kept as it was.{S.R}\n")
         return
@@ -2961,7 +2961,7 @@ def _rename_saved(chat, query: str) -> None:
     else:
         new_id = retitle_saved(picked, wanted)
     if new_id:
-        print(f"  {S.OK}✓ Renamed:{S.R} {S.WHITE}{clean_title(wanted)}{S.R} "
+        print(f"  {S.OK}✓ Renamed:{S.R} {S.WHITE}{tidy_title(wanted)}{S.R} "
               f"{S.MUTED}({new_id}){S.R}\n")
     else:
         print(f"  {S.ERR}✗ That session could not be renamed.{S.R}\n")
@@ -3024,8 +3024,8 @@ async def _cmd_title(chat, user_input: str, cmd: str):
         print(f"  {S.GRAY}id{S.R}     {S.WHITE}{chat.session_id or '(not saved yet)'}{S.R}")
         print(f"  {S.MUTED}Rename with /title <new title>{S.R}\n")
         return _HANDLED
-    if not clean_title(new_title):
-        print(f"  {S.ERR}✗ That title is empty after cleanup.{S.R}\n")
+    if not tidy_title(new_title):
+        print(f"  {S.ERR}✗ That title is empty.{S.R}\n")
         return _HANDLED
     chat.session_id = rename_session(chat.session_id, new_title)
     print(f"  {S.OK}✓ Session titled: {config.SESSION_TITLE}{S.R} {S.MUTED}({chat.session_id or 'saved on next message'}){S.R}\n")
@@ -3050,7 +3050,7 @@ async def _cmd_fork(chat, user_input: str, cmd: str):
     if not any(m.get("role") != "system" for m in chat.messages):
         print(f"  {S.GRAY}Nothing has been said yet - there is nothing to fork.{S.R}\n")
         return _HANDLED
-    wanted = clean_title(user_input[len("/fork"):].strip())
+    wanted = tidy_title(user_input[len("/fork"):])
     original_id = save_session(chat.messages, chat.session_id)
     original_title = config.SESSION_TITLE
     config.SESSION_TITLE = wanted or (f"{original_title} (fork)" if original_title else "")
