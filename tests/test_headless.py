@@ -232,6 +232,22 @@ check("an approval still gets through, uncoloured",
       sink.target.getvalue() == "⚠ Approval Required\n", repr(sink.target.getvalue()))
 
 
+import builtins                           # noqa: E402
+from aetheris import tui                  # noqa: E402
+
+sink = config.HeadlessOutput(io.StringIO())
+real_input = builtins.input
+builtins.input = lambda prompt="": (_ for _ in ()).throw(EOFError)
+try:
+    with contextlib.redirect_stdout(sink), config.speaking():
+        answer = tui.ask_the_driver("Write File - approval required", [("path", "x")],
+                                    [("y", "Allow"), ("n", "Deny")], "Allow? ")
+finally:
+    builtins.input = real_input
+check("an approval nobody can answer under -p is a no, and says how to allow it",
+      answer is None and "--auto-allow" in sink.target.getvalue(), repr(sink.target.getvalue()))
+
+
 class Broken(Scripted):
     def ready(self):
         return "no API key (TEST_KEY)"
