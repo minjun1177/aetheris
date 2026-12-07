@@ -112,6 +112,17 @@ try:
     found = doctor._provider()
     check("a provider that refuses is a fail with the reason",
           found[0].status == "fail" and "refused" in found[0].detail, repr(found))
+
+    class Stopped:
+        name, label, model = "ollama", "Ollama", "gemma4:e4b"
+
+        def ready(self):
+            return "Ollama is not running at http://localhost:11434"
+
+    providers.current = Stopped
+    found = doctor._provider()
+    check("a stopped Ollama is told to start it, not to /connect",
+          "ollama serve" in found[0].fix, repr(found))
 finally:
     providers.current, doctor.PROBE_TIMEOUT = real_current, real_timeout
 
@@ -125,6 +136,11 @@ finally:
     update.latest = real_latest
 check("PyPI unreachable is a warning, not a crash",
       found[0].status == "warn" and "no network" in found[0].detail, repr(found))
+with open(update.STATE_FILE, "w", encoding="utf-8") as handle:
+    json.dump({"checked": time.time(), "latest": ""}, handle)
+found = doctor._version()
+check("a newest version not known yet is not called the newest",
+      "is the newest" not in found[0].detail, repr(found))
 
 shown = doctor.render(lines)
 check("render shows each name and every fix",

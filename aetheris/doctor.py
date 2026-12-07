@@ -67,6 +67,8 @@ def _version() -> list:
             return [Line("warn", "version", f"PyPI could not be asked ({error})", "")]
     if seen and update.newer(seen):
         return [Line("warn", "version", f"{__version__} here, {seen} on PyPI", "run /update")]
+    if not seen:
+        return [Line("ok", "version", f"{__version__} (the newest is not known yet)", "")]
     return [Line("ok", "version", f"{__version__} is the newest", "")]
 
 
@@ -76,7 +78,10 @@ def _provider() -> list:
     name = f"{provider.label or provider.name} · {provider.model or 'no model'}"
     problem = provider.ready()
     if problem:
-        return [Line("fail", "provider", f"{name}: {problem}", "/connect to set it up")]
+        # /connect cannot start a stopped daemon.
+        fix = ("start it - ollama serve - or /connect another provider"
+               if provider.name == "ollama" and "not running" in problem else "/connect to set it up")
+        return [Line("fail", "provider", f"{name}: {problem}", fix)]
     if not _probe:
         return [Line("ok", "provider", f"{name} (not contacted)", "")]
     outcome = _within(provider.list_models, PROBE_TIMEOUT)

@@ -652,7 +652,8 @@ def _show_mcp(detail: str = "", only: str = ""):
     print(f"  {_hr(width=60)}")
 
     if not config.MCP_ENABLED:
-        print(f"  {S.WARN}MCP is disabled (config.MCP_ENABLED = False).{S.R}\n")
+        print(f"  {S.WARN}MCP is off.{S.R} {S.GRAY}/mcp on attaches the servers; "
+              f"/set MCP_ENABLED on keeps it on.{S.R}\n")
         return
 
     for problem in getattr(mcp_client.load_servers, "errors", []):

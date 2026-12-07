@@ -312,7 +312,8 @@ def run(argument: str) -> None:
     if problem and name == "ollama" and providers.ollama_needs_pull(model, provider.host):
         problem = _offer_pull(provider, model)
     if problem:
-        print(f"  {S.WARN}⚠ Connected to {provider.label}, but {problem}.{S.R}\n")
+        # Chosen and saved, but not connected: "Connected" read as working.
+        print(f"  {S.WARN}⚠ Switched to {provider.label}, but it is not ready: {problem}.{S.R}\n")
         return
     where = f" {S.MUTED}(key {provider.key_source}){S.R}" if provider.key_source else ""
     print(f"  {S.OK}✓ Connected: {provider.label} · {provider.model}{S.R}{where}\n")
