@@ -227,6 +227,7 @@ try:
         return ""
 except ImportError:
     PROMPT_TOOLKIT_AVAILABLE = False
+    SHELL_PREFIX = "!"          # the plain prompt runs `!` lines too
 
 
 MODEL = "gemma4:e4b"
@@ -1097,9 +1098,6 @@ _NOT_A_SETTING = frozenset({
     # Invariant 5.9: these two are anchors that `tools`, `llm_client` and `tui`
     # each test with `startswith`. They are a protocol, not a preference.
     "TOOL_ERROR_PREFIX", "TOOL_REFUSAL_PREFIX",
-    # What the prompt colours as a shell line. `!` itself is fixed in app.py,
-    # so changing only this coloured `$ls` as a command and sent it to the model.
-    "SHELL_PREFIX",
     # This machinery's own bookkeeping. Listing the settings file among the
     # settings would offer to move it with a command that writes to it.
     "SETTINGS_FILE", "SETTINGS_APPLIED", "SETTINGS_PROBLEMS",
