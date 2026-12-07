@@ -1372,6 +1372,12 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
                 answer = _read_secret(prompt) if secret else input(prompt)
         except EOFError:
             print()
+            # Said, or `-p` without --auto-allow refuses every guarded tool and
+            # the only trace is the model reporting that "the user" said no.
+            hint = (" -p runs it with --auto-allow, or an allow rule in "
+                    ".permissions.json lets it through."
+                    if isinstance(sys.stdout, config.HeadlessOutput) else "")
+            print(f"  {S.WARN}⚠ No answer - input is closed, so that is a no.{hint}{S.R}")
             return None
         # `input` writes its prompt and the terminal echoes the answer, neither
         # through `sys.stdout`: the row they left is told to `screen` by hand.
