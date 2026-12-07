@@ -285,6 +285,27 @@ check("a pulled model is ready", providers.ollama_model_problem("qwen3:4b", dead
 check("a bare name matches its :latest", providers.ollama_model_problem("llama3", dead) == "")
 check("a model that was never pulled is not",
       "ollama pull gemma4:e4b" in local.ready(), local.ready())
+check("and the models there are offered instead",
+      "/model" in local.ready() and "qwen3:4b" in local.ready(), local.ready())
+
+
+class _NotPulled:
+    async def chat(self, **_):
+        import ollama
+        raise ollama.ResponseError('model "gemma4:e4b" not found, try pulling it first', 404)
+
+
+real_local_client, local._client = local._client, lambda: _NotPulled()
+try:
+    asyncio.run(one_reply())
+    error = None
+except Exception as caught:
+    error = caught
+finally:
+    local._client = real_local_client
+check("a chat with a model that is not pulled names the ones that are",
+      error is not None and "/model" in str(error) and "qwen3:4b" in str(error)
+      and "status code" not in str(error), str(error)[:160])
 providers._ollama_installed[dead] = (float("inf"), "")
 check("a daemon that would not list is not taken as proof the model is gone",
       local.ready() == "")
