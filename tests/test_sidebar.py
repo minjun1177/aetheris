@@ -5,9 +5,13 @@ opencode's does, and narrows the transcript by its width; the todo and
 sub-agent sections are absent until there is something to list, and appear
 when there is.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="sidebar-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="sidebar-home-")
