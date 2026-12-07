@@ -3500,7 +3500,16 @@ async def _cmd_perms(chat, user_input: str, cmd: str):
         else:
             saved, where = permissions.add_rule(argument, sub)
             if saved:
-                print(f"  {S.OK}✓ {sub}: {argument}{S.R} {S.MUTED}({where}){S.R}\n")
+                print(f"  {S.OK}✓ {sub}: {argument}{S.R} {S.MUTED}({where}){S.R}")
+                unknown = permissions.names_no_tool(argument)
+                if unknown:
+                    import difflib
+                    from aetheris import toolspec
+                    close = difflib.get_close_matches(unknown, [t.name for t in toolspec.TOOLS], n=1)
+                    print(f"  {S.WARN}⚠ No tool is called '{unknown}', so this rule will never "
+                          f"match.{S.R}{S.GRAY}"
+                          f"{f' Did you mean {close[0]}?' if close else ''}{S.R}")
+                print()
             else:
                 print(f"  {S.ERR}✗ Could not save the rule: {where}{S.R}\n")
     else:
