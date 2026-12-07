@@ -110,7 +110,7 @@ an error that names it.
 **A turn.** Your line goes to an Attacca session, and the reply streams back
 through the same renderer every reply goes through. The session's cost is
 shown once at the end, as Attacca reports it. `/clear` starts a new session
-there too; `/resume` picks the old one back up, because its id is saved with
+there too; `/load` (or `aetheris -c`) picks the old one back up, because its id is saved with
 the session file. Ctrl+C stops the turn on Attacca as well, keeping only as
 much of the answer as was actually on your screen - and so does closing the
 terminal (SIGHUP) or a SIGTERM, which a turn left running there would go on

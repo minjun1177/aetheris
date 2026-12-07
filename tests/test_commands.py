@@ -136,6 +136,28 @@ check("so a command of yours may begin like one",
       commands.expand("/skillset me", tui.reserved_names())[0] == "Skill set for me.")
 config.CUSTOM_PERSONA = ""
 
+print("\n--- a slash command nothing took is not sent to the model ---")
+
+
+def unknown(line):
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        caught = app._unknown_command(line)
+    return caught, said.getvalue()
+
+
+caught, said = unknown("/hlep")
+check("a typo is caught, with the command it was meant to be",
+      caught and "Unknown command /hlep" in said and "/help" in said, said.strip())
+caught, said = unknown("/model gpt-4o")
+check("a built-in given an argument it does not take says so",
+      caught and "/model takes no arguments" in said, said.strip())
+caught, said = unknown("/resume")
+check("/resume points at /sessions", caught and "/sessions" in said, said.strip())
+check("a path that exists still goes to the model", unknown("/tmp 정리해줘")[0] is False)
+check("so does a path with more than one part", unknown("/etc/hosts 봐줘")[0] is False)
+check("and a line that is not a command", unknown("/ 이건 그냥 문장")[0] is False)
+
 os.chdir(origin)
 print()
 if failures:

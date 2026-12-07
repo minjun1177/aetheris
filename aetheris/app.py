@@ -4091,6 +4091,31 @@ _COMMANDS = (
 )
 
 
+def _unknown_command(line: str) -> bool:
+    """Say so, and True, when `line` is a slash command that nothing took.
+
+    `/hlep`, or `/model gpt-4o` for a command that takes no argument, used to
+    go to the model as a message and cost a turn. A line that only looks like
+    one - `/tmp 정리해줘`, a directory that exists - still goes through.
+    """
+    match = re.match(r"/([A-Za-z][\w-]*)(?:\s|$)", line)
+    if not match or os.path.exists("/" + match.group(1)):
+        return False
+    name = match.group(1).lower()
+    known = tui.reserved_names()
+    if name in known:
+        print(f"  {S.ERR}✗ /{name} takes no arguments.{S.R} {S.GRAY}Type /{name} "
+              f"on its own.{S.R}\n")
+        return True
+    import difflib
+    close = ([{"resume": "sessions"}[name]] if name == "resume" else
+             difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.6))
+    hint = f" Did you mean /{close[0]}?" if close else ""
+    print(f"  {S.ERR}✗ Unknown command /{name}{S.R}{S.GRAY} - not sent to the model."
+          f"{hint or ' /help lists the commands.'}{S.R}\n")
+    return True
+
+
 async def _slash_command(chat, user_input: str, cmd: str):
     """Run the command `cmd` names. `_HANDLED`, `_LEAVE`, or a `_Next`.
 
@@ -4330,6 +4355,7 @@ async def main(resume_id: str = "") -> None:
         # The slash commands, one handler each: see `_COMMANDS`.
         chat.messages, chat.session_id = messages, current_session_id
         chat.mcp_servers = mcp_servers_in_prompt
+        typed = user_input
         outcome = await _slash_command(chat, user_input, cmd)
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers
@@ -4345,6 +4371,8 @@ async def main(resume_id: str = "") -> None:
         if custom is not None:
             print(f"  {S.MUTED}◆ /{custom['name']} {S.GRAY}{custom['path']}{S.R}")
             user_input = expanded
+        elif user_input == typed and _unknown_command(user_input):
+            continue
 
         # Every slash command has had its turn and continued; what is left is a
         # message for the model, so this is where an `@path` becomes context.
