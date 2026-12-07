@@ -354,6 +354,21 @@ def rule_problem(rule: str) -> str:
     return ""
 
 
+def names_no_tool(rule: str) -> str:
+    """The tool name `rule` gives when no tool has it, else "".
+
+    A typo is a rule that never matches - harmless in an allow, and a deny the
+    person believes in while nothing is denied.
+    """
+    from aetheris import toolspec
+    written = rule.partition("(")[0].strip()
+    if (written in _CLAUDE_GROUPS or written.startswith("mcp__")
+            or any(c in written for c in "*?[")):
+        return ""
+    name, _ = _split_rule(rule)
+    return "" if name in {tool.name for tool in toolspec.TOOLS} else written
+
+
 # Everything the shell reads as "and then do this too". A rule pattern is
 # matched against the command as text, so `run_cmd(git status)` also matches
 # `git status && rm -rf ~`: the pattern covers the prefix and the shell runs

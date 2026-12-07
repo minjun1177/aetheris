@@ -257,6 +257,12 @@ check("Bash(rm:*) denies rm -rf x", permissions.decide("run_cmd", {"command": "r
 check("Bash(rm:*) denies a bare rm", permissions.decide("run_cmd", {"command": "rm"})[0] == "deny")
 check("Bash(rm:*) does not deny rmdir", permissions.decide("run_cmd", {"command": "rmdir x"})[0] != "deny")
 check("Bash(rm:*) is not a problem", permissions.rule_problem("Bash(rm:*)") == "")
+check("a rule for a tool that does not exist is caught",
+      permissions.names_no_tool("run_comd(rm *)") == "run_comd")
+check("not a real tool, a Claude name, an MCP tool or a pattern",
+      not any(permissions.names_no_tool(rule) for rule in
+              ("run_cmd(git *)", "Bash(rm:*)", "Edit(src/**)", "mcp__github__create_issue",
+               "mcp__*", "write_file")))
 for tool in ("write_file", "edit_file", "edit_notebook", "delete_file", "multi_edit"):
     check(f"Edit(*.env) denies {tool}", permissions.decide(tool, {"filepath": "a/.env"})[0] == "deny")
 check("Edit(*.env) leaves other files", permissions.decide("write_file", {"filepath": "a/x.py"})[0] != "deny")
