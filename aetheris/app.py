@@ -2029,7 +2029,7 @@ def _account_for_prompt(session_pt, line) -> None:
     try:
         if line is None:
             line = session_pt.default_buffer.text
-        shell = line.lstrip().startswith("!")
+        shell = line.lstrip().startswith(_shell_prefix())
         screen.typed(_prompt_message(shell) + (S.WARN if shell else ""), line)
     except Exception:
         pass          # a selection off by a row is not worth a failed prompt
@@ -4075,6 +4075,15 @@ _COMMANDS = (
 )
 
 
+def _shell_prefix() -> str:
+    """What starts a line the person runs as a shell command: `/set SHELL_PREFIX`.
+
+    The prompt coloured a line by the setting while this loop ran only `!`, so
+    `/set SHELL_PREFIX $` coloured `$ ls` as a command and sent it to the model.
+    """
+    return str(config.SHELL_PREFIX or "!")
+
+
 def _unknown_command(line: str) -> bool:
     """Say so, and True, when `line` is a slash command that nothing took.
 
@@ -4273,11 +4282,11 @@ async def main(resume_id: str = "") -> None:
         if not user_input:
             continue
 
-        if user_input.startswith("!"):
+        if user_input.startswith(_shell_prefix()):
             # The user's own command, not the model's. It still goes into the
             # conversation, because the reason to run `!git status` mid-chat is
             # almost always so that the next question can be about its output.
-            command = user_input[1:].strip()
+            command = user_input[len(_shell_prefix()):].strip()
             if not command:
                 print(f"  {S.ERR}✗ Usage: !<shell command>{S.R}\n")
                 continue

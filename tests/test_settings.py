@@ -98,8 +98,15 @@ for name, raw, why in [
     value, problem = config.parse_setting(name, raw)
     check(f"{name} = {raw!r} is refused ({why})", value is None and bool(problem), problem)
 
-check("SHELL_PREFIX is not offered: `!` is fixed in the loop",
-      "SHELL_PREFIX" not in config.settable())
+from aetheris import app  # noqa: E402
+saved_prefix = config.SHELL_PREFIX
+config.SHELL_PREFIX = "$"
+check("SHELL_PREFIX is what the loop runs as a shell line, not only what it colours",
+      app._shell_prefix() == "$")
+config.SHELL_PREFIX = ""
+check("and an empty one falls back to !, rather than making every line a command",
+      app._shell_prefix() == "!")
+config.SHELL_PREFIX = saved_prefix
 
 print("\n--- a number that may be absent: unset is not zero ---")
 for name, raw, expected in [
