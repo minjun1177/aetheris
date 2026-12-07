@@ -315,7 +315,10 @@ def _existing_newline(filepath: str) -> str:
             head = f.read(65536)
     except OSError:
         return "\n"
-    return "\r\n" if b"\r\n" in head else "\n"
+    # The ending most lines use: one CRLF line - a shebang saved on Windows -
+    # used to turn every line of an LF file into CRLF on the next edit.
+    crlf = head.count(b"\r\n")
+    return "\r\n" if crlf and crlf * 2 >= head.count(b"\n") else "\n"
 
 
 # What a file that is not UTF-8 is tried as, in order. CP949 because this is
@@ -429,7 +432,9 @@ def _write_file(filepath: str, text: str, newline: str = "\n",
         _batch[_batch_key(filepath)] = text
         return ""
     if newline != "\n":
-        text = text.replace("\n", newline)
+        # A model that copied CRLF text sends `\r\n` itself; turned into
+        # `\r\r\n` it would put a stray CR on every line.
+        text = text.replace("\r\n", "\n").replace("\n", newline)
     try:
         atomic.write_text(filepath, text, encoding=encoding)
     except Exception as e:
@@ -1299,11 +1304,12 @@ def handle_write_file(filepath: str, content: str) -> str:
 
     content = _strip_hashlines(_as_text(content))
 
-    # A write with no body is a malformed call, not a request for an empty file -
-    # the body went missing between the model and here. Saying so lets the model
-    # resend it; writing it out would quietly destroy an existing file.
-    if not content.strip():
-        existing = os.path.isfile(filepath) and os.path.getsize(filepath) > 0
+    # A write with no body over an existing file is a malformed call - the body
+    # went missing between the model and here. Saying so lets the model resend
+    # it; writing it out would quietly destroy the file. A new file may be
+    # empty (`__init__.py`, `.gitkeep`), and the result says it is.
+    existing = os.path.isfile(filepath) and os.path.getsize(filepath) > 0
+    if not content.strip() and existing:
         return ("[Error] The call carried no content, so nothing was written"
                 f"{' (the existing ' + filepath + ' was left untouched)' if existing else ''}. "
                 "Send write_file again with the file body in a <content> block right "
@@ -1324,6 +1330,8 @@ def handle_write_file(filepath: str, content: str) -> str:
         return problem
     if partly:
         return f"[Success] File written in part: {filepath}\n{partly}"
+    if not content.strip():
+        return f"[Success] Empty file written: {filepath}"
     return f"[Success] File written: {filepath}"
 
 def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
@@ -1342,7 +1350,10 @@ def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
     filepath, complaint = _as_path(filepath)
     if complaint:
         return complaint
-    old_content, new_content = _as_text(old_content), _as_text(new_content)
+    # The file is read with its line endings made `\n`, so `\r\n` copied from a
+    # CRLF file could never match and was reported as text that is not there.
+    old_content = _as_text(old_content).replace("\r\n", "\n")
+    new_content = _as_text(new_content).replace("\r\n", "\n")
 
     try:
         file_content = (_batch[_batch_key(filepath)]
