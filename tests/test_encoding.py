@@ -122,6 +122,21 @@ result = tools.handle_write_file(new, "")
 check("an empty body over a file with content is refused",
       "[Error]" in result and raw(new) == "print('새로')\n".encode("utf-8"), result[:120])
 
+print("\n--- copy_file says when it replaces a file ---")
+shown_details = []
+real_prompt = tools._approval_prompt
+tools._approval_prompt = lambda label, details, **_: shown_details.append(details) or True
+try:
+    tools.handle_copy_file(new, init)
+    tools.handle_copy_file(new, os.path.join(folder, "fresh-copy.py"))
+finally:
+    tools._approval_prompt = real_prompt
+check("the prompt names the file it replaces",
+      any(label == "replaces" and init in value for label, value in shown_details[0]),
+      shown_details[0])
+check("and says nothing of the kind for a new name",
+      all(label != "replaces" for label, _ in shown_details[1]), shown_details[1])
+
 print("\n--- neither ---")
 noise = os.path.join(folder, "noise.bin.txt")
 with open(noise, "wb") as handle:

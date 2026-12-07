@@ -1962,7 +1962,13 @@ def handle_copy_file(src: str, dst: str) -> str:
     dst, complaint = _as_path(dst, "dst")
     if complaint:
         return complaint
-    approved = _approval_prompt("Copy File", [("from", src), ("to", dst)], rule=f"copy_file({src})")
+    details = [("from", src), ("to", dst)]
+    target = os.path.join(dst, os.path.basename(src)) if os.path.isdir(dst) else dst
+    if os.path.isfile(target):
+        # Copying replaces the file there; the prompt said only "from" and "to".
+        details.append(("replaces", f"the existing {target} "
+                                    f"({os.path.getsize(target):,} bytes)"))
+    approved = _approval_prompt("Copy File", details, rule=f"copy_file({src})")
     if not approved: return "[System] User denied file copy."
     try:
         shutil.copy2(src, dst)
