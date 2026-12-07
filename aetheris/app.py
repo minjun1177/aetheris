@@ -4082,8 +4082,10 @@ def _unknown_command(line: str) -> bool:
     go to the model as a message and cost a turn. A line that only looks like
     one - `/tmp 정리해줘`, a directory that exists - still goes through.
     """
-    match = re.match(r"/([A-Za-z][\w-]*)(?:\s|$)", line)
-    if not match or os.path.exists("/" + match.group(1)):
+    # A space or the end only: `expand` takes a custom command's arguments
+    # after a space, so `/rev` and a pasted newline is still a message.
+    match = re.match(r"/([A-Za-z][\w-]*)(?: |$)", line)
+    if not match or os.path.exists("/" + match.group(1)) or os.path.exists(match.group(1)):
         return False
     name = match.group(1).lower()
     known = tui.reserved_names()
