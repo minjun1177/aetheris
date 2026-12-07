@@ -13,12 +13,16 @@ its own mark:
 - **Nothing is lost.** Put back together, the rows are the line.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="wrap-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="wrap-home-"))

@@ -7,13 +7,17 @@ not run when nothing was changed - a model asked to review nothing will happily
 report on work that never happened.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="deepthink-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config

@@ -9,14 +9,18 @@ for the session only.
 
 Also here: `get_url`, which asks nobody, never has a secret filled into it.
 """
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+tempfile.tempdir = tempfile.mkdtemp(prefix="trust-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="trust-home-")

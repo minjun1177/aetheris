@@ -13,6 +13,7 @@ Three things have to hold on every OS, and the platform tool cannot be assumed:
 The real runs happen where the tool exists; CI's macOS and Windows jobs run
 them there.
 """
+import atexit
 import json
 import os
 import shutil
@@ -21,6 +22,8 @@ import sys
 import tempfile
 import threading
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="sandbox-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="sandbox-home-")

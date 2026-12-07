@@ -22,12 +22,15 @@ be made to pass, fail, or hang on demand. What the real table is asked is what
 it selects, which is the part that has to be right on a machine with none of
 them.
 """
+import atexit
 import inspect
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="verify-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="verify-home-")

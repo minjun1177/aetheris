@@ -16,8 +16,10 @@ the operating system picks.
 A second process is not needed here: the server genuinely runs in a thread of
 its own, so a request from this one is already a request from somewhere else.
 """
+import atexit
 import json
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -26,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote
+tempfile.tempdir = tempfile.mkdtemp(prefix="remote-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

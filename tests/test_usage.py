@@ -13,11 +13,15 @@ right, that it survives being saved and loaded, and that a session recorded
 before any of this existed still renders.
 """
 import asyncio
+import atexit
 import io
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="usage-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config

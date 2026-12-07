@@ -9,10 +9,14 @@ So the checks are: it asks when it has not been answered, it does not ask twice,
 a refusal starts nothing and records nothing, and with no terminal to ask it
 refuses rather than hanging or assuming.
 """
+import atexit
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="terms-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import paths

@@ -4,13 +4,17 @@ Fake hooks are tiny Python scripts in a temp dir. HOME is a temp dir too, so the
 developer's real ~/.claude is never read.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="claude_hooks-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="claude-hooks-home-")

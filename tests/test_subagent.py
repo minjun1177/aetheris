@@ -5,12 +5,16 @@ the harness's behaviour and not the model's mood. The one thing that matters
 most is the last section: only the report crosses back, never the twenty tool
 results the sub-agent waded through to write it.
 """
+import atexit
 import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="subagent-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config

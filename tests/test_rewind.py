@@ -7,10 +7,14 @@ prompt returns to the box, the checklist goes back with it, the files do not
 and the commits they are in are named, and a different conversation never
 inherits the points of the last one.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="rewind-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="rewind-home-")

@@ -15,11 +15,15 @@ is open, and the selection is made from its own account of the screen:
 
 Run:  python tests/test_select.py
 """
+import atexit
 import base64
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="select-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="select-home-"))

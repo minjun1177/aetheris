@@ -9,7 +9,11 @@ import json
 import os
 import sys
 
+import atexit
+import shutil
 import tempfile  # noqa: E402
+tempfile.tempdir = tempfile.mkdtemp(prefix="registry-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="registry-home-")  # write tools take checkpoints there
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import config

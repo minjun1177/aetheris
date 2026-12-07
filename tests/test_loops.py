@@ -9,11 +9,15 @@ warning, the fourth is not run, a write in between resets the count (because
 model that keeps going is ended by the same escalation refusals always had.
 """
 import asyncio
+import atexit
 import io
 import os
 import re
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="loops-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="loops-home-"))

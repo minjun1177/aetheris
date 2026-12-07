@@ -7,10 +7,14 @@ the question (so the provider's cache still fits it), the model is told it is
 an aside, and a tool it reaches for anyway is named and never run.
 """
 import asyncio
+import atexit
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="btw-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="btw-home-")

@@ -14,9 +14,13 @@ left half a rename on disk. What is checked here:
   claim on one refuses it, and what is committed and noted is every file;
 * the text protocol carries it in an `<edits>` raw block.
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="multi_edit-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="multi-edit-home-"))

@@ -7,11 +7,15 @@
   window, and the flat 3.5 characters-per-token this used to assume under-counts
   Korean badly.
 """
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="durability-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import atomic

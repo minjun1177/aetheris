@@ -19,14 +19,18 @@ happens to be. So the harness takes the signal itself:
   and closes the request under it, when its reader goes away.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import os
+import shutil
 import signal
 import sys
 import tempfile
 import threading
 import time
+tempfile.tempdir = tempfile.mkdtemp(prefix="interrupt-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("AETHERIS_HOME", tempfile.mkdtemp(prefix="interrupt-home-"))

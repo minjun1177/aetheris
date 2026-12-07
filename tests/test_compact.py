@@ -5,11 +5,15 @@ focus reaches the summariser, and a summary already there is summarised along
 with the rest rather than thrown away.
 """
 import asyncio
+import atexit
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="compact-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="compact-home-")

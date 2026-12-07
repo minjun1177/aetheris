@@ -3,10 +3,14 @@
 A terminal opened in a subdirectory used to see only that directory's
 AGENTS.md, and there was no file for how the person works in every project.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="instructions-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOME = tempfile.mkdtemp(prefix="instructions-home-")

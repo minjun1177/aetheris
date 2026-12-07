@@ -14,10 +14,14 @@ stray pair of brackets granted `write_file` over every path on the machine.
 
 Neither is caught by the other test files, and both are silent when wrong.
 """
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="permissions-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # A home of its own: the trust this file records must not land in the real one,
