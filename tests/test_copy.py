@@ -109,6 +109,14 @@ _, _, said = run(f"1 {target}", pick=0)
 with open(target, encoding="utf-8") as handle:
     check("an existing file is never written over",
           "already exists" in said and handle.read() == CODE + "\n", said)
+here = os.getcwd()
+os.chdir(folder)
+try:
+    _, _, said = run("-1")
+finally:
+    os.chdir(here)
+check("a negative number is a wrong answer number, not a file name",
+      "answers 1 to" in said and not os.path.exists(os.path.join(folder, "-1")), said)
 plain = os.path.join(folder, "notes.md")
 run(f"2 {plain}")
 with open(plain, encoding="utf-8") as handle:
