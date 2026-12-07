@@ -218,6 +218,17 @@ check("every line of a long body is in the box", all(f"line{n}" in box for n in 
 widths = {sum(config.cell_width(c) for c in row) for row in box.splitlines() if "│" in row}
 check("and every row of the box is the same width", len(widths) == 1, widths)
 
+tui.ask_the_driver = lambda *a, **k: "n"
+out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(out):
+        tui._ask_approval("Run Command", [("command", "e\u0301" * 100), ("path", "한글 경로 " * 20)])
+finally:
+    tui.ask_the_driver = real_ask
+box = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+widths = {sum(config.cell_width(c) for c in row) for row in box.splitlines() if "│" in row}
+check("combining accents and Hangul keep the border in line", len(widths) == 1, widths)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

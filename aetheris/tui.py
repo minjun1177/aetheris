@@ -1401,7 +1401,6 @@ def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: st
 
 def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str = "",
                   hunks: bool = False) -> bool | str:
-    from aetheris.renderer import _disp_width
     from aetheris import permissions
 
     print()
@@ -1431,15 +1430,17 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         shown.append((label, value))       # what a remote approver sees, too
         if label == "diff":
             continue          # drawn in colour above the box (`tools._show_diff`)
-        label_w = _disp_width(label)
-        max_val = w - label_w - 5
+        # Measured as `wrap_cells` measures, or a row it wrapped is padded by
+        # another count: a combining accent pushed the border out.
+        label_w = sum(config.cell_width(char) for char in label)
+        max_val = max(20, w - label_w - 5)
         # Wrapped, never cut: this box is what is being said yes to, and a long
         # command cut to "..." hid its end - `&& rm -rf ...` included.
         val_lines = [row for line in value.split("\n")
                      for row in (config.wrap_cells(line, max_val) or [""])]
         first = True
         for vl in val_lines:
-            vl_w = _disp_width(vl)
+            vl_w = sum(config.cell_width(char) for char in vl)
             if first:
                 content_w = 2 + label_w + 2 + vl_w
                 pad = " " * max(0, w - content_w)
