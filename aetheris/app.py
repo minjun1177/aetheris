@@ -3677,11 +3677,26 @@ async def _cmd_diff(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+def _undo_from_checkpoint() -> bool:
+    """Whether `/undo` takes back a checkpoint rather than an AI commit.
+
+    In a repository a checkpoint is kept only for a write git did not commit.
+    It is the newest change while HEAD is where it was taken, or when the top
+    commit is not an AI one for git to take back.
+    """
+    if not (git_ops.enabled() and git_ops.repo_root()):
+        return True
+    taken_on = checkpoint.newest_head()
+    if taken_on is None:
+        return False
+    return taken_on == git_ops.head() or not git_ops.last_ai_commit()[0]
+
+
 async def _cmd_undo(chat, user_input: str, cmd: str):
-    if git_ops.enabled() and git_ops.repo_root():
-        ok, message = git_ops.undo_last()
-    else:
+    if _undo_from_checkpoint():
         ok, message = checkpoint.undo_last()
+    else:
+        ok, message = git_ops.undo_last()
     colour = S.OK if ok else S.WARN
     print(f"  {colour}{'✓' if ok else '⚠'} {message}{S.R}\n")
     return _HANDLED

@@ -487,6 +487,16 @@ def undo_last() -> tuple:
     paths = [line for line in _git("show", "--name-only", "--no-renames", "--format=",
                                    sha, cwd=root).stdout.splitlines() if line.strip()]
 
+    # The old name of an untracked file `move_file` moved is in no commit; only
+    # its trailer says what it held. It is put back too, or it is lost.
+    before = _befores(sha, root)
+    gone = [path for path in before if path not in paths]
+    reappeared = [path for path in gone if os.path.lexists(os.path.join(root, path))]
+    if reappeared:
+        return False, (f"'{subject}' moved {', '.join(reappeared)} away, and something "
+                       f"is there again now.\nMove it aside first - undoing now "
+                       f"would overwrite it.")
+
     # Anything uncommitted in those files was written after the commit - by the
     # user, or by a tool that failed. Undoing would take it with us.
     if paths:
@@ -500,19 +510,29 @@ def undo_last() -> tuple:
                            f"{changed}.\nCommit or discard those first - undoing now "
                            f"would take them with it.")
 
-    parent = _git("rev-parse", "--verify", f"{sha}^", cwd=root)
-    if parent.returncode != 0:
-        return False, (f"'{subject}' is the very first commit in this repository. "
-                       "Undoing it would leave no history to go back to.")
-
     # --soft moves the branch and leaves the AI's version staged; each path is
     # then put back to what the parent commit had. Files the parent never had
-    # are removed. Nothing outside `paths` is touched at any point.
-    if _git("reset", "--soft", "HEAD~1", cwd=root).returncode != 0:
+    # are removed. Nothing outside `paths` is touched at any point. The first
+    # commit of a new repository has no parent: the branch goes back to unborn.
+    parent = _git("rev-parse", "--verify", "--quiet", f"{sha}^", cwd=root)
+    moved = (_git("reset", "--soft", "HEAD~1", cwd=root) if parent.returncode == 0
+             else _git("update-ref", "-d", "HEAD", cwd=root))
+    if moved.returncode != 0:
         return False, "git refused to move the branch; nothing was changed."
 
-    before = _befores(sha, root)
     restored, removed = [], []
+    for path in gone:
+        held = _git_bytes("cat-file", "blob", before[path], cwd=root)
+        if held is None:
+            continue
+        try:
+            target = os.path.join(root, path)
+            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(held)
+            restored.append(path)
+        except OSError:
+            pass
     for path in paths:
         existed = _git("cat-file", "-e", f"HEAD:{path}", cwd=root).returncode == 0
         if existed:

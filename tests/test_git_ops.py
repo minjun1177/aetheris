@@ -15,6 +15,7 @@ tempfile.tempdir = tempfile.mkdtemp(prefix="git_ops-run-")  # every temp path be
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="git_ops-home-")  # checkpoints land here
 from aetheris import config
 config.MCP_ENABLED = False
 config.SAVE_CHAT_HISTORY = False
@@ -296,6 +297,66 @@ tools.dispatch_tool("write_file", {"filepath": "fresh.txt", "content": "new\n"})
 ok, said = git_ops.undo_last()
 check("a file the AI created is still removed",
       ok and not os.path.exists(os.path.join(root, "fresh.txt")), said)
+
+print("\n--- /undo reaches writes no AI commit covers ---")
+from aetheris import app, checkpoint      # noqa: E402
+
+
+def undo():
+    """What /undo does: a checkpoint when it is the newest change, else the commit."""
+    return checkpoint.undo_last() if app._undo_from_checkpoint() else git_ops.undo_last()
+
+
+root = new_repo()
+os.chdir(root)
+write(root, "draft.txt", "my draft\n")
+tools.dispatch_tool("move_file", {"src": "draft.txt", "dst": "draft2.txt"})
+ok, said = undo()
+check("undoing a move of an untracked file puts it back under its old name",
+      ok and read(root, "draft.txt") == "my draft\n"
+      and not os.path.exists(os.path.join(root, "draft2.txt")), said)
+
+write(root, "notes.txt", "never committed\n")
+tools.dispatch_tool("delete_file", {"filepath": "notes.txt"})
+ok, said = undo()
+check("an untracked file the AI deleted comes back",
+      ok and os.path.exists(os.path.join(root, "notes.txt"))
+      and read(root, "notes.txt") == "never committed\n", said)
+
+write(root, ".gitignore", "*.log\n")
+write(root, "x.log", "before\n")
+git("add", "-A", cwd=root)
+git("commit", "-q", "-m", "ignore logs", cwd=root)
+tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "ai\n"})
+tools.dispatch_tool("write_file", {"filepath": "x.log", "content": "ai\n"})
+ok, said = undo()
+check("an ignored file's edit is undone first, being the newest",
+      ok and read(root, "x.log") == "before\n" and os.path.exists(os.path.join(root, "a.txt")),
+      said)
+ok, said = undo()
+check("then the AI commit before it", ok and not os.path.exists(os.path.join(root, "a.txt")),
+      said)
+check("and nothing is left to undo after that", checkpoint.available() == 0,
+      checkpoint.available())
+
+tools.dispatch_tool("write_file", {"filepath": "c.txt", "content": "committed edit\n"})
+check("a committed write keeps no checkpoint", checkpoint.available() == 0,
+      checkpoint.available())
+
+empty = tempfile.mkdtemp(prefix="gitops-empty-")
+git("init", "-q", "-b", "main", cwd=empty)
+git("config", "user.email", "t@t", cwd=empty)
+git("config", "user.name", "t", cwd=empty)
+os.chdir(empty)
+git_ops._repo_root_cache.clear()
+tools.dispatch_tool("write_file", {"filepath": "b.txt", "content": "first\n"})
+check("the first commit of a new repository is an AI one", subjects(empty, 1)[0]
+      .startswith("ai(write_file)"), subjects(empty, 1))
+ok, said = undo()
+check("and /undo takes it back too", ok and not os.path.exists(os.path.join(empty, "b.txt"))
+      and git("rev-parse", "--verify", "--quiet", "HEAD", cwd=empty).returncode != 0, said)
+check("leaving the repository as it was", git("status", "--porcelain", cwd=empty).stdout == "",
+      git("status", "--porcelain", cwd=empty).stdout)
 
 print("\n--- the startup panel counts a new file as untracked, not modified ---")
 from aetheris import tui      # noqa: E402
