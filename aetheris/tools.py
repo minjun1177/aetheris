@@ -1334,7 +1334,7 @@ def handle_write_file(filepath: str, content: str) -> str:
         return problem
     if partly:
         return f"[Success] File written in part: {filepath}\n{partly}"
-    if not content.strip():
+    if not content:
         return f"[Success] Empty file written: {filepath}"
     return f"[Success] File written: {filepath}"
 

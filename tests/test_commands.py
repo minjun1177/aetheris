@@ -157,6 +157,17 @@ check("/resume points at /sessions", caught and "/sessions" in said, said.strip(
 check("a path that exists still goes to the model", unknown("/tmp 정리해줘")[0] is False)
 check("so does a path with more than one part", unknown("/etc/hosts 봐줘")[0] is False)
 check("and a line that is not a command", unknown("/ 이건 그냥 문장")[0] is False)
+check("a pasted line break after the name is left for a custom command or the model",
+      unknown("/rev\nplease check foo")[0] is False and unknown("/rev\tfoo")[0] is False)
+os.makedirs(os.path.join(origin, "_t_reldir"), exist_ok=True)
+here = os.getcwd()
+os.chdir(origin)
+try:
+    check("a directory named relative to here still goes to the model",
+          unknown("/_t_reldir 정리해줘")[0] is False)
+finally:
+    os.chdir(here)
+    os.rmdir(os.path.join(origin, "_t_reldir"))
 
 os.chdir(origin)
 print()
