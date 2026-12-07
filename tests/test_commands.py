@@ -154,7 +154,11 @@ check("a built-in given an argument it does not take says so",
       caught and "/model takes no arguments" in said, said.strip())
 caught, said = unknown("/resume")
 check("/resume points at /sessions", caught and "/sessions" in said, said.strip())
-check("a path that exists still goes to the model", unknown("/tmp 정리해줘")[0] is False)
+# Whatever top-level directory this machine has: /tmp on Linux, /Windows on a C: drive.
+top = next((name for name in sorted(os.listdir("/"))
+            if os.path.isdir(os.path.join("/", name)) and name.isascii() and name.isalnum()), "")
+check("a path that exists still goes to the model",
+      bool(top) and unknown(f"/{top} 정리해줘")[0] is False, top)
 check("so does a path with more than one part", unknown("/etc/hosts 봐줘")[0] is False)
 check("and a line that is not a command", unknown("/ 이건 그냥 문장")[0] is False)
 check("a pasted line break after the name is left for a custom command or the model",
