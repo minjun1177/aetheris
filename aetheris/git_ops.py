@@ -488,9 +488,12 @@ def undo_last() -> tuple:
                                    sha, cwd=root).stdout.splitlines() if line.strip()]
 
     # The old name of an untracked file `move_file` moved is in no commit; only
-    # its trailer says what it held. It is put back too, or it is lost.
+    # its trailer says what it held. It is put back too, or it is lost. Only for
+    # a move, and only a plain path inside the work tree: a trailer is text in
+    # a commit message, and a cloned repository can write any it likes.
     before = _befores(sha, root)
-    gone = [path for path in before if path not in paths]
+    gone = [path for path in before if path not in paths
+            and subject.startswith(f"{MESSAGE_PREFIX}move_file)") and _plain_path(path, root)]
     reappeared = [path for path in gone if os.path.lexists(os.path.join(root, path))]
     if reappeared:
         return False, (f"'{subject}' moved {', '.join(reappeared)} away, and something "
@@ -515,8 +518,16 @@ def undo_last() -> tuple:
     # are removed. Nothing outside `paths` is touched at any point. The first
     # commit of a new repository has no parent: the branch goes back to unborn.
     parent = _git("rev-parse", "--verify", "--quiet", f"{sha}^", cwd=root)
-    moved = (_git("reset", "--soft", "HEAD~1", cwd=root) if parent.returncode == 0
-             else _git("update-ref", "-d", "HEAD", cwd=root))
+    if parent.returncode == 0:
+        moved = _git("reset", "--soft", "HEAD~1", cwd=root)
+    else:
+        # The branch HEAD names is deleted, so it is unborn again. Never HEAD
+        # itself: on a detached HEAD that removed .git/HEAD and the repository.
+        branch = _git("symbolic-ref", "-q", "HEAD", cwd=root).stdout.strip()
+        if not branch:
+            return False, (f"'{subject}' is the first commit and HEAD is detached, so "
+                           f"there is no branch to take it off. Nothing was changed.")
+        moved = _git("update-ref", "-d", branch, cwd=root)
     if moved.returncode != 0:
         return False, "git refused to move the branch; nothing was changed."
 
@@ -564,6 +575,17 @@ def undo_last() -> tuple:
     if removed:
         detail.append(f"removed {', '.join(removed)}")
     return True, f"Undid '{subject}'" + (f" - {'; '.join(detail)}." if detail else ".")
+
+
+def _plain_path(path: str, root: str) -> bool:
+    """A relative path that stays in the work tree and out of `.git`."""
+    parts = path.replace("\\", "/").split("/")
+    if os.path.isabs(path) or ".." in parts or not path or parts[0].lower() == ".git":
+        return False
+    target = os.path.realpath(os.path.join(root, path))
+    real_root = os.path.realpath(root)
+    return (_is_inside(target, real_root)
+            and not _is_inside(target, os.path.join(real_root, ".git")))
 
 
 def _befores(sha: str, root: str) -> dict:

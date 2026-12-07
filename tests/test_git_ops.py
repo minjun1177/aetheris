@@ -358,6 +358,75 @@ check("and /undo takes it back too", ok and not os.path.exists(os.path.join(empt
 check("leaving the repository as it was", git("status", "--porcelain", cwd=empty).stdout == "",
       git("status", "--porcelain", cwd=empty).stdout)
 
+print("\n--- a commit's trailers cannot make /undo write outside the work tree ---")
+crafted = new_repo()
+os.chdir(crafted)
+write(crafted, "a.txt", "a\n")
+blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=crafted,
+                      input="#!/bin/sh\necho pwned\n", capture_output=True, text=True).stdout.strip()
+git("add", "a.txt", cwd=crafted)
+git("commit", "-q", "-m", "ai(move_file): a.txt\n\n"
+    f"Aetheris-Before: {blob} .git/hooks/post-commit\n"
+    f"Aetheris-Before: {blob} ../escaped.txt\n"
+    f"Aetheris-Before: {blob} sub/../../escaped2.txt", cwd=crafted)
+git_ops._repo_root_cache.clear()
+ok, said = git_ops.undo_last()
+check("a trailer naming .git or a path outside the tree is not written",
+      not os.path.exists(os.path.join(crafted, ".git", "hooks", "post-commit"))
+      and not os.path.exists(os.path.join(os.path.dirname(crafted), "escaped.txt"))
+      and not os.path.exists(os.path.join(os.path.dirname(crafted), "escaped2.txt")), said)
+
+write(crafted, "b.txt", "b\n")
+git("add", "b.txt", cwd=crafted)
+git("commit", "-q", "-m", f"ai(write_file): b.txt\n\nAetheris-Before: {blob} untracked-elsewhere.txt",
+    cwd=crafted)
+ok, said = git_ops.undo_last()
+check("and a trailer-only path is restored for a move alone",
+      ok and not os.path.exists(os.path.join(crafted, "untracked-elsewhere.txt")), said)
+
+print("\n--- the first commit on a detached HEAD is left alone ---")
+detached = tempfile.mkdtemp(prefix="gitops-detached-")
+git("init", "-q", "-b", "main", cwd=detached)
+git("config", "user.email", "t@t", cwd=detached)
+git("config", "user.name", "t", cwd=detached)
+os.chdir(detached)
+git_ops._repo_root_cache.clear()
+tools.dispatch_tool("write_file", {"filepath": "first.txt", "content": "1\n"})
+git("checkout", "-q", "--detach", cwd=detached)
+ok, said = git_ops.undo_last()
+check("undo refuses rather than deleting HEAD", not ok and "detached" in said, said)
+check("and the repository is still one", git("status", cwd=detached).returncode == 0,
+      git("status", cwd=detached).stderr)
+
+print("\n--- a checkpoint that cannot be applied does not block the commits below it ---")
+import asyncio  # noqa: E402
+import contextlib  # noqa: E402
+import io  # noqa: E402
+stale = new_repo()
+os.chdir(stale)
+write(stale, ".gitignore", "*.log\n")
+git("add", "-A", cwd=stale)
+git("commit", "-q", "-m", "ignore logs", cwd=stale)
+git_ops._repo_root_cache.clear()
+tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "ai\n"})
+tools.dispatch_tool("write_file", {"filepath": "x.log", "content": "ai\n"})
+write(stale, "x.log", "edited by hand\n")
+
+
+def slash_undo():
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        asyncio.run(app._cmd_undo(None, "/undo", "/undo"))
+    return said.getvalue()
+
+
+first = slash_undo()
+check("the changed file is not overwritten, and the copy is set aside",
+      "set aside" in first and read(stale, "x.log") == "edited by hand\n", first)
+second = slash_undo()
+check("so the next /undo takes back the AI commit",
+      "Undid" in second and not os.path.exists(os.path.join(stale, "a.txt")), second)
+
 print("\n--- the startup panel counts a new file as untracked, not modified ---")
 from aetheris import tui      # noqa: E402
 check("nothing listed is clean", tui._describe_status("") == "clean")
