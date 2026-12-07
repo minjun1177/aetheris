@@ -81,13 +81,19 @@ def save(targets: list, tool: str) -> str:
     return entry
 
 
-def seal(entry: str) -> None:
-    """After the tool ran: note what it left, or drop a checkpoint of nothing."""
+def seal(entry: str, head: str | None = None) -> None:
+    """After the tool ran: note what it left, or drop a checkpoint of nothing.
+
+    `head` is the commit the files sit on in git mode, where the copy is kept
+    only for a write no AI commit covers (see `newest_head`).
+    """
     if not entry:
         return
     manifest = _read_manifest(entry)
     if manifest is None:
         return
+    if head is not None:
+        manifest["head"] = head
     changed = False
     for record in manifest["files"]:
         record["after"] = _digest(record["path"])
@@ -101,8 +107,28 @@ def seal(entry: str) -> None:
     _write_manifest(entry, manifest)
 
 
+def drop(entry: str) -> None:
+    """Forget a copy that something else - an AI commit - can now undo."""
+    if entry:
+        shutil.rmtree(entry, ignore_errors=True)
+
+
 def available() -> int:
     return len(_entries(mine=True))
+
+
+def newest_head() -> str | None:
+    """The commit this session's newest checkpoint was taken on.
+
+    None when there is no checkpoint; "" for one taken outside git. `/undo`
+    in a repository takes this copy back first while HEAD is still there:
+    then it is newer than any AI commit.
+    """
+    entries = _entries(mine=True)
+    if not entries:
+        return None
+    manifest = _read_manifest(entries[-1]) or {}
+    return str(manifest.get("head") or "")
 
 
 def undo_last() -> tuple:

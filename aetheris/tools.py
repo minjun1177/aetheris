@@ -3866,12 +3866,15 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     # What the files hold before the write, where that is not HEAD's version -
     # so `/undo` can put back the person's uncommitted work rather than the
     # last commit (git_ops.remember_before).
-    snapshot = ""
-    if git_ops.enabled() and git_ops.repo_root():
-        git_ops.remember_before(_target_paths(function_name, arguments))
-    else:
-        # No AI commits to take back here, so `/undo` needs a copy of its own.
-        snapshot = checkpoint.save(_target_paths(function_name, arguments), function_name)
+    targets = _target_paths(function_name, arguments)
+    head_before = None
+    if targets and git_ops.enabled() and git_ops.repo_root():
+        git_ops.remember_before(targets)
+        head_before = git_ops.head()
+    # A copy for `/undo` in git mode too: a write git does not commit - an
+    # untracked file deleted, an ignored one edited, no user.name set - had no
+    # way back at all. Dropped again once a commit can take the write back.
+    snapshot = checkpoint.save(targets, function_name)
     try:
         # The handler is the only thing that sees a real secret. `arguments` is
         # what was displayed, is what goes on being displayed, and is what the
@@ -3882,7 +3885,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     except KeyboardInterrupt:
         # The person stopping a tool is not a tool that went wrong. It belongs
         # to the turn loop, which knows how to end.
-        checkpoint.seal(snapshot)
+        _settle_snapshot(snapshot, head_before)
         raise
     except Exception as error:
         # A handler that raises used to escape all the way to `app.cli`, where
@@ -3905,7 +3908,23 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     finally:
         # After the post_tool hooks: a formatter's rewrite is part of what the
         # call left, and /undo would otherwise refuse it as someone else's edit.
-        checkpoint.seal(snapshot)
+        _settle_snapshot(snapshot, head_before)
+
+
+def _settle_snapshot(snapshot: str, head_before) -> None:
+    """Keep the copy taken before a write unless an AI commit now covers it.
+
+    `head_before` is None outside git mode. A kept copy records the HEAD it
+    sits on, so `/undo` can tell whether it is newer than the last AI commit.
+    """
+    if head_before is not None:
+        now = git_ops.head()
+        if now != head_before and git_ops.last_ai_commit()[0]:
+            checkpoint.drop(snapshot)
+            return
+        checkpoint.seal(snapshot, head=now)
+        return
+    checkpoint.seal(snapshot)
 
 
 def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
