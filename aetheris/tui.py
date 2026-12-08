@@ -1366,10 +1366,10 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
               f"takes an answer of its own.{S.R}")
     keys = [] if free_text else [c[0].lower() for c in choices
                                  if isinstance(c, (tuple, list)) and c]
-    from aetheris import screen
+    from aetheris import screen, sidebar
     while True:
         try:
-            with hearing_ctrl_c():
+            with hearing_ctrl_c(), sidebar.aside():
                 answer = _read_secret(prompt) if secret else input(prompt)
         except EOFError:
             print()

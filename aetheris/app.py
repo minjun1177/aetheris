@@ -2201,7 +2201,8 @@ async def _read_line(session_pt) -> str:
             print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(due).splitlines()[0]}")
             return due
         remote.set_driver("terminal")
-        line = input(f"  {S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
+        with sidebar.aside():
+            line = input(f"  {S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
         _auto_turns, _auto_spent_said = 0, False
         _auto_asked_by.clear()
         return line

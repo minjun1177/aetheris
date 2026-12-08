@@ -20,6 +20,7 @@ Off on a terminal smaller than `config.SIDEBAR_MIN_COLUMNS` x
 (`config.sidebar_capable`): there the screen is what it was without it.
 """
 import atexit
+import contextlib
 import os
 import shutil
 import sys
@@ -353,6 +354,35 @@ def _prompt_open() -> bool:
     return bool(_live)
 
 
+_aside = 0                    # lines `input()` is waiting for now (`aside`)
+
+
+@contextlib.contextmanager
+def aside():
+    """The panel off the screen while `input()` waits for a line.
+
+    The terminal echoes the Enter that ends the line itself, past the
+    recorder. On the bottom row that newline scrolls the top row into the
+    scrollback with the panel's row still on it. Drawn again once the line
+    is in.
+    """
+    global _aside
+    from aetheris import screen
+    with screen.ledger.lock:
+        _aside += 1
+        if _drawn and not _prompt_open():
+            sys.__stdout__.write(clear())
+            sys.__stdout__.flush()
+    try:
+        yield
+    finally:
+        with screen.ledger.lock:
+            _aside -= 1
+            if not _aside and not _prompt_open() and config.sidebar_shown():
+                sys.__stdout__.write(paint())
+                sys.__stdout__.flush()
+
+
 def around(text: str) -> str:
     """`text` as the recorder sends it with the panel shown.
 
@@ -364,10 +394,10 @@ def around(text: str) -> str:
     if not text:
         return text
     if "\n" in text:
-        if _prompt_open():
+        if _prompt_open() or _aside:
             return clear() + text
         return SYNC_ON + clear() + text + paint() + SYNC_OFF
-    if not _prompt_open() and "\033[" in text and "J" in text:
+    if not _prompt_open() and not _aside and "\033[" in text and "J" in text:
         return text + paint()
     return text
 
@@ -449,7 +479,7 @@ def _tick() -> None:
                 if now != _last:
                     for app in list(_live):
                         app.invalidate()
-            else:
+            elif not _aside:
                 from aetheris import screen
                 with screen.ledger.lock:
                     sys.__stdout__.write(paint())

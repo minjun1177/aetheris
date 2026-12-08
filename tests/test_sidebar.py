@@ -189,6 +189,26 @@ for text in ("한글" * 10, "ab" + "한" * 10, "😀" * 10):
     check(f"a cut row of wide text fills its width exactly: {text[:4]!r}", cells == 9
           and row.rstrip().endswith("…"), f"{cells} {row!r}")
 
+print("--- off the screen while input() waits ---")
+# The terminal echoes the Enter itself: a panel left drawn scrolls off with it.
+sidebar._size = lambda: os.terminal_size((121, 3))
+sidebar.paint()
+written = []
+sys.__stdout__ = type("Out", (), {"write": lambda self, t: written.append(t), "flush": lambda self: None})()
+real_shown = config.sidebar_shown
+config.sidebar_shown = lambda size=None: True
+try:
+    with sidebar.aside():
+        check("erased before the line is typed",
+              len(written) == 1 and "\033[1;80H\033[K" in written[0] and "│" not in written[0],
+              repr(written))
+        check("a line printed meanwhile does not draw it again",
+              "│" not in sidebar.around("a notice\n"))
+    check("drawn again once the line is in", len(written) == 2 and "│" in written[1], repr(written))
+finally:
+    config.sidebar_shown = real_shown
+    sys.__stdout__ = real_out
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")
