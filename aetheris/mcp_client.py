@@ -43,7 +43,7 @@ import shutil
 import subprocess
 import threading
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from aetheris import paths
 from aetheris import trust
@@ -590,6 +590,7 @@ class MCPServer:
         self.prompts: list[dict] = []
         self.logs = deque(maxlen=40)
         self.stale = False
+        self._cancelled = False
 
         self._ids = itertools.count(1)
         self._pending: dict[int, queue.Queue] = {}
@@ -661,6 +662,10 @@ class MCPServer:
         waiter: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
             self._pending[mid] = waiter
+        if self._cancelled:         # registered after cancel() answered the others
+            with self._lock:
+                self._pending.pop(mid, None)
+            raise MCPError("cancelled")
 
         payload = {"jsonrpc": "2.0", "id": mid, "method": method}
         if params is not None:
@@ -702,6 +707,7 @@ class MCPServer:
 
     def connect(self) -> bool:
         self.error = ""
+        self._cancelled = False
         from aetheris import mcp_oauth
         keys = mcp_oauth.user_config(self.name, self.config_file)
         missing = [n for n in user_config_names(self.spec) if not keys.get(n)]
@@ -731,15 +737,24 @@ class MCPServer:
 
             self.notify("notifications/initialized")
             self.refresh()
+            if self._cancelled:
+                self.close()        # came up after Ctrl+C gave up on it
+                return False
             self.state = "connected"
             return True
         except MCPAuthRequired as e:
+            if self._cancelled:
+                self.close()
+                return False
             self.state = "failed"
             self.www_authenticate = e.www_authenticate
             self.error = f"needs a login - run /mcp login {self.name}"
             self.close()
             return False
         except Exception as e:
+            if self._cancelled:
+                self.close()
+                return False
             self.state = "failed"
             self.error = str(e)
             detail = self.stderr_tail()
@@ -779,6 +794,26 @@ class MCPServer:
             except MCPError:
                 pass
         self.stale = False
+
+    def cancel(self) -> None:
+        """Give up on a connect still under way: Ctrl+C while it waits.
+
+        The waiting request is answered at once, so the connecting thread does
+        not sit out the startup timeout, and the server is left `failed`. That
+        thread closes the transport: a stdio server gets seconds to exit, and
+        the person who pressed Ctrl+C is not the one to wait for them.
+        """
+        self._cancelled = True
+        with self._lock:
+            waiters = list(self._pending.values())
+            self._pending.clear()
+        for waiter in waiters:
+            try:
+                waiter.put_nowait({"error": {"message": "cancelled", "code": -1}})
+            except queue.Full:
+                pass
+        self.state = "failed"
+        self.error = f"connection cancelled - /mcp connect {self.name} to retry"
 
     def stderr_tail(self, lines: int = 3) -> str:
         if isinstance(self.transport, StdioTransport) and self.transport.stderr_tail:
@@ -948,9 +983,28 @@ def connect_all(progress=None) -> list[MCPServer]:
                 pass
         return server
 
-    with ThreadPoolExecutor(max_workers=min(8, len(servers))) as pool:
-        list(pool.map(_connect, servers))
+    _connect_cancellable(servers, _connect)
     return connected_servers()
+
+
+def _connect_cancellable(servers: list, connect) -> None:
+    """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going.
+
+    Polled in short waits, not one blocking join: a join cannot be interrupted
+    on every platform, and `with ThreadPoolExecutor` would sit out every
+    server's timeout after the Ctrl+C anyway.
+    """
+    pool = ThreadPoolExecutor(max_workers=min(8, len(servers)))
+    futures = [pool.submit(connect, server) for server in servers]
+    try:
+        while wait(futures, timeout=0.2).not_done:
+            pass
+    except KeyboardInterrupt:
+        for server, future in zip(servers, futures):
+            if not future.done():
+                server.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def reconnect(name: str = "") -> list[MCPServer]:
@@ -962,7 +1016,7 @@ def reconnect(name: str = "") -> list[MCPServer]:
         server.close()
         if server.state != "disabled":
             server.state = "idle"
-            server.connect()
+            _connect_cancellable([server], MCPServer.connect)
         return [server]
 
     load_servers(force=True)

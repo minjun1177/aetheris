@@ -994,7 +994,7 @@ def _connect_mcp_servers() -> list:
         return []
 
     plural = "s" if len(pending) != 1 else ""
-    sys.stdout.write(f"  {S.MUTED}⟳ connecting {len(pending)} MCP server{plural}…{S.R}")
+    sys.stdout.write(f"  {S.MUTED}⟳ connecting {len(pending)} MCP server{plural}… Ctrl+C skips{S.R}")
     sys.stdout.flush()
     try:
         mcp_client.connect_all()
@@ -3392,7 +3392,7 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
         _show_mcp(sub, args[0] if args else "")
     elif sub in ("reload", "refresh"):
         _settle_trust()
-        sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers…{S.R}")
+        sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers… Ctrl+C skips{S.R}")
         sys.stdout.flush()
         mcp_client.reconnect()
         sys.stdout.write("\r\033[K")
