@@ -869,11 +869,13 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
     from aetheris import picker, tools, trust
     if not tools._can_pick():
         return False
-    labels, notes = [], []
+    labels, notes, details = [], [], []
 
     def show(rows):
+        # Cut to one line each here; the checklist's `v` shows them whole.
         for label, value in rows:
             print(_trust_row(label, value))
+        details.append([f"{label}: {value}" for label, value in rows])
 
     print()
     print(f"  {S.WARN}⚠  {S.BOLD}Nothing below is used until you check it{S.R}")
@@ -898,7 +900,7 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
     hooks.notify("Trust plugins and project files?")
     try:
         with config.speaking(), tui.hearing_ctrl_c():
-            picked = picker.checklist("Use which of these?", labels, notes)
+            picked = picker.checklist("Use which of these?", labels, notes, details=details)
     except RuntimeError:
         return False
     except KeyboardInterrupt:

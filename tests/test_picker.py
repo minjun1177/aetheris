@@ -173,6 +173,23 @@ check("typing on Approve adds nothing", p.done and p.other[0] == "", p.other)
 shown = "".join(text for _, text in picker.render(pressed(checklist()), 80, 20))
 check("the last row says Approve", "Approve" in shown and picker.OTHER not in shown, shown)
 
+long_command = "npx -y some-server --token-file /very/long/path/" + "x" * 120 + " --tail-end"
+detailed = checklist()
+detailed[0]["options"][1]["details"] = [f"runs: {long_command}"]
+shown = lines(picker.render(pressed(detailed), 60, 40))
+check("a row's details are hidden until asked for", "tail-end" not in "".join(shown))
+check("and the keys line says how", "v full" in "".join(lines(picker.render(pressed(detailed), 100, 40))))
+p = pressed(detailed, "down", "v")
+shown = lines(picker.render(p, 60, 40))
+check("v shows them whole, wrapped to the width",
+      "".join(s.strip() for s in shown).count("tail-end") == 1
+      and max(len(s) for s in shown) <= 60, "\n".join(shown))
+check("and checks nothing", p.checked[0] == set(), p.checked)
+p = pressed(detailed, "down", "v", "v")
+check("v again hides them", "tail-end" not in "".join(lines(picker.render(p, 60, 40))))
+p = pressed(detailed, "v")
+check("a row without details has nothing to open", p.expanded == set(), p.expanded)
+
 print("\n--- the run, through a pipe ---")
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402
