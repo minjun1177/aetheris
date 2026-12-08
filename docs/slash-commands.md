@@ -39,6 +39,7 @@ The interactive terminal supports special slash commands to control options and 
 | `/artifacts [open] [n]` | What an Attacca agent made in this session: shown here, or opened in the browser |
 | `/skills` | List discovered skills with their descriptions and paths |
 | `/skills reload` | Rescan the skill directories and refresh the system prompt |
+| `/skills enable <name>` · `/skills disable <name>` | Use, or stop using, one of Claude Code's own skills (`~/.claude/skills`) |
 | `/skill <name>` | Load a skill into the current conversation by hand |
 | `/commands` | Your own commands: a prompt saved as `~/.aetheris/commands/<name>.md` or `.aetheris/commands/<name>.md` is `/<name>`. See [Your Own Commands](skills-and-mcp.md#your-own-commands) |
 | `/mcp` | Show every configured MCP server, its state, and what it exposes |
@@ -46,7 +47,7 @@ The interactive terminal supports special slash commands to control options and 
 | `/mcp resources [server]` | List the resources the servers expose |
 | `/mcp reload` | Re-read the config files and reconnect every server |
 | `/mcp connect <name>` | Reconnect a single server |
-| `/mcp disable <name>` · `/mcp enable <name>` | Keep one or more servers off, across sessions (`MCP_DISABLED`), or turn them back on |
+| `/mcp disable <name>` · `/mcp enable <name>` | Keep one or more servers off, across sessions (`MCP_DISABLED`), or turn them back on - including a Claude Code server you said no to |
 | `/mcp login <name>` | Type in the server's `${user_config.*}` keys, or log in with OAuth in the browser |
 | `/mcp logout <name>` | Forget the server's stored keys or OAuth login |
 | `/mcp prompt <server> <name> [k=v]` | Run a prompt template the server offers |

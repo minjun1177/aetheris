@@ -865,7 +865,9 @@ def config_paths() -> list[tuple[str, str]]:
     """(source label, path) pairs, highest precedence first."""
     paths = [("project", os.path.abspath(name)) for name in PROJECT_CONFIG_FILES]
     paths.append(("user", USER_CONFIG_FILE))
-    from aetheris import plugins
+    from aetheris import claudesetup, config, plugins
+    if config.CLAUDE_COMPAT:
+        paths.append(("claude", claudesetup.claude_json()))
     return paths + plugins.contributions("mcp")
 
 
@@ -915,11 +917,24 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             # person has said this file is theirs to trust (`trust.py`).
             untrusted.append(path)
             continue
-        try:
-            entries = _read_config(path, source.startswith("plugin"))
-        except MCPError as e:
-            errors.append(str(e))
-            continue
+        declined = set()
+        if source == "claude":
+            # Not the file's own `mcpServers` alone: the local-scope ones too,
+            # and only those the person has answered about (`claudesetup`).
+            from aetheris import claudesetup
+            entries = {}
+            for item in claudesetup.items("mcp"):
+                answer = claudesetup.decision(item)
+                if answer is not None:
+                    entries[item.name] = item.spec
+                if answer is False:
+                    declined.add(item.name)
+        else:
+            try:
+                entries = _read_config(path, source.startswith("plugin"))
+            except MCPError as e:
+                errors.append(str(e))
+                continue
         _config_files.append(path)
         for name, raw in entries.items():
             if name in _servers or not isinstance(raw, dict):
@@ -933,7 +948,10 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             server.config_file = path
             disabled = (spec.get("disabled") is True or spec.get("enabled") is False
                         or name in (_cfg("MCP_DISABLED") or []))
-            if disabled:
+            if name in declined:
+                server.state = "disabled"
+                server.error = f"not approved - /mcp enable {name} turns it on"
+            elif disabled:
                 server.state = "disabled"
             _servers[name] = server
 

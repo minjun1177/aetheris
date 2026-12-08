@@ -647,6 +647,7 @@ app.py            the loop, slash commands, session lifecycle
       └ verify.py the project's own check, run after a turn that wrote a file
   └ deepthink.py  the six-stage chain
   └ plugins.py    Claude Code's installed plugins and /plugin folders
+  └ claudesetup.py  Claude Code's own skills and MCP servers, asked about once
       └ agents.py the agent files spawn_agent can hire
       └ claudecompat.py  Claude Code's names, both ways (imports nothing local)
   └ subagent.py   spawn_agent's own conversation loop
@@ -699,6 +700,7 @@ app.py            the loop, slash commands, session lifecycle
 | `hooks.py` | `hooks.json`, a trusted `.hooks.json`, and Claude Code's hooks (its settings files, plugins): which hook matches a call, running it with the call on stdin and no provider keys - Claude's exec form (`args`) directly, its shell form in `sh`, or Git Bash / PowerShell on Windows - and `turn_end` | Where in a call they run - that is `dispatch_tool` |
 | `trust.py` | Which project files (`.mcp.json`, `.permissions.json`, hooks, agent files) and which plugins (by name, version and folder) the person trusted: a file's yes kept in the home against its sha256, a no for the session; a plugin's answer kept either way | Asking - `app._settle_trust` does, as one checklist, before any of them is read |
 | `claudecompat.py` | Claude Code's vocabulary - tool names, argument names, hook matchers - both ways. Imports nothing local | Reading a Claude Code file - each caller reads its own |
+| `claudesetup.py` | Claude Code's own skills (`~/.claude/skills`, a project's `.claude/skills`) and `claude mcp add` servers (`~/.claude.json`): which apply here, which were answered about, and which are gone from Claude Code | Asking - `app._settle_trust` does; loading - `skills` and `mcp_client` do |
 | `plugins.py` | Which plugins there are (Claude Code's installed ones with `CLAUDE_COMPAT`, `/plugin add` folders), which are on, and the folders each adds | Asking - `app._settle_trust` does |
 | `agents.py` | Agent files (`.aetheris/agents`, `.claude/agents`, the home's, plugins'): name, description, tools, model, prompt | Running one - `subagent` does |
 | `sandbox.py` | Wrapping what the model runs in bubblewrap, `sandbox-exec` or a low-integrity token, and the session's scratch directory | Whether a command may run at all - `permissions` decides |
@@ -1529,6 +1531,7 @@ for t in tests/*.py; do python "$t" || echo "FAILED: $t"; done
 | `test_caching.py` | That the cache breakpoints reach Anthropic, that all three hosted providers' cache counters are read back, and that the prefix this harness builds is byte-stable enough to cache |
 | `test_verify.py` | That auto-verify picks the right check, runs it once per turn, refuses one it cannot run, and turns off a suite that will not finish (§7a) |
 | `test_mcp_lazy.py` | That a big MCP server is announced rather than described, that asking for it hands over the parameters, that a call to an unloaded one still works, and that names and schemas cannot come apart (5.13) |
+| `test_claudesetup.py` | That Claude Code's skills and `claude mcp add` servers are used only after a yes in the start-up checklist, that `/skills enable|disable` and `/mcp enable` change the answer, that a changed command is asked about again, and that one gone from Claude Code is said once |
 | `test_mcp_cancel.py` | That Ctrl+C while servers connect gives up on them at once, leaves them failed with a retry hint, and their processes are closed behind it |
 | `test_mcp_disable.py` | That `/mcp disable <name>` keeps a server off across a reload through `MCP_DISABLED`, never edits its file, and `/mcp enable` brings it back |
 | `test_tdd.py` | That `/tdd` reaches a test file however its path is written, refuses in `dispatch_tool` - a shell command that writes one too -, holds nothing on disk, and lifts itself (§7a) |

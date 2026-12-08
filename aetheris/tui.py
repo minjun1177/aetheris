@@ -561,6 +561,14 @@ def _show_help(everything: bool = False):
     print()
 
 
+def _declined_claude_skills() -> None:
+    from aetheris import claudesetup
+    off = [item.name for item in claudesetup.items("skill") if claudesetup.decision(item) is False]
+    if off:
+        print(f"\n  {S.MUTED}Claude Code skills you said no to: {', '.join(off)} - "
+              f"/skills enable <name> turns one on.{S.R}")
+
+
 def _show_skills():
     items = list_skills()
     print()
@@ -571,6 +579,7 @@ def _show_skills():
         print(f"  {S.GRAY}No skills found. Create one at:{S.R}")
         for source, directory in skill_dirs():
             print(f"  {S.GRAY}•{S.R} {os.path.join(directory, '<skill-name>', 'SKILL.md')} {S.MUTED}({source}){S.R}")
+        _declined_claude_skills()
         print()
         return
 
@@ -583,6 +592,7 @@ def _show_skills():
         if skill["allowed_tools"]:
             print(f"  {S.MUTED}│{S.R}  {S.MUTED}tools: {', '.join(skill['allowed_tools'])}{S.R}")
         print(f"  {S.MUTED}╰─ {skill['path']}{S.R}")
+    _declined_claude_skills()
     print(f"\n  {S.GRAY}Load one with {S.ACCENT}/skill <name>{S.GRAY}, or let the model call {S.ACCENT}use_skill{S.GRAY} on its own.{S.R}\n")
 
 

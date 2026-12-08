@@ -25,6 +25,7 @@ from aetheris import checkpoint
 from aetheris import agents
 from aetheris import hooks
 from aetheris import plugins
+from aetheris import claudesetup
 from aetheris import skills
 from aetheris import mcp_client
 from aetheris import mcp_oauth
@@ -753,14 +754,46 @@ def _settle_trust(ask: bool = True) -> None:
     asked, and an untrusted file simply stays unused.
     """
     from aetheris import trust
+    gone = claudesetup.forget_gone()
+    if gone:
+        print(f"  {S.MUTED}Gone from Claude Code, so not used here either: "
+              f"{', '.join(gone)}{S.R}\n")
     pending = [(kind, path) for kind, path in _project_config_files()
                if trust.decision(path) is None]
     newcomers = plugins.undecided()
-    if not pending and not newcomers:
+    borrowed = claudesetup.undecided()
+    if not pending and not newcomers and not borrowed:
+        if gone:
+            _reload_after_trust()
         return
-    if ask and _trust_checklist(newcomers, pending):
+    if ask and _trust_checklist(newcomers, pending, borrowed):
         _reload_after_trust()
         return
+    for item in borrowed:
+        if not ask:
+            print(f"  {S.WARN}⚠ {item.label} is new and not approved yet, so it is not used. "
+                  f"Run aetheris here once without -p to decide.{S.R}")
+            continue
+        print(f"\n  {S.WARN}⚠  {S.BOLD}{item.label}{S.R} {S.MUTED}(new in Claude Code){S.R}")
+        for label, value in _claude_rows(item):
+            print(_trust_row(label, value))
+        try:
+            answer = tui.ask_the_driver(
+                f"Use {item.label}?", [("from", item.where)],
+                [("y", "Use it"), ("n", "Do not use it")],
+                f"  {S.WARN}Use it here? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]"
+                f" {S.WARN}›{S.R} ")
+        except KeyboardInterrupt:
+            print()
+            answer = None
+        if answer is None:
+            continue            # asked again next time
+        used = answer.strip().lower() in ("y", "yes")
+        problem = claudesetup.remember(item, used)
+        print(f"  {S.OK}✓ used{S.R}" if used else
+              f"  {S.MUTED}✗ not used - {_claude_enable_hint(item)} turns it on{S.R}")
+        if problem:
+            print(f"  {S.ERR}✗ {problem}{S.R}")
     for plugin in newcomers:
         if ask:
             _ask_plugin(plugin)
@@ -814,7 +847,18 @@ def _trust_note(kind: str) -> str:
             }.get(kind, "lets these calls run without asking; its deny rules apply either way")
 
 
-def _trust_checklist(newcomers: list, pending: list) -> bool:
+def _claude_rows(item) -> list:
+    """What using one of Claude Code's skills or servers means, as approval rows."""
+    rows = [("from", item.where)]
+    rows.append(("runs" if item.kind == "mcp" else "about", item.about or "-"))
+    return _visible_rows(rows)
+
+
+def _claude_enable_hint(item) -> str:
+    return f"/{'mcp' if item.kind == 'mcp' else 'skills'} enable {item.name}"
+
+
+def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> bool:
     """Every undecided plugin and project file as one checklist.
 
     Arrows move, Space checks, `a` checks all, Enter on Approve decides: a
@@ -826,6 +870,11 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
     if not tools._can_pick():
         return False
     labels, notes = [], []
+
+    def show(rows):
+        for label, value in rows:
+            print(_trust_row(label, value))
+
     print()
     print(f"  {S.WARN}⚠  {S.BOLD}Nothing below is used until you check it{S.R}")
     for plugin in newcomers:
@@ -833,14 +882,18 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
         notes.append(f"{plugin.source} · provides "
                      f"{', '.join(plugins.contributes(plugin)) or 'nothing'}")
         print(f"\n  {S.BOLD}{labels[-1]}{S.R} {S.MUTED}({plugin.source}){S.R}")
-        for label, value in _plugin_rows(plugin)[1:]:
-            print(_trust_row(label, value))
+        show(_plugin_rows(plugin)[1:])
     for kind, path in pending:
         labels.append(config.visible(f"{os.path.basename(path)} - this project's {kind}"))
         notes.append(_trust_note(kind))
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
-        for label, value in _trust_summary(kind, path):
-            print(_trust_row(label, value))
+        show(_trust_summary(kind, path))
+    for item in borrowed:
+        labels.append(config.visible(f"{item.label} (new in Claude Code)"))
+        notes.append("starts this command whenever Aetheris starts" if item.kind == "mcp"
+                     else "lets the model load these instructions")
+        print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
+        show(_claude_rows(item))
     print()
     hooks.notify("Trust plugins and project files?")
     try:
@@ -859,11 +912,17 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
         problems.append(trust.remember_plugin(plugin.key, index in picked))
     for index, (kind, path) in enumerate(pending, len(newcomers)):
         problems.append(trust.remember(path, index in picked))
+    first_borrowed = len(newcomers) + len(pending)
+    for index, item in enumerate(borrowed, first_borrowed):
+        problems.append(claudesetup.remember(item, index in picked))
     for index, label in enumerate(labels):
         if index in picked:
             print(f"  {S.OK}✓ {label}{S.R}")
         elif index < len(newcomers):
             print(f"  {S.MUTED}✗ {label} - /plugin enable {newcomers[index].name} turns it on{S.R}")
+        elif index >= first_borrowed:
+            print(f"  {S.MUTED}✗ {label} - "
+                  f"{_claude_enable_hint(borrowed[index - first_borrowed])} turns it on{S.R}")
         else:
             print(f"  {S.MUTED}✗ {label} - not used this session{S.R}")
     for problem in filter(None, problems):
@@ -999,6 +1058,12 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
             print(f"  {S.ERR}✗ No MCP server named '{typed}'. See /mcp.{S.R}")
             continue
         if enable:
+            if server.source == "claude":
+                item = claudesetup.find("mcp", server.name)
+                if item is not None and claudesetup.decision(item) is not True:
+                    claudesetup.remember(item, True)
+                    if server.name not in listed:
+                        server.state = "idle"   # its only "off" was the unanswered "no"
             if server.name not in listed and server.state == "disabled":
                 print(f"  {S.WARN}⚠ {server.name} is switched off in its own file, "
                       f"{server.config_file} - change it there.{S.R}")
@@ -3407,8 +3472,21 @@ async def _cmd_skills(chat, user_input: str, cmd: str):
         skills.discover_skills(force=True)
         _refresh_system_prompt(chat.messages)
         print(f"  {S.OK}✓ Skills reloaded: {len(skills.list_skills())} available.{S.R}\n")
+    elif arg.split()[0] in ("enable", "disable") and len(arg.split()) > 1:
+        verb, name = arg.split(None, 1)
+        item = claudesetup.find("skill", name.strip())
+        if item is None:
+            print(f"  {S.ERR}✗ No Claude Code skill named '{name.strip()}' - only those "
+                  f"are switched here; your own are files to move or delete.{S.R}\n")
+        else:
+            problem = claudesetup.remember(item, verb == "enable")
+            skills.discover_skills(force=True)
+            _refresh_system_prompt(chat.messages)
+            print(f"  {S.OK}✓ {item.name} {'on' if verb == 'enable' else 'off'}{S.R}\n")
+            if problem:
+                print(f"  {S.ERR}✗ {problem}{S.R}\n")
     else:
-        print(f"  {S.ERR}✗ Usage: /skills [reload]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /skills [reload | enable <name> | disable <name>]{S.R}\n")
     return _HANDLED
 
 
