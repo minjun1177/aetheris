@@ -980,30 +980,48 @@ def _ask_plugin(plugin) -> bool:
     return trusted
 
 
+def _list_plugins() -> None:
+    """`/plugin`'s table: every plugin, where it is from, and whether it is used."""
+    found = plugins.discover()
+    print()
+    print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
+    if not found:
+        print(f"  {S.GRAY}None. /plugin add <dir> uses a folder; Claude Code's installed "
+              f"plugins are read when CLAUDE_COMPAT is on.{S.R}")
+    for plugin in found:
+        mark = plugins.state(plugin)
+        colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
+        detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
+        if plugins.unsupported(plugin):
+            detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
+        if mark == "off" and plugin.enabled and plugins.refused_before_1_4(plugin):
+            detail += (f" (refused under 1.3; /plugin enable {plugin.name} shows what it "
+                       "runs and asks)")
+        print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
+              f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
+    print()
+
+
+def _print_plugin(plugin) -> None:
+    """One plugin in full: where it is, what it runs, what it provides."""
+    print(f"  {S.BOLD}{plugin.name} {plugin.version}{S.R}  {S.MUTED}{plugin.source} · "
+          f"{plugins.state(plugin)}{S.R}")
+    if plugin.problem:
+        print(f"  {S.ERR}✗ {plugin.problem}{S.R}")
+    for label, value in _plugin_rows(plugin)[1:]:
+        print(_trust_row(label, value))
+
+
 def _plugin_command(rest: str) -> None:
     """`/plugin`: list, add a folder, remove one, turn one on or off."""
     from aetheris import trust
     verb, _, argument = rest.strip().partition(" ")
     verb, argument = verb.lower(), argument.strip()
     if verb in ("", "list"):
-        found = plugins.discover()
-        print()
-        print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
-        if not found:
-            print(f"  {S.GRAY}None. /plugin add <dir> uses a folder; Claude Code's installed "
-                  f"plugins are read when CLAUDE_COMPAT is on.{S.R}")
-        for plugin in found:
-            mark = plugins.state(plugin)
-            colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
-            detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
-            if plugins.unsupported(plugin):
-                detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
-            if mark == "off" and plugin.enabled and plugins.refused_before_1_4(plugin):
-                detail += (f" (refused under 1.3; /plugin enable {plugin.name} shows what it "
-                           "runs and asks)")
-            print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
-                  f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
-        print()
+        _listing(_list_plugins, "Plugins",
+                 [(f"{p.name} {p.version}  {plugins.state(p)}",
+                   f"{p.source} · {p.problem or ', '.join(plugins.contributes(p)) or 'nothing'}",
+                   (lambda p=p: _print_plugin(p))) for p in plugins.discover()])
         return
     if verb == "add" and argument:
         problem = plugins.add_local(argument)
@@ -1095,6 +1113,38 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
         if not ok or not where.endswith(".json"):
             print(f"  {S.WARN}⚠ {where}{S.R}")
     _refresh_system_prompt(chat.messages)
+    print()
+
+
+def _listing(show, title: str, entries: list) -> None:
+    """Print `show()` - or, when that is taller than the terminal, a list to move through.
+
+    A long `/skills`, `/mcp` or `/plugin` scrolled its top off the screen. At a
+    terminal it is a list instead: ↑↓ and PgUp/PgDn move, Enter prints that
+    one in full, Esc closes. `entries` are (label, description, print it in
+    full). Anywhere a list cannot be shown it is printed as before.
+    """
+    from aetheris import picker, tools
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        show()
+    text = captured.getvalue()
+    if len(entries) < 2 or text.count("\n") < tui.th() - 2 or not tools._can_pick():
+        sys.stdout.write(text)
+        return
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            picked = picker.browse(f"{title}: {len(entries)}",
+                                   [label for label, _, _ in entries],
+                                   [about for _, about, _ in entries])
+    except (RuntimeError, KeyboardInterrupt):
+        sys.stdout.write(text)
+        return
+    if picked is None:
+        print(f"  {S.MUTED}{title}: {len(entries)} - closed{S.R}\n")
+        return
+    print()
+    entries[picked][2]()
     print()
 
 
@@ -3469,7 +3519,9 @@ async def _cmd_artifacts(chat, user_input: str, cmd: str):
 async def _cmd_skills(chat, user_input: str, cmd: str):
     arg = user_input.split(" ", 1)[1].strip().lower() if " " in user_input else ""
     if not arg:
-        _show_skills()
+        _listing(_show_skills, "Skills",
+                 [(s["name"], f"[{s['source']}] {s['description'][:100]}",
+                   (lambda s=s: tui._print_skill(s))) for s in skills.list_skills()])
     elif arg == "reload":
         skills.discover_skills(force=True)
         _refresh_system_prompt(chat.messages)
@@ -3517,7 +3569,10 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
     injected = ""
 
     if not sub:
-        _show_mcp()
+        _listing(_show_mcp, "MCP servers",
+                 [(f"{s.name}  {s.state}", f"{len(s.tools)} tools · {s.error or s.target}"[:100],
+                   (lambda s=s: _show_mcp("all", s.name))) for s in mcp_client.all_servers()]
+                 if config.MCP_ENABLED else [])
     elif sub in ("tools", "prompts", "all"):
         _show_mcp(sub, args[0] if args else "")
     elif sub in ("reload", "refresh"):
@@ -3747,7 +3802,7 @@ async def _cmd_hooks(chat, user_input: str, cmd: str):
 
 
 async def _cmd_plugin(chat, user_input: str, cmd: str):
-    _plugin_command(user_input[len("/plugin"):])
+    _plugin_command(user_input.split(" ", 1)[1] if " " in user_input else "")   # /plugin or /plugins
     return _HANDLED
 
 
@@ -4222,7 +4277,8 @@ _COMMANDS = (
     (lambda cmd: cmd == "/mcp" or cmd.startswith("/mcp "), _cmd_mcp),
     (lambda cmd: cmd == "/perms" or cmd.startswith("/perms "), _cmd_perms),
     (lambda cmd: cmd == "/hooks" or cmd.startswith("/hooks "), _cmd_hooks),
-    (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin "), _cmd_plugin),
+    (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin ")
+     or cmd.split()[0] == "/plugins", _cmd_plugin),        # the alias, as `/quit` is
     (lambda cmd: cmd == "/think" or cmd.startswith("/think "), _cmd_think),
     (lambda cmd: cmd == "/undo", _cmd_undo),
     (lambda cmd: cmd == "/diff" or cmd.startswith("/diff "), _cmd_diff),

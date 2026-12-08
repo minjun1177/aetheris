@@ -1532,6 +1532,7 @@ for t in tests/*.py; do python "$t" || echo "FAILED: $t"; done
 | `test_verify.py` | That auto-verify picks the right check, runs it once per turn, refuses one it cannot run, and turns off a suite that will not finish (§7a) |
 | `test_mcp_lazy.py` | That a big MCP server is announced rather than described, that asking for it hands over the parameters, that a call to an unloaded one still works, and that names and schemas cannot come apart (5.13) |
 | `test_claudesetup.py` | That Claude Code's skills and `claude mcp add` servers are used only after a yes in the start-up checklist, that `/skills enable|disable` and `/mcp enable` change the answer, that a changed command is asked about again, and that one gone from Claude Code is said once |
+| `test_listing.py` | That a `/skills`, `/mcp` or `/plugin` taller than the terminal opens as a browse-mode picker whose Enter prints one in full, that one which fits or has no terminal is printed as before, and that `/plugins` is `/plugin` |
 | `test_mcp_cancel.py` | That Ctrl+C while servers connect gives up on them at once, leaves them failed with a retry hint, and their processes are closed behind it |
 | `test_mcp_disable.py` | That `/mcp disable <name>` keeps a server off across a reload through `MCP_DISABLED`, never edits its file, and `/mcp enable` brings it back |
 | `test_tdd.py` | That `/tdd` reaches a test file however its path is written, refuses in `dispatch_tool` - a shell command that writes one too -, holds nothing on disk, and lifts itself (§7a) |

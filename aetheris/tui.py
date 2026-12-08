@@ -75,6 +75,16 @@ def _get_skills_info() -> str:
     named = ", ".join(shown) + (", " if shown and rest else "") + (f"+{rest} more" if rest else "")
     return f"{head} ({named})"
 
+def _get_plugins_info() -> str:
+    from aetheris import plugins
+    states = [plugins.state(p) for p in plugins.discover()]
+    if not states:
+        return ""
+    parts = [f"{states.count(s)} {s}" for s in ("on", "off", "untrusted", "problem")
+             if states.count(s)]
+    return f"{', '.join(parts)} · /plugin lists them"
+
+
 def _get_mcp_info() -> str:
     if not config.MCP_ENABLED:
         return "disabled"
@@ -101,9 +111,10 @@ _LOGO_NARROW = """\
 # shows the narrow face on a terminal with room to spare for the wide one.
 _LOGO_WIDTH = max(len(row) for row in _LOGO_WIDE.splitlines())
 
-# What `_welcome` prints besides the logo: the eleven fact lines, the hint, the
-# rule under it, one blank line, and the prompt the person then types at.
-_WELCOME_CHROME = 15
+# What `_welcome` prints besides the logo: the eleven fact lines (twelve with
+# plugins), the hint, the rule under it, one blank line, and the prompt the
+# person then types at.
+_WELCOME_CHROME = 16
 
 
 def _tip_rows() -> int:
@@ -149,6 +160,9 @@ def _welcome():
     print(f"  {S.GRAY}tools{S.R}      {S.WHITE}{tools_count} active{S.R}")
     print(f"  {S.GRAY}skills{S.R}     {S.WHITE}{_get_skills_info()}{S.R}")
     print(f"  {S.GRAY}mcp{S.R}        {S.WHITE}{_get_mcp_info()}{S.R}")
+    plugins_info = _get_plugins_info()
+    if plugins_info:            # a row only for someone who has one: /help names /plugin
+        print(f"  {S.GRAY}plugins{S.R}    {S.WHITE}{plugins_info}{S.R}")
     print(f"  {S.GRAY}memory{S.R}     {S.WHITE}{memory_count} item{'s' if memory_count != 1 else ''}{S.R}")
     print(f"  {S.GRAY}sessions{S.R}   {S.WHITE}{session_count} saved{S.R}")
     print(f"  {S.GRAY}Type {S.ACCENT}/help{S.GRAY} for commands · {S.ACCENT}/exit{S.GRAY} to quit{S.R}")
@@ -351,7 +365,7 @@ def command_names() -> list:
 
 # Spellings that are not rows of their own. `/quit` is `/exit`, described once
 # and offered twice.
-ALIASES = {"/quit": "/exit"}
+ALIASES = {"/quit": "/exit", "/plugins": "/plugin"}
 
 # Nine on/off commands that were each a setting under another name - nine
 # more rows in /help, and nine more things to learn, for what `/set` already
@@ -571,6 +585,18 @@ def _declined_claude_skills() -> None:
               f"/skills enable <name> turns one on.{S.R}")
 
 
+def _print_skill(skill: dict) -> None:
+    """One skill's block in `/skills`: name, description, tools, file."""
+    wrap_width = max(30, tw() - 12)
+    marker = f"  {S.OK}◀ loaded{S.R}" if skill["name"] in config.LOADED_SKILLS else ""
+    print(f"  {S.ACCENT}{skill['name']}{S.R} {S.MUTED}[{skill['source']}]{S.R}{marker}")
+    for line in textwrap.wrap(skill["description"], width=wrap_width) or [""]:
+        print(f"  {S.MUTED}│{S.R}  {S.GRAY}{line}{S.R}")
+    if skill["allowed_tools"]:
+        print(f"  {S.MUTED}│{S.R}  {S.MUTED}tools: {', '.join(skill['allowed_tools'])}{S.R}")
+    print(f"  {S.MUTED}╰─ {skill['path']}{S.R}")
+
+
 def _show_skills():
     items = list_skills()
     print()
@@ -585,15 +611,8 @@ def _show_skills():
         print()
         return
 
-    wrap_width = max(30, tw() - 12)
     for skill in items:
-        marker = f"  {S.OK}◀ loaded{S.R}" if skill["name"] in config.LOADED_SKILLS else ""
-        print(f"  {S.ACCENT}{skill['name']}{S.R} {S.MUTED}[{skill['source']}]{S.R}{marker}")
-        for line in textwrap.wrap(skill["description"], width=wrap_width) or [""]:
-            print(f"  {S.MUTED}│{S.R}  {S.GRAY}{line}{S.R}")
-        if skill["allowed_tools"]:
-            print(f"  {S.MUTED}│{S.R}  {S.MUTED}tools: {', '.join(skill['allowed_tools'])}{S.R}")
-        print(f"  {S.MUTED}╰─ {skill['path']}{S.R}")
+        _print_skill(skill)
     _declined_claude_skills()
     print(f"\n  {S.GRAY}Load one with {S.ACCENT}/skill <name>{S.GRAY}, or let the model call {S.ACCENT}use_skill{S.GRAY} on its own.{S.R}\n")
 

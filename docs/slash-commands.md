@@ -37,7 +37,7 @@ The interactive terminal supports special slash commands to control options and 
 | `/copy [n] [file]` | Copy the latest answer - or the `n`th latest - as it was written, without the frame a code block is drawn in. An answer with code blocks asks which: the whole of it, or one block. With a file name it is written there instead, and never over an existing file |
 | `/system <prompt>` | Set a custom system persona or reset to default (`/system reset`) |
 | `/artifacts [open] [n]` | What an Attacca agent made in this session: shown here, or opened in the browser |
-| `/skills` | List discovered skills with their descriptions and paths |
+| `/skills` | List discovered skills with their descriptions and paths. Taller than the terminal, it opens as a list to move through (↑↓, PgUp/PgDn; Enter prints one in full), as `/mcp` and `/plugin` do |
 | `/skills reload` | Rescan the skill directories and refresh the system prompt |
 | `/skills enable <name>` · `/skills disable <name>` | Use, or stop using, one of Claude Code's own skills (`~/.claude/skills`) |
 | `/skill <name>` | Load a skill into the current conversation by hand |
@@ -74,7 +74,7 @@ More commands:
 | `/perms deny <rule>` | Add a deny rule |
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
-| `/plugin` | List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
+| `/plugin` | (`/plugins` too) List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
 | `/plugin add <dir>` | Use a plugin folder; kept in `~/.aetheris/plugins.json`. Asks once before anything of it runs |
 | `/plugin remove <name>` | Stop using a plugin folder you added (Claude Code's own are never touched) |
 | `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris |
