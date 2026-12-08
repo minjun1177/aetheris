@@ -3721,7 +3721,8 @@ async def _cmd_autocommit(chat, user_input: str, cmd: str):
     standing = []
     if not git_ops.repo_root():
         standing.append("This directory is not a git repository, so nothing "
-                        "is committed either way.")
+                        "is committed either way - /undo still takes AI edits "
+                        "back, from file snapshots.")
     recent = git_ops.recent_ai_commits(5)
     standing += [f"│ {c['sha']}  {c['subject']}  ({c['when']})" for c in recent]
     if recent:
