@@ -605,9 +605,6 @@ listed = [agent["task"] for agent in sidebar.RUNNING if agent.get("key") == "k1"
 sidebar.attacca_agent("k1", "a job", "done")
 check("a running one is listed, and dropped once it is done",
       listed == ["a job"] and not any(a.get("key") == "k1" for a in sidebar.RUNNING), str(listed))
-kept = os.path.join(HOME, attacca.TODO_LOG)
-check("a todo_change payload is kept to learn its shape",
-      os.path.exists(kept) and '"content": "sample"' in open(kept, encoding="utf-8").read())
 check("an error Attacca recorded is said, not dropped",
       "✗ Attacca: node laptop/other timed out" in shown)
 check("the run's report reads as its result, not as one more tool",

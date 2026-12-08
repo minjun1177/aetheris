@@ -1012,8 +1012,6 @@ def _event(turn: Turn, event: dict) -> bool:
             turn.notices.append(f"  {colour}↳ sub-agent {status}:{S.R} {S.GRAY}{summary}{S.R}")
             return True
         return False
-    if kind == "todo_change":
-        _keep_todo_change(payload)
     # chat_system, recall, todo_change: the model's own bookkeeping.
     return False
 
@@ -1878,28 +1876,6 @@ def account(live: zyris.Link, fresh: bool = False) -> dict:
 
 # The latest `session_usage` answer, as `_report_usage` got it at a turn's end.
 last_usage: dict = {}
-
-# Where `todo_change` payloads are kept until their shape is known (nothing in
-# this repository says what one holds), and how many are kept.
-TODO_LOG = "attacca-todo-change.jsonl"
-TODO_LOG_LIMIT = 50
-
-
-def _keep_todo_change(payload) -> None:
-    """Append one `todo_change` payload to `TODO_LOG`, up to its limit."""
-    from aetheris import paths
-    try:
-        where = paths.state(TODO_LOG)
-        if os.path.exists(where):
-            with open(where, encoding="utf-8") as kept:
-                if sum(1 for _ in kept) >= TODO_LOG_LIMIT:
-                    return
-        paths.ensure_home()
-        with open(where, "a", encoding="utf-8") as log:
-            log.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
-    except Exception:
-        pass                          # a sample not kept is not worth a turn
-
 
 def _usage(live: zyris.Link, session: str) -> dict:
     try:
