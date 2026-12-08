@@ -44,7 +44,6 @@ import signal
 import subprocess
 import threading
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor, wait
 
 from aetheris import paths
 from aetheris import trust
@@ -552,6 +551,7 @@ class SSETransport:
         self._session = None
         self._response = None
         self.post_url = ""
+        self._endpoint_ready.set()      # a start() still waiting gives up now
 
 
 def _build_transport(spec: dict):
@@ -591,7 +591,11 @@ class MCPServer:
         self.prompts: list[dict] = []
         self.logs = deque(maxlen=40)
         self.stale = False
-        self._cancelled = False
+        # Each connect is an attempt; `cancel` gives up on the ones so far. A
+        # thread left over from a cancelled attempt can then tell it is not the
+        # current one, and leaves the next attempt's transport alone.
+        self._attempt = 0
+        self._given_up = 0
 
         self._ids = itertools.count(1)
         self._pending: dict[int, queue.Queue] = {}
@@ -657,23 +661,22 @@ class MCPServer:
             self.logs.append(f"[{params.get('level', 'info')}] {text[:300]}")
 
     def request(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
-        if self.transport is None:
+        transport = self.transport
+        if transport is None:
             raise MCPError("not connected")
         mid = next(self._ids)
         waiter: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
+            if self.transport is not transport:     # cancelled before it was registered
+                raise MCPError("cancelled")
             self._pending[mid] = waiter
-        if self._cancelled:         # registered after cancel() answered the others
-            with self._lock:
-                self._pending.pop(mid, None)
-            raise MCPError("cancelled")
 
         payload = {"jsonrpc": "2.0", "id": mid, "method": method}
         if params is not None:
             payload["params"] = params
 
         try:
-            self.transport.send(payload)
+            transport.send(payload)
         except Exception:
             with self._lock:
                 self._pending.pop(mid, None)
@@ -707,8 +710,10 @@ class MCPServer:
     # -- lifecycle ---------------------------------------------------------
 
     def connect(self) -> bool:
+        with self._lock:
+            self._attempt += 1
+            mine = self._attempt
         self.error = ""
-        self._cancelled = False
         from aetheris import mcp_oauth
         keys = mcp_oauth.user_config(self.name, self.config_file)
         missing = [n for n in user_config_names(self.spec) if not keys.get(n)]
@@ -716,9 +721,14 @@ class MCPServer:
             self.state = "failed"
             self.error = f"needs {', '.join(missing)} - run /mcp login {self.name}"
             return False
+        transport = None
         try:
-            self.transport = _build_transport(_expand(self.spec, keys.get, _USER_PATTERN))
-            self.transport.start(self._dispatch)
+            transport = _build_transport(_expand(self.spec, keys.get, _USER_PATTERN))
+            with self._lock:
+                if self._given_up >= mine:
+                    raise MCPError("cancelled")
+                self.transport = transport
+            transport.start(self._dispatch)
 
             result = self.request(
                 "initialize",
@@ -733,36 +743,52 @@ class MCPServer:
             self.capabilities = result.get("capabilities") or {}
             self.protocol_version = str(result.get("protocolVersion") or PROTOCOL_VERSION)
             self.instructions = str(result.get("instructions") or "").strip()
-            if isinstance(self.transport, HTTPTransport):
-                self.transport.protocol_version = self.protocol_version
+            if isinstance(transport, HTTPTransport):
+                transport.protocol_version = self.protocol_version
 
             self.notify("notifications/initialized")
             self.refresh()
-            if self._cancelled:
-                self.close()        # came up after Ctrl+C gave up on it
+            with self._lock:        # against `cancel`: one of the two decides
+                late = self._given_up >= mine
+                if not late:
+                    self.state = "connected"
+            if late:
+                self._drop(transport)       # came up after Ctrl+C gave up on it
                 return False
-            self.state = "connected"
             return True
         except MCPAuthRequired as e:
-            if self._cancelled:
-                self.close()
+            if self._given_up >= mine:
+                self._drop(transport)
                 return False
             self.state = "failed"
             self.www_authenticate = e.www_authenticate
             self.error = f"needs a login - run /mcp login {self.name}"
-            self.close()
+            self._drop(transport)
             return False
         except Exception as e:
-            if self._cancelled:
-                self.close()
+            if self._given_up >= mine:
+                self._drop(transport)
                 return False
             self.state = "failed"
             self.error = str(e)
             detail = self.stderr_tail()
             if detail:
                 self.error += f" | stderr: {detail}"
-            self.close()
+            self._drop(transport)
             return False
+
+    def _drop(self, transport) -> None:
+        """Close one attempt's transport, and forget it only if it is still the current one."""
+        if transport is None:
+            return
+        with self._lock:
+            if self.transport is transport:
+                self.transport = None
+                self._pending.clear()
+        try:
+            transport.close()
+        except Exception:
+            pass
 
     def _list_all(self, method: str, key: str) -> list[dict]:
         items: list[dict] = []
@@ -800,21 +826,27 @@ class MCPServer:
         """Give up on a connect still under way: Ctrl+C while it waits.
 
         The waiting request is answered at once, so the connecting thread does
-        not sit out the startup timeout, and the server is left `failed`. That
-        thread closes the transport: a stdio server gets seconds to exit, and
-        the person who pressed Ctrl+C is not the one to wait for them.
+        not sit out the startup timeout, and the server is left `failed` -
+        unless it finished connecting first, which stands.
         """
-        self._cancelled = True
         with self._lock:
+            if self.state == "connected":
+                return                      # it came up first
+            self._given_up = self._attempt
             waiters = list(self._pending.values())
             self._pending.clear()
+            transport, self.transport = self.transport, None
+            self.state = "failed"
+            self.error = f"connection cancelled - /mcp connect {self.name} to retry"
         for waiter in waiters:
             try:
                 waiter.put_nowait({"error": {"message": "cancelled", "code": -1}})
             except queue.Full:
                 pass
-        self.state = "failed"
-        self.error = f"connection cancelled - /mcp connect {self.name} to retry"
+        if transport is not None:
+            # Closed beside, not here: a stdio server is given seconds to exit,
+            # and an SSE start() is woken by it.
+            threading.Thread(target=transport.close, daemon=True).start()
 
     def stderr_tail(self, lines: int = 3) -> str:
         if isinstance(self.transport, StdioTransport) and self.transport.stderr_tail:
@@ -1010,23 +1042,26 @@ def connect_all(progress=None) -> list[MCPServer]:
 def _connect_cancellable(servers: list, connect) -> None:
     """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going.
 
-    Polled in short waits, not one blocking join: a join cannot be interrupted
-    on every platform, and `with ThreadPoolExecutor` would sit out every
-    server's timeout after the Ctrl+C anyway.
+    Daemon threads, joined in short waits: a long join cannot be interrupted on
+    every platform, and a pool's worker - joined at exit - would hold the
+    program open until a cancelled HTTP connect timed out by itself.
     """
-    pool = ThreadPoolExecutor(max_workers=min(8, len(servers)))
-    futures = [pool.submit(connect, server) for server in servers]
+    threads = [threading.Thread(target=connect, args=(server,), daemon=True,
+                                name=f"mcp-connect-{server.name}") for server in servers]
+    for thread in threads:
+        thread.start()
     restore = _hear_ctrl_c()
     try:
-        while wait(futures, timeout=0.2).not_done:
-            pass
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(0.2)
     except KeyboardInterrupt:
-        for server, future in zip(servers, futures):
-            if not future.done():
+        restore()           # a second press is the app's again, not this loop's
+        for server, thread in zip(servers, threads):
+            if thread.is_alive():
                 server.cancel()
     finally:
         restore()
-        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _hear_ctrl_c():
@@ -1040,8 +1075,12 @@ def _hear_ctrl_c():
         before = signal.signal(signal.SIGINT, signal.default_int_handler)
     except (ValueError, OSError):
         return lambda: None
+    done = []
 
     def restore():
+        if done or before is None:      # once; None: a handler set outside Python
+            return
+        done.append(True)
         try:
             signal.signal(signal.SIGINT, before)
         except (ValueError, OSError, TypeError):

@@ -1088,19 +1088,18 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
             print(f"  {S.ERR}✗ No MCP server named '{typed}'. See /mcp.{S.R}")
             continue
         if enable:
+            if server.name in listed:
+                listed.remove(server.name)
+                changed = True
+            if server.spec.get("disabled") is True or server.spec.get("enabled") is False:
+                # Before anything is started: the file would switch it off again.
+                print(f"  {S.WARN}⚠ {server.name} is switched off in its own file, "
+                      f"{server.config_file} - change it there.{S.R}")
+                continue
             if server.source == "claude":
                 item = claudesetup.find("mcp", server.name)
                 if item is not None and claudesetup.decision(item) is not True:
                     claudesetup.remember(item, True)
-                    if server.name not in listed:
-                        server.state = "idle"   # its only "off" was the unanswered "no"
-            if server.name not in listed and server.state == "disabled":
-                print(f"  {S.WARN}⚠ {server.name} is switched off in its own file, "
-                      f"{server.config_file} - change it there.{S.R}")
-                continue
-            if server.name in listed:
-                listed.remove(server.name)
-                changed = True
             if server.state == "disabled":
                 server.state = "idle"
             if server.state != "connected":

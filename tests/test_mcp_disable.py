@@ -91,6 +91,12 @@ try:
           mcp_client.get_server("gamma").state == "disabled")
     check("and the reply names that file", mcp_client.USER_CONFIG_FILE in out, out)
 
+    run("/mcp disable gamma")
+    out = run("/mcp enable gamma")
+    check("one off in both places is not reported on", "is switched off in its own file" in out
+          and mcp_client.get_server("gamma").state == "disabled", out)
+    check("and leaves the list", "gamma" not in config.MCP_DISABLED, str(config.MCP_DISABLED))
+
     out = run("/mcp disable nobody")
     check("an unknown name is refused", "No MCP server named 'nobody'" in out, out)
     out = run("/mcp disable")

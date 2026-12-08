@@ -107,6 +107,32 @@ try:
             break
         time.sleep(0.1)
     check("its process is gone soon after", touched[0].transport is None)
+
+    print("\n--- one attempt never touches the next ---")
+    server = mcp_client.MCPServer("x", {"command": "nothing"})
+
+    class Fake:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    old, new = Fake(), Fake()
+    server.transport = new
+    server._drop(old)
+    check("a cancelled attempt's cleanup leaves the new transport in place",
+          server.transport is new and old.closed and not new.closed)
+    server.state = "connected"
+    server.cancel()
+    check("a cancel that loses the race to a finished connect changes nothing",
+          server.state == "connected" and server.transport is new)
+    sse = mcp_client.SSETransport({"url": "http://127.0.0.1:9/sse"})
+    sse.close()
+    check("closing an SSE transport wakes a start() waiting for its endpoint",
+          sse._endpoint_ready.is_set())
+    seen = []
+    mcp_client._connect_cancellable([server], lambda s: seen.append(threading.current_thread().daemon))
+    check("connects run on daemon threads, so none holds the program open at exit", seen == [True])
 finally:
     mcp_client.shutdown()
     os.chdir(cwd)
