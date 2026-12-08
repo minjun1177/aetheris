@@ -1529,6 +1529,8 @@ for t in tests/*.py; do python "$t" || echo "FAILED: $t"; done
 | `test_caching.py` | That the cache breakpoints reach Anthropic, that all three hosted providers' cache counters are read back, and that the prefix this harness builds is byte-stable enough to cache |
 | `test_verify.py` | That auto-verify picks the right check, runs it once per turn, refuses one it cannot run, and turns off a suite that will not finish (§7a) |
 | `test_mcp_lazy.py` | That a big MCP server is announced rather than described, that asking for it hands over the parameters, that a call to an unloaded one still works, and that names and schemas cannot come apart (5.13) |
+| `test_mcp_cancel.py` | That Ctrl+C while servers connect gives up on them at once, leaves them failed with a retry hint, and their processes are closed behind it |
+| `test_mcp_disable.py` | That `/mcp disable <name>` keeps a server off across a reload through `MCP_DISABLED`, never edits its file, and `/mcp enable` brings it back |
 | `test_tdd.py` | That `/tdd` reaches a test file however its path is written, refuses in `dispatch_tool` - a shell command that writes one too -, holds nothing on disk, and lifts itself (§7a) |
 | `test_malformed_state.py` | State that is not the shape the code assumed: a message with no content, a hand-edited `memory.json`, a setting of nought - and that writing a file through a tool is atomic and leaves its line endings alone (5.7) |
 | `test_memory.py` | That a memory marked `important` reaches the prompt a session opens on, that the mark survives being saved over, and that the block is capped and byte-stable (5.15) |

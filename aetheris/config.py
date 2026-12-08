@@ -644,6 +644,7 @@ MCP_HTTP_TIMEOUT = 60           # per-request timeout for http/sse transports
 MCP_RESULT_CHARS = 8000         # ceiling on a single MCP result handed to the model
 MCP_MAX_TOOLS_PER_SERVER = 40   # keeps one chatty server from flooding the prompt
 MCP_TRUSTED_SERVERS = []        # server names whose calls skip the approval prompt
+MCP_DISABLED = []               # server names kept off; /mcp disable <name> adds one
 MCP_AUTO_APPROVE_READONLY = False  # trust a tool's own readOnlyHint annotation
 
 # One entry per request sent to the model, each carrying the turn it belongs to.

@@ -981,6 +981,56 @@ def _plugin_command(rest: str) -> None:
           f"disable <name>]{S.R}\n")
 
 
+def _mcp_switch_server(chat, enable: bool, names: list) -> None:
+    """`/mcp disable|enable <name> ...`: keep some servers off, and remember it.
+
+    Kept in `MCP_DISABLED` (settings.json), not in the server's own file: that
+    file may be a project's or a plugin's, and is not this command's to edit.
+    """
+    verb = "enable" if enable else "disable"
+    if not names:
+        print(f"  {S.ERR}✗ Usage: /mcp {verb} <server name> [more names]{S.R}\n")
+        return
+    listed = list(config.MCP_DISABLED or [])
+    changed = False
+    for typed in names:
+        server = mcp_client.get_server(typed)
+        if server is None:
+            print(f"  {S.ERR}✗ No MCP server named '{typed}'. See /mcp.{S.R}")
+            continue
+        if enable:
+            if server.name not in listed and server.state == "disabled":
+                print(f"  {S.WARN}⚠ {server.name} is switched off in its own file, "
+                      f"{server.config_file} - change it there.{S.R}")
+                continue
+            if server.name in listed:
+                listed.remove(server.name)
+                changed = True
+            if server.state == "disabled":
+                server.state = "idle"
+            if server.state != "connected":
+                mcp_client.reconnect(server.name)
+            if server.state == "connected":
+                print(f"  {S.OK}✓ {server.name} on: {len(server.tools)} tool(s).{S.R}")
+            else:
+                print(f"  {S.WARN}⚠ {server.name} on, but it did not connect: "
+                      f"{server.error or 'unknown error'}{S.R}")
+        else:
+            if server.name not in listed:
+                listed.append(server.name)
+                changed = True
+            server.close()
+            server.state = "disabled"
+            print(f"  {S.OK}✓ {server.name} off{S.R} {S.MUTED}(/mcp enable {server.name} "
+                  f"turns it back on){S.R}")
+    if changed:
+        ok, where = config.set_setting("MCP_DISABLED", listed)
+        if not ok or not where.endswith(".json"):
+            print(f"  {S.WARN}⚠ {where}{S.R}")
+    _refresh_system_prompt(chat.messages)
+    print()
+
+
 def _connect_mcp_servers() -> list:
     """Bring up the configured MCP servers. Returns the ones that failed.
 
@@ -3499,10 +3549,12 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 "the attached servers' tools are offered to the model",
                 on_note=f"{mcp_client.status_summary()}. /mcp lists them.",
                 off_note="No server's tools reach the model, and none is running.")
+    elif sub in ("disable", "enable"):
+        _mcp_switch_server(chat, sub == "enable", args)
     elif mcp_client.get_server(parts[1]) is not None:
         _show_mcp("all", parts[1])      # one server, its whole story
     else:
-        print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|disable <name>|enable <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
 
     if not injected:
         return _HANDLED

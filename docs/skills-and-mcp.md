@@ -258,7 +258,7 @@ outright. `MCP_LAZY_TOOLS = False` restores the old behaviour exactly.
 Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 `MCP_LAZY_MIN_TOOLS`, `MCP_STARTUP_TIMEOUT`,
 `MCP_CALL_TIMEOUT`, `MCP_HTTP_TIMEOUT`, `MCP_RESULT_CHARS`,
-`MCP_MAX_TOOLS_PER_SERVER`, `MCP_TRUSTED_SERVERS`, and
+`MCP_MAX_TOOLS_PER_SERVER`, `MCP_TRUSTED_SERVERS`, `MCP_DISABLED`, and
 `MCP_AUTO_APPROVE_READONLY`.
 
 ### Inspecting and controlling
@@ -266,7 +266,9 @@ Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 `/mcp` shows every configured server, its transport, what it exposes, and a
 failure in a few words (`401`, `timeout`); `/mcp <name>` shows one server in
 full, with the whole reason a server failed. `/mcp tools` expands the tool list, `/mcp resources`
-lists readable resources, `/mcp reload` re-reads the config files and
+lists readable resources, `/mcp disable <name>` keeps a server off from then
+on (its name goes into `MCP_DISABLED`; its own file is not touched) and
+`/mcp enable <name>` brings it back, `/mcp reload` re-reads the config files and
 reconnects, and `/mcp prompt <server> <name> key=value` runs a prompt template
 the server offers as your next message.
 

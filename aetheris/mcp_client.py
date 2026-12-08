@@ -931,7 +931,8 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             spec = _expand(raw)
             server = MCPServer(name, spec, source)
             server.config_file = path
-            disabled = spec.get("disabled") is True or spec.get("enabled") is False
+            disabled = (spec.get("disabled") is True or spec.get("enabled") is False
+                        or name in (_cfg("MCP_DISABLED") or []))
             if disabled:
                 server.state = "disabled"
             _servers[name] = server
