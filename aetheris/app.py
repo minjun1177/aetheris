@@ -437,8 +437,16 @@ def _replay_session(messages: list[dict], record: bool = False) -> None:
         _replay_messages(messages, record)
 
 
+def _show_aside(aside: dict) -> None:
+    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
+    sys.stdout.write(aside["text"])
+
+
 def _replay_messages(messages: list[dict], record: bool) -> None:
-    for msg in messages:
+    waiting = sorted(transcript.asides(), key=lambda a: a["at"])     # stable: typed order
+    for index, msg in enumerate(messages):
+        while waiting and waiting[0]["at"] <= index:
+            _show_aside(waiting.pop(0))
         if not isinstance(msg, dict):
             continue
         role = msg.get("role")
@@ -482,6 +490,8 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                     print()
             for name, arguments in calls:
                 _fmt_tool_call(name, arguments)
+    for aside in waiting:       # after the last message, or one compaction took away
+        _show_aside(aside)
 
 
 def _clear_screen() -> None:
@@ -1810,6 +1820,48 @@ async def _resized() -> bool:
         last = now
 
 
+# Commands whose output is kept with the conversation (`transcript.aside`), so
+# that a resized window or a resumed session shows it again. Ones that only
+# report: never `/remote` or `/connect`, which can print a key or a token.
+_KEPT_COMMANDS = {"/help", "/skills", "/mcp", "/plugin", "/plugins", "/commands", "/hooks",
+                  "/perms", "/agents", "/context", "/usage", "/doctor", "/models", "/diff",
+                  "/tasks", "/set"}
+_NOT_KEPT_SUB = {"login", "logout", "prompt"}
+
+
+class _Tee:
+    """sys.stdout as it was, with what passes through it kept as well."""
+
+    def __init__(self, inner, kept: list):
+        self._inner, self._kept = inner, kept
+
+    def write(self, text):
+        self._kept.append(text)
+        return self._inner.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+@contextlib.contextmanager
+def _kept_output(cmd: str):
+    """What a `_KEPT_COMMANDS` command prints, as a list of the pieces written."""
+    words = cmd.split()
+    if not words or words[0] not in _KEPT_COMMANDS or (len(words) > 1 and words[1] in _NOT_KEPT_SUB):
+        yield []
+        return
+    kept: list = []
+    inner = sys.stdout
+    sys.stdout = _Tee(inner, kept)
+    try:
+        yield kept
+    finally:
+        if isinstance(sys.stdout, _Tee) and sys.stdout._inner is inner:
+            sys.stdout = inner
+        elif sys.stdout is not inner:
+            kept.clear()        # replaced under it: not safe to say what was printed
+
+
 def _redraw(messages: list[dict]) -> None:
     """The screen again from the top, laid out for the size it is now.
 
@@ -1817,8 +1869,8 @@ def _redraw(messages: list[dict]) -> None:
     every rule, table and code frame wraps into a second ragged line; wider,
     the whole transcript stays in the left part of the window. The conversation
     is the part that can be drawn again, so it is, the way a resumed one is.
-    Output that never entered it - `/help`, a listing - is kept nowhere and
-    does not come back.
+    What a listing printed - `/help`, `/skills` - is put back between the
+    messages it came after (`transcript.aside`).
 
     Not mirrored: the remote has its own width and already has every line.
     """
@@ -4575,12 +4627,20 @@ async def main(resume_id: str = "") -> None:
         chat.messages, chat.session_id = messages, current_session_id
         chat.mcp_servers = mcp_servers_in_prompt
         typed = user_input
-        outcome = await _slash_command(chat, user_input, cmd)
+        before = (chat.messages, len(chat.messages))
+        with _kept_output(cmd) as printed:
+            outcome = await _slash_command(chat, user_input, cmd)
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers
         if outcome is _LEAVE:
             break
         if outcome is _HANDLED:
+            if printed and messages is before[0] and len(messages) == before[1]:
+                # Same conversation, nothing added to it: the output is the
+                # only record of what was asked, so it is kept for a redraw.
+                transcript.aside(len(messages), typed, "".join(printed))
+                if current_session_id:
+                    current_session_id = save_session(messages, current_session_id)
             continue
         user_input, cmd = outcome
 

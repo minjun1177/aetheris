@@ -280,7 +280,7 @@ def save_session(messages: list[dict], session_id: str) -> str:
     # compression rewrites the rest. Ctrl+O on a loaded session shows these.
     from aetheris import transcript
     record = transcript.export()
-    if record["turns"]:
+    if record["turns"] or record.get("asides"):
         data["transcript"] = record
     if config.ATTACCA_SESSION:
         # Only when there is one, so a session that never went near Attacca is
