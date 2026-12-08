@@ -184,6 +184,42 @@ try:
     check("an uninstalled one is said", claudesetup.forget_gone() == ["Claude Code plugin neat"])
     check("once", claudesetup.forget_gone() == [])
 
+    print("\n--- review findings: scope, a torn file, changed text ---")
+    project_skill = os.path.join(WORK, ".claude", "skills", "proj", "SKILL.md")
+    write(project_skill, "---\nname: proj\ndescription: A project skill\n---\nDo it.\n")
+    claude_json["projects"] = {WORK: {"mcpServers": {"loc": {"command": missing}}}}
+    write(os.path.join(HOME, ".claude.json"), json.dumps(claude_json))
+    for item in claudesetup.items():
+        claudesetup.remember(item, True)
+    elsewhere = os.path.join(BASE, "elsewhere-project")
+    os.makedirs(elsewhere)
+    os.chdir(elsewhere)
+    check("from another folder, this project's approvals are not 'gone'",
+          claudesetup.forget_gone() == [])
+    os.chdir(WORK)
+    check("and they still hold back in it", not [i for i in claudesetup.undecided()
+                                                  if i.name in ("proj", "loc")],
+          str(names(claudesetup.undecided())))
+    write(os.path.join(HOME, ".claude.json"), "{")          # caught mid-write
+    check("a torn ~/.claude.json forgets nothing", claudesetup.forget_gone() == [])
+    write(os.path.join(HOME, ".claude.json"), json.dumps(claude_json))
+    check("so the servers are still decided once it reads again",
+          not [i for i in claudesetup.undecided() if i.kind == "mcp"])
+    write(project_skill, "---\nname: proj\ndescription: A project skill\n---\nDo something else.\n")
+    check("a skill whose text changed (a git pull) is asked about again",
+          names(claudesetup.undecided()) == ["skill:proj"], str(names(claudesetup.undecided())))
+    check("and the checklist shows its instructions",
+          any(label == "instructions" and "something else" in value
+              for label, value in app._claude_rows(claudesetup.find("skill", "proj"))))
+    write(os.path.join(WORK, ".mcp.json"), json.dumps({"mcpServers": {"fresh": {"command": "x"}}}))
+    claude_json["mcpServers"]["fresh"] = {"command": missing}
+    write(os.path.join(HOME, ".claude.json"), json.dumps(claude_json))
+    check("an untrusted project file does not hide a Claude Code server by name",
+          "mcp:fresh" in names(claudesetup.undecided()), str(names(claudesetup.undecided())))
+    os.remove(os.path.join(WORK, ".mcp.json"))
+    check("a name with a control character is shown harmless",
+          "\x1b" not in claudesetup.Item("skill", "evil\x1b[2J", "x").label)
+
     print("\n--- CLAUDE_COMPAT off ---")
     config.CLAUDE_COMPAT = False
     check("nothing of Claude Code's is read", claudesetup.items() == [])

@@ -32,20 +32,32 @@ class Item:
     where: str                  # the skill's file; the MCP server's config file
     spec: dict = field(default_factory=dict, repr=False)
     about: str = ""             # a skill's description; a server's command or URL
+    scope: str = ""             # "" for the user's own; else the folder it belongs to
+    body: str = field(default="", repr=False)      # a skill's instructions
 
     @property
     def key(self) -> str:
+        # What it is, not only where: a server whose command changed, or a
+        # skill whose text did - a `git pull` can rewrite one that came with a
+        # clone - is asked about again, the way a changed project file is.
         if self.kind == "mcp":
-            # The spec, not the file: a server whose command changed is asked
-            # about again, the way a changed project file is.
             digest = hashlib.sha256(json.dumps(self.spec, sort_keys=True, default=str)
                                     .encode("utf-8")).hexdigest()[:16]
-            return f"{PREFIXES['mcp']}{self.name}@{digest}"
-        return f"{PREFIXES['skill']}{self.name}@{os.path.normcase(os.path.realpath(self.where))}"
+            scope = f"@{os.path.normcase(os.path.realpath(self.scope))}" if self.scope else ""
+            return f"{PREFIXES['mcp']}{self.name}@{digest}{scope}"
+        try:
+            with open(self.where, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()[:16]
+        except OSError:
+            digest = "unreadable"
+        return (f"{PREFIXES['skill']}{self.name}@{digest}@"
+                f"{os.path.normcase(os.path.realpath(self.where))}")
 
     @property
     def label(self) -> str:
-        return f"Claude Code {'MCP server' if self.kind == 'mcp' else 'skill'} {self.name}"
+        # A name comes from a folder or a file that may have arrived with a clone.
+        return config.visible(f"Claude Code {'MCP server' if self.kind == 'mcp' else 'skill'} "
+                              f"{self.name}")
 
 
 def claude_json() -> str:
@@ -68,39 +80,54 @@ def _skills() -> list[Item]:
             if skill["name"].lower() not in seen:
                 seen.add(skill["name"].lower())
                 found.append(Item("skill", skill["name"], skill["path"],
-                                  about=skill["description"]))
+                                  about=skill["description"], body=skill["body"],
+                                  scope="" if source == "claude" else os.getcwd()))
     return found
+
+
+def _user_skill_dir() -> str:
+    return os.path.normcase(os.path.realpath(
+        os.path.join(os.path.expanduser("~"), ".claude", "skills"))) + os.sep
 
 
 def _same_folder(left: str, right: str) -> bool:
     return os.path.normcase(os.path.realpath(left)) == os.path.normcase(os.path.realpath(right))
 
 
-def _servers() -> list[Item]:
+def _claude_json():
+    """~/.claude.json as a dict; {} when there is none; None when it is there but
+    cannot be read - Claude Code rewrites it often, and a read can land mid-write."""
+    try:
+        with open(claude_json(), "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _servers(data=None) -> list[Item]:
     if not config.CLAUDE_COMPAT:
         return []
-    path = claude_json()
-    try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
-        return []
-    if not isinstance(data, dict):
+    data = _claude_json() if data is None else data
+    if not data:
         return []
     tables = []
     projects = data.get("projects")
     for folder, entry in (projects.items() if isinstance(projects, dict) else ()):
         if isinstance(entry, dict) and _same_folder(folder, os.getcwd()):
-            tables.append(entry.get("mcpServers"))      # local scope wins, as in Claude Code
-    tables.append(data.get("mcpServers"))
+            tables.append((folder, entry.get("mcpServers")))    # local scope wins, as in Claude Code
+    tables.append(("", data.get("mcpServers")))
     found, seen = [], set()
-    for table in tables:
+    for scope, table in tables:
         for name, spec in (table.items() if isinstance(table, dict) else ()):
             if isinstance(spec, dict) and name not in seen:
                 seen.add(name)
                 about = spec.get("url") or " ".join(
                     [str(spec.get("command") or "")] + [str(a) for a in spec.get("args") or []])
-                found.append(Item("mcp", str(name), path, dict(spec), about.strip()))
+                found.append(Item("mcp", str(name), claude_json(), dict(spec), about.strip(),
+                                  scope=scope))
     return found
 
 
@@ -126,7 +153,7 @@ def undecided() -> list[Item]:
     from aetheris import mcp_client
     own = set()
     for source, path in mcp_client.config_paths():
-        if source in ("project", "user"):
+        if source == "user" or (source == "project" and trust.is_trusted(path)):
             try:
                 own |= set(mcp_client._read_config(path))
             except Exception:
@@ -150,35 +177,60 @@ def find(kind: str, name: str) -> Item | None:
 def forget_gone() -> list[str]:
     """Labels of what Claude Code no longer has, said once: their answers go.
 
-    By name: an answer kept for an older spec of a server that is still there
-    is pruned quietly, since that server is asked about again under its new one.
-    A plugin counts as Claude Code's when its folder is under its plugins
-    folder; one only switched off there is still installed, so not gone.
+    Only what this folder can see whole: the user's own, and this project's.
+    Another project's skills, local-scope servers and project-scoped plugins
+    are not here when Aetheris starts somewhere else, and that is not gone.
+    Nothing is decided from a file that could not be read. By name: an answer
+    kept for an older spec or text of one still there is pruned quietly, as
+    it is asked about again under its new one.
     """
     if not config.CLAUDE_COMPAT:
         return []
-    from aetheris import plugins
-    found = items()
+    data = _claude_json()
+    installed = _installed_plugin_names()
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    judged = (_user_skill_dir(), os.path.join(here, ".claude", "skills") + os.sep)
+    found = _skills() + (_servers(data) if data is not None else [])
     current = {item.key for item in found}
     names = {(item.kind, item.name) for item in found}
-    installed = {plugin.name for plugin in plugins.discover()}
     theirs = os.path.normcase(os.path.realpath(
         os.path.join(os.path.expanduser("~"), ".claude", "plugins"))) + os.sep
     gone, stale = [], []
     for key, answer in trust.plugin_decisions().items():
         if key.startswith("plugin:") and key.count("@") >= 2:
             name, _, folder = key[len("plugin:"):].split("@", 2)
-            if folder.startswith(theirs) and name not in installed:
+            if installed is not None and folder.startswith(theirs) and name not in installed:
                 stale.append(key)
                 if answer is True:
                     gone.append(f"Claude Code plugin {name}")
             continue
         for kind, prefix in PREFIXES.items():
-            if key.startswith(prefix) and key not in current:
-                name = key[len(prefix):].split("@", 1)[0]
-                stale.append(key)
-                if (kind, name) not in names and answer is True:
-                    gone.append(f"Claude Code {'MCP server' if kind == 'mcp' else 'skill'} {name}")
+            if not key.startswith(prefix) or key in current:
+                continue
+            name, _, rest = key[len(prefix):].partition("@")
+            if kind == "mcp" and (data is None or ("@" in rest and rest.split("@", 1)[1] != here)):
+                continue        # unreadable just now, or another project's
+            if kind == "skill" and not rest.partition("@")[2].startswith(judged):
+                continue        # another project's: not here is not gone
+            stale.append(key)
+            if (kind, name) not in names and answer is True:
+                gone.append(f"Claude Code {'MCP server' if kind == 'mcp' else 'skill'} {name}")
     if stale:
         trust.forget_plugins(stale)
     return sorted(set(gone))
+
+
+def _installed_plugin_names():
+    """Every plugin Claude Code has installed, in any scope; None when unreadable."""
+    path = os.path.join(os.path.expanduser("~"), ".claude", "plugins", "installed_plugins.json")
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError):
+        return None
+    table = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(table, dict):
+        return None
+    return {str(key).split("@")[0] for key in table}

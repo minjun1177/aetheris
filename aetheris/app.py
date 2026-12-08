@@ -861,6 +861,9 @@ def _claude_rows(item) -> list:
     """What using one of Claude Code's skills or servers means, as approval rows."""
     rows = [("from", item.where)]
     rows.append(("runs" if item.kind == "mcp" else "about", item.about or "-"))
+    if item.kind == "skill":
+        # What the model would follow, not only what it says about itself.
+        rows.append(("instructions", " ".join(item.body.split()) or "-"))
     return _visible_rows(rows)
 
 
