@@ -820,7 +820,10 @@ SIDEBAR = True
 SIDEBAR_WIDTH = 42
 SIDEBAR_MIN_COLUMNS = 121
 SIDEBAR_MIN_ROWS = 20
-_sidebar_held = False         # off while startup asks and connects (`sidebar.hold`)
+# Off until the interactive session lets it draw (`sidebar.release`), so `-p`
+# and the subcommands keep the full width; off again while startup asks and
+# connects (`sidebar.hold`).
+_sidebar_held = True
 
 
 def sidebar_capable() -> bool:

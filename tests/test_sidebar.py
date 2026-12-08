@@ -29,6 +29,9 @@ def check(label, ok, extra=""):
 
 print("--- when it is shown ---")
 config.sidebar_capable = lambda: True      # a tty is not needed to ask about a size
+check("not before the session lets it draw: -p and the subcommands keep the full width",
+      not config.sidebar_shown(os.terminal_size((200, 40))))
+config._sidebar_held = False               # as `sidebar.release` leaves it
 check("not at 120 columns", not config.sidebar_shown(os.terminal_size((120, 40))))
 check("at 121 columns", config.sidebar_shown(os.terminal_size((121, 40))))
 check("not on a short terminal",
