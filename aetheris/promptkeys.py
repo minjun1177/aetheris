@@ -342,6 +342,10 @@ def _draw(drag) -> None:
     drag.settle()
     out = drag.app.output
     out.write_raw(screen.frame(drag.rows_above, drag.chosen, drag.scroll))
+    if config.sidebar_shown():
+        # `frame` erases whole rows, the panel's part of them with the rest.
+        from aetheris import sidebar
+        out.write_raw(sidebar.paint())
     out.flush()
 
 

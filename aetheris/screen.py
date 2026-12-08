@@ -122,45 +122,79 @@ class Ledger:
         self._opened = ""         # ... as it was when this row began
         self._pending = ""        # an escape cut in two by the end of a write
         self.count = 0            # rows ever ended: a place that survives `maxlen`
+        self._out = None          # what `feed` is collecting for the terminal
 
     # -- writing ------------------------------------------------------------
 
-    def feed(self, text: str) -> None:
-        """Account for `text` having been written to the terminal."""
+    def feed(self, text: str, out: list | None = None) -> None:
+        """Account for `text` having been written to the terminal.
+
+        With `out`, also collect what to send the terminal so that it wraps
+        where the ledger does - at `tw`, which is narrower than the terminal
+        while the sidebar is shown - and so that erasing a line stops there.
+        """
         if not text:
             return
         with self.lock:
+            self._out = out
             text = self._pending + text
             cut = _PARTIAL.search(text)
             self._pending = text[cut.start():] if cut else ""
             if cut:
                 text = text[:cut.start()]
             width = max(1, config.tw())
-            for piece in _TOKEN.split(text):
-                if not piece:
-                    continue
-                if piece == "\n":
-                    self._end_row()
-                    self._soft = False
-                elif piece == "\r":
-                    # Back to the margin to draw over the row: a spinner frame,
-                    # a line about to be erased. What was there is gone.
-                    self._raw, self._used, self._opened = "", 0, self._sgr
-                elif piece == "\t":
-                    self._write(" " * (8 - self._used % 8), width)
-                elif piece[0] == "\033":
-                    self._escape(piece)
-                else:
-                    self._write(piece, width)
+            try:
+                for piece in _TOKEN.split(text):
+                    if not piece:
+                        continue
+                    if piece == "\n":
+                        self._emit(piece)
+                        self._end_row()
+                        self._soft = False
+                    elif piece == "\r":
+                        # Back to the margin to draw over the row: a spinner frame,
+                        # a line about to be erased. What was there is gone.
+                        self._emit(piece)
+                        self._raw, self._used, self._opened = "", 0, self._sgr
+                    elif piece == "\t":
+                        self._write(" " * (8 - self._used % 8), width)
+                    elif piece[0] == "\033":
+                        self._emit(self._bounded(piece, width))
+                        self._escape(piece)
+                    else:
+                        self._write(piece, width)
+            finally:
+                self._out = None
+
+    def _emit(self, text: str) -> None:
+        if self._out is not None and text:
+            self._out.append(text)
+
+    def _bounded(self, piece: str, width: int) -> str:
+        """`piece`, with an erase to the end of the line stopped at `width`.
+
+        Only asked while `out` is collected, that is while something sits to
+        the right of `width` that the line's own erase must not take with it.
+        ECH erases cells from the cursor without moving it.
+        """
+        if piece in ("\033[K", "\033[0K"):
+            room = width - self._used
+            return f"\033[{room}X" if room > 0 else ""
+        if piece == "\033[2K":
+            return f"\0337\r\033[{width}X\0338"
+        return piece
 
     def _write(self, text: str, width: int) -> None:
         for char in text:
             cells = config.cell_width(char)
             if self._used + cells > width:
                 # Where the terminal wraps, and what it wraps into: a row that
-                # starts at the margin with nothing in front of it.
+                # starts at the margin with nothing in front of it. Said to the
+                # terminal too when it is wider than `width`.
+                self._emit("\r\n")
                 self._end_row()
                 self._soft = True
+            self._emit(char)
             self._raw += char
             self._used += cells
 
@@ -409,11 +443,41 @@ class Recorder:
         self.target = target
 
     def write(self, text):
+        text = text if isinstance(text, str) else str(text)
+        if config.sidebar_shown():
+            return self._beside_sidebar(text)
+        if "\n" in text:
+            self._off_sidebar()
         try:
-            ledger.feed(text if isinstance(text, str) else str(text))
+            ledger.feed(text)
         except Exception:
             pass                  # the account is a convenience; printing is not
         return self.target.write(text)
+
+    def _off_sidebar(self):
+        """A panel the terminal is now too small for, erased before a newline.
+
+        Left to the panel's own second-by-second look, the rows that scrolled
+        off in the meantime took it into the scrollback.
+        """
+        from aetheris import sidebar
+        if not sidebar._drawn or sidebar._prompt_open():
+            return
+        with ledger.lock:
+            self.target.write(sidebar.withdraw())
+
+    def _beside_sidebar(self, text):
+        """`text` wrapped where the ledger wraps it, and the panel kept whole."""
+        from aetheris import sidebar
+        with ledger.lock:
+            out = []
+            try:
+                ledger.feed(text, out)
+                shown = "".join(out)
+            except Exception:
+                shown = text      # printed as it was, if not where it belongs
+            self.target.write(sidebar.around(shown))
+        return len(text)
 
     def flush(self):
         return self.target.flush()

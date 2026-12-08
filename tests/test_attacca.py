@@ -468,6 +468,11 @@ check("and none is recorded", config.token_history == [], str(config.token_histo
 check("what the session cost is reported once, from Attacca",
       "Attacca · qwen3-32b · 1,234 tokens in context · credits used 0.05%" in shown)
 check("the session is remembered for the next turn", config.ATTACCA_SESSION == "s1")
+from aetheris import sidebar                                    # noqa: E402
+panel = [text for _, text in sidebar.lines(60, 29)]
+check("the sidebar shows Attacca's count, not the local estimate",
+      "1.2k tokens in context" in panel and "credits used 0.05%" in panel
+      and not any("/" in row and "tokens" in row for row in panel), str(panel))
 
 print("\n--- /usage shows what Attacca counted, not a local estimate ---")
 _, shown = quietly(attacca.show_usage)
@@ -559,6 +564,8 @@ server.scripts["show me everything"] = [
     event(3, "thinking", {"content": "weighing the options", "title": TITLE}),
     event(4, "subagent_update", {"summary": "reading the docs", "status": "running"}),
     event(4, "subagent_update", {"summary": "reading the docs", "status": "completed"}),
+    event(8, "subagent_update", {"summary": "still going", "status": "running"}),
+    event(9, "todo_change", {"todos": [{"content": "sample", "status": "pending"}]}),
     event(5, "error", {"message": "node laptop/other timed out"}),
     event(6, "tool_call", {"name": "report_result", "result": "ok", "error": None,
                            "arguments": {"summary": "Scroll math lives in rows.rs",
@@ -591,6 +598,16 @@ check("the heading of the work", "▾ Looking for the scroll math" in shown)
 check("a sub-agent while it runs, and when it is done",
       "sub-agent running: reading the docs" in shown
       and "sub-agent done: reading the docs" in shown)
+check("a sub-agent left running is not listed once its turn is over",
+      not any("key" in agent for agent in sidebar.RUNNING), str(sidebar.RUNNING))
+sidebar.attacca_agent("k1", "a job", "running")
+listed = [agent["task"] for agent in sidebar.RUNNING if agent.get("key") == "k1"]
+sidebar.attacca_agent("k1", "a job", "done")
+check("a running one is listed, and dropped once it is done",
+      listed == ["a job"] and not any(a.get("key") == "k1" for a in sidebar.RUNNING), str(listed))
+kept = os.path.join(HOME, attacca.TODO_LOG)
+check("a todo_change payload is kept to learn its shape",
+      os.path.exists(kept) and '"content": "sample"' in open(kept, encoding="utf-8").read())
 check("an error Attacca recorded is said, not dropped",
       "✗ Attacca: node laptop/other timed out" in shown)
 check("the run's report reads as its result, not as one more tool",

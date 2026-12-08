@@ -41,6 +41,7 @@ from aetheris import mentions
 from aetheris import modes
 from aetheris import todos
 from aetheris import statusline
+from aetheris import sidebar
 from aetheris import transcript
 from aetheris import update
 from aetheris import tui
@@ -678,6 +679,34 @@ def _visible_rows(rows: list) -> list:
     return [(config.visible(str(label)), config.visible(str(value))) for label, value in rows]
 
 
+def _trust_row(label: str, value: str) -> str:
+    """One approval row, on one line. A long command - an inline script, say -
+    keeps its start and its end, which name the program and what it is run
+    on, and the middle is counted instead. The whole of it is in the file the
+    rows name."""
+    room = max(20, config.tw() - 5 - len(label))   # the last column left free
+
+    def cells(text):
+        return sum(config.cell_width(char) for char in text)
+
+    if cells(value) <= room:
+        return f"  {S.GRAY}{label}:{S.R} {value}{S.R}"
+    # Sized for the longest count it could carry, so the line never overflows.
+    spare = room - cells(f" … +{len(value)} chars … ")
+    head, used = "", 0
+    for char in value:                        # two thirds from the start
+        if used + config.cell_width(char) > spare * 2 // 3:
+            break
+        head, used = head + char, used + config.cell_width(char)
+    tail, used = "", 0
+    for char in reversed(value[len(head):]):  # the rest from the end
+        if used + config.cell_width(char) > spare - spare * 2 // 3:
+            break
+        tail, used = char + tail, used + config.cell_width(char)
+    middle = f" … +{len(value) - len(head) - len(tail)} chars … "
+    return f"  {S.GRAY}{label}:{S.R} {head}{S.MUTED}{middle}{S.R}{tail}{S.R}"
+
+
 def _trust_summary(kind: str, path: str) -> list:
     """What trusting the file would let it do, as approval-box rows."""
     return _visible_rows(_trust_rows(kind, path))
@@ -746,7 +775,7 @@ def _settle_trust(ask: bool = True) -> None:
         print()
         print(f"  {S.WARN}⚠  {S.BOLD}This project has its own {kind}{S.R}")
         for label, value in _trust_summary(kind, path):
-            print(f"  {S.GRAY}{label}:{S.R} {value}")
+            print(_trust_row(label, value))
         if kind == "MCP servers":
             note = "Trusting it starts these commands now and every time it is unchanged."
         elif kind == "hooks":
@@ -805,13 +834,13 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
                      f"{', '.join(plugins.contributes(plugin)) or 'nothing'}")
         print(f"\n  {S.BOLD}{labels[-1]}{S.R} {S.MUTED}({plugin.source}){S.R}")
         for label, value in _plugin_rows(plugin)[1:]:
-            print(f"  {S.GRAY}{label}:{S.R} {value}")
+            print(_trust_row(label, value))
     for kind, path in pending:
         labels.append(config.visible(f"{os.path.basename(path)} - this project's {kind}"))
         notes.append(_trust_note(kind))
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
         for label, value in _trust_summary(kind, path):
-            print(f"  {S.GRAY}{label}:{S.R} {value}")
+            print(_trust_row(label, value))
     print()
     hooks.notify("Trust plugins and project files?")
     try:
@@ -870,7 +899,7 @@ def _ask_plugin(plugin) -> bool:
     print(f"  {S.WARN}⚠  {S.BOLD}Plugin {plugin.name} {plugin.version} ({plugin.source}){S.R}")
     rows = _plugin_rows(plugin)
     for label, value in rows:
-        print(f"  {S.GRAY}{label}:{S.R} {value}")
+        print(_trust_row(label, value))
     print(f"  {S.MUTED}Trusting it runs its hooks and starts its MCP servers, as you, and "
           f"adds its skills, commands and agents.{S.R}")
     try:
@@ -2172,7 +2201,8 @@ async def _read_line(session_pt) -> str:
             print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(due).splitlines()[0]}")
             return due
         remote.set_driver("terminal")
-        line = input(f"  {S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
+        with sidebar.aside():
+            line = input(f"  {S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
         _auto_turns, _auto_spent_said = 0, False
         _auto_asked_by.clear()
         return line
@@ -2834,6 +2864,7 @@ async def _cmd_clear(chat, user_input: str, cmd: str):
     config.turn_index = 0
     config.LOADED_SKILLS.clear()
     config.TODOS.clear()
+    sidebar.CHANGED.clear()
     rewind.forget()
     transcript.reset()
     # The new conversation knows nothing of what the old one computed, so
@@ -4135,6 +4166,8 @@ async def main(resume_id: str = "") -> None:
         os.system("")
 
     screen.install()
+    sidebar.start()
+    sidebar.hold()
     print("\033[2J\033[H", end="")
     global _session_start_head
     _session_start_head = git_ops.head()
@@ -4147,6 +4180,7 @@ async def main(resume_id: str = "") -> None:
         # After the MCP servers, so the first announcement already lists theirs.
         from aetheris import attacca
         attacca.connect_in_background()
+    sidebar.release()
     messages: list[dict] = [{"role": "system", "content": _compose_system_prompt()}]
 
     current_session_id = None
@@ -4200,6 +4234,7 @@ async def main(resume_id: str = "") -> None:
     give_back_ctrl_c = _own_ctrl_c()
     chat = _Chat(messages, current_session_id, mcp_servers_in_prompt)
     statusline.info = lambda: _status_info(chat)
+    sidebar.info = statusline.info
 
     while True:
         if _deferred_interrupt:

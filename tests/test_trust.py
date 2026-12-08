@@ -345,6 +345,23 @@ try:
 finally:
     config.AUTO_ALLOW = False
 
+print("--- a long command is shown on one line ---")
+import re                                       # noqa: E402
+_wide = config.tw
+config.tw = lambda: 80
+script = "node -e const f=require('fs'),p=require('path');" + "x" * 300 + ";run('/srv/start.js')"
+row = re.sub(r"\033\[[0-9;]*m", "", app._trust_row("runs mcp-search", script))
+check("cut to the line", len(row) < 80, row)
+shown = row.split(": ", 1)[1]
+head, _, rest = shown.partition(" … +")
+count, _, tail = rest.partition(" chars … ")
+check("its start and its end kept, the middle counted",
+      script.startswith(head) and script.endswith(tail) and tail.endswith("start.js')")
+      and int(count) == len(script) - len(head) - len(tail), row)
+short = re.sub(r"\033\[[0-9;]*m", "", app._trust_row("file", "/a/.mcp.json"))
+check("a short one as it is", short == "  file: /a/.mcp.json", short)
+config.tw = _wide
+
 os.chdir(origin)
 print()
 if failures:

@@ -15,7 +15,6 @@ per refresh and no redraws, rather than a loop that keeps the prompt busy.
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -168,7 +167,7 @@ def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:
         return ""
     last_error = ""
     first = (stdout or "").splitlines()[0] if (stdout or "").strip() else ""
-    return _clean(first, max(10, shutil.get_terminal_size().columns - 2))
+    return _clean(first, max(10, config.tw() - 2))
 
 
 def _refresh(command_line: str) -> None:
