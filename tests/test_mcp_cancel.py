@@ -69,6 +69,30 @@ try:
     check("their processes are closed in the background",
           all(s.transport is None for s in mcp_client.all_servers()))
 
+    # POSIX only: on Windows os.kill(SIGINT) ends the process instead.
+    if os.name != "nt":
+        print("\n--- a real SIGINT, with a handler that only takes note ---")
+        # As asyncio's and the app's own do: neither raises into a blocking wait.
+        import signal
+        noted = []
+        before = signal.signal(signal.SIGINT, lambda *_: noted.append(1))
+        try:
+            mcp_client.load_servers(force=True)
+            threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+            start = time.monotonic()
+            mcp_client.connect_all()
+            took = time.monotonic() - start
+        finally:
+            restored = signal.getsignal(signal.SIGINT)
+            signal.signal(signal.SIGINT, before)
+        check("the press still cancels the connect", took < 5, f"{took:.1f}s")
+        check("and the old handler is back afterwards", restored is not signal.default_int_handler
+              and not noted)
+        for _ in range(100):
+            if all(s.transport is None for s in mcp_client.all_servers()):
+                break
+            time.sleep(0.1)
+
     print("\n--- Ctrl+C during a single reconnect ---")
     threading.Timer(0.5, _thread.interrupt_main).start()
     start = time.monotonic()

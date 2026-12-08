@@ -40,6 +40,7 @@ import platform
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 from collections import deque
@@ -1015,6 +1016,7 @@ def _connect_cancellable(servers: list, connect) -> None:
     """
     pool = ThreadPoolExecutor(max_workers=min(8, len(servers)))
     futures = [pool.submit(connect, server) for server in servers]
+    restore = _hear_ctrl_c()
     try:
         while wait(futures, timeout=0.2).not_done:
             pass
@@ -1023,7 +1025,28 @@ def _connect_cancellable(servers: list, connect) -> None:
             if not future.done():
                 server.cancel()
     finally:
+        restore()
         pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _hear_ctrl_c():
+    """Ctrl+C as KeyboardInterrupt for a while. Returns what puts the old handler back.
+
+    The handlers it replaces only take note: asyncio's cancels the main task,
+    which a blocking wait never sees, and the app's own defers a press nothing
+    listens for to the next prompt. Off the main thread nothing can be changed.
+    """
+    try:
+        before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    except (ValueError, OSError):
+        return lambda: None
+
+    def restore():
+        try:
+            signal.signal(signal.SIGINT, before)
+        except (ValueError, OSError, TypeError):
+            pass
+    return restore
 
 
 def reconnect(name: str = "") -> list[MCPServer]:
