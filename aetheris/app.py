@@ -1833,9 +1833,11 @@ _KEPT_COMMANDS = {"/help", "/skills", "/mcp", "/plugin", "/plugins", "/commands"
 _NOT_KEPT_SUB = {"login", "logout", "prompt", "connect", "reconnect", "reload"}
 # A value after a secret-looking flag or query key, or a URL's password: an MCP
 # server's command line can carry its key (`--api-key ...`), and what is kept
-# goes into the session file. Stops at an escape, so the colour after it stays.
+# goes into the session file. The flag starts a word (not `re-authenticate`),
+# its value is on the same line, and an escape ends it so the colour stays.
 _SECRET_VALUE = re.compile(
-    r"((?:--?|[?&])[\w-]*(?:key|token|secret|passw(?:or)?d|auth)[\w-]*(?:=|\s+))[^\s\x1b&]+"
+    r"((?:(?<![\w-])--?|[?&])[\w-]*(?:key|token|secret|passw(?:or)?d|auth)[\w-]*(?:=|[ \t]+))"
+    r"[^\s\x1b&]+"
     r"|(://[^/\s:@\x1b]+:)[^@\s\x1b]+(?=@)", re.IGNORECASE)
 
 
@@ -1855,7 +1857,8 @@ class _Tee:
         self.target, self._kept = target, kept
 
     def write(self, text):
-        self._kept.append(text)
+        if self._kept is not None:          # None once it has been taken off
+            self._kept.append(text)
         return self.target.write(text)
 
     def __getattr__(self, name):
@@ -1885,7 +1888,7 @@ def _kept_output(cmd: str):
                 layer = getattr(layer, "__dict__", {}).get("target")
             if layer is not None:
                 layer.target = tee.target
-            tee._kept = []
+            tee._kept = None        # if it could not be found, at least it keeps nothing
 
 
 def _redraw(messages: list[dict]) -> None:

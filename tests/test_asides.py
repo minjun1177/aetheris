@@ -139,6 +139,13 @@ masked = app._masked("  stdio: npx -y ctx --api-key ctx7sk-abc123\x1b[0m\n"
 check("a key on a command line, in a URL or as a password is masked before it is kept",
       "ctx7sk-abc123" not in masked and "s3cr3t" not in masked and "pw@" not in masked
       and "--api-key ****\x1b[0m" in masked and "x=1" in masked, repr(masked))
+plain = app._masked("  re-authenticate the server\n  --api-key\n  next line\n")
+check("a word with a dash in it, or a flag at a line's end, masks nothing",
+      plain == "  re-authenticate the server\n  --api-key\n  next line\n", repr(plain))
+lost = app._Tee(io.StringIO(), None)
+lost.write("after it was taken off")
+check("a tee taken off keeps nothing more", lost._kept is None
+      and lost.target.getvalue() == "after it was taken off")
 transcript.reset()
 transcript.aside(40, "/help", "HELP\n")
 session.save_session(messages[:3], "")
