@@ -43,6 +43,7 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
 from collections import deque
 
 from aetheris import paths
@@ -1042,23 +1043,31 @@ def connect_all(progress=None) -> list[MCPServer]:
 def _connect_cancellable(servers: list, connect) -> None:
     """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going.
 
-    Daemon threads, joined in short waits: a long join cannot be interrupted on
-    every platform, and a pool's worker - joined at exit - would hold the
-    program open until a cancelled HTTP connect timed out by itself.
+    Daemon threads: a pool's worker - joined at exit - would hold the program
+    open until a cancelled HTTP connect timed out by itself. Waited for by a
+    flag each sets and short sleeps, never `join`: before 3.13 a join that
+    Ctrl+C interrupts leaves its thread reading as finished (`is_alive()`
+    False) while it still runs, and that server would not be cancelled.
     """
-    threads = [threading.Thread(target=connect, args=(server,), daemon=True,
-                                name=f"mcp-connect-{server.name}") for server in servers]
-    for thread in threads:
-        thread.start()
+    done = [False] * len(servers)
+
+    def run(index: int, server) -> None:
+        try:
+            connect(server)
+        finally:
+            done[index] = True
+
+    for index, server in enumerate(servers):
+        threading.Thread(target=run, args=(index, server), daemon=True,
+                         name=f"mcp-connect-{server.name}").start()
     restore = _hear_ctrl_c()
     try:
-        for thread in threads:
-            while thread.is_alive():
-                thread.join(0.2)
+        while not all(done):
+            time.sleep(0.05)
     except KeyboardInterrupt:
         restore()           # a second press is the app's again, not this loop's
-        for server, thread in zip(servers, threads):
-            if thread.is_alive():
+        for server, finished in zip(servers, list(done)):
+            if not finished:
                 server.cancel()
     finally:
         restore()
