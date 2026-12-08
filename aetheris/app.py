@@ -1087,7 +1087,7 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
                 listed.append(server.name)
                 changed = True
             server.close()
-            server.state = "disabled"
+            server.state, server.error = "disabled", ""     # an old failure is not why it is off
             print(f"  {S.OK}✓ {server.name} off{S.R} {S.MUTED}(/mcp enable {server.name} "
                   f"turns it back on){S.R}")
     if changed:

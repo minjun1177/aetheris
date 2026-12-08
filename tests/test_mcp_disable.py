@@ -73,6 +73,9 @@ try:
         check("its own file is untouched", "disabled" not in json.load(f)["mcpServers"]["alpha"])
     check("the reply says how to undo it", "/mcp enable alpha" in out, out)
 
+    out = run("/mcp")
+    check("/mcp says how to turn it back on", "/mcp enable alpha turns it on" in out, out)
+    check("and why one its own file turns off is off", "switched off in" in out)
     mcp_client.load_servers(force=True)
     check("a reload keeps it off", mcp_client.get_server("alpha").state == "disabled")
     check("and leaves the others alone", mcp_client.get_server("beta").state != "disabled")

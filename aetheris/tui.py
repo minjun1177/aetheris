@@ -275,6 +275,7 @@ COMMANDS = (
     # -- skills and MCP servers --------------------------------------------
     ("/skills", "The skills on disk, and which are loaded"),
     ("/skills reload", "Rescan the skill directories"),
+    ("/skills enable|disable <name>", "Use, or stop using, one of Claude Code's skills"),
     ("/skill <name>", "Load one into this conversation yourself"),
     ("/commands", "Your own slash commands - a prompt in ~/.aetheris/commands/<name>.md "
                   "or .aetheris/commands/<name>.md is /<name>"),
@@ -285,6 +286,7 @@ COMMANDS = (
     ("/mcp prompt <server> <name>", "Fetch a server's prompt into the conversation"),
     ("/mcp reload", "Re-read .mcp.json and reconnect every server"),
     ("/mcp connect <name>", "Reconnect a single server"),
+    ("/mcp disable|enable <name>", "Keep a server off across sessions, or turn it back on"),
     ("/mcp login <name>", "Log in to a server: type its API key(s), or OAuth in the browser"),
     ("/mcp logout <name>", "Forget the stored keys or OAuth login for a server"),
     ("/mcp [on/off]", "Whether MCP servers are used at all"),
@@ -723,6 +725,12 @@ def _show_mcp(detail: str = "", only: str = ""):
                 for prompt in server.prompts:
                     print(f"  {S.MUTED}│{S.R}    {S.PURPLE}prompt{S.R} {S.WHITE}{prompt.get('name', '')}{S.R}"
                           f"  {S.GRAY}{' '.join(str(prompt.get('description') or '').split())[:70]}{S.R}")
+        elif server.state == "disabled":
+            why = (server.error if server.error
+                   else f"/mcp enable {server.name} turns it on"
+                   if server.name in (config.MCP_DISABLED or [])
+                   else f"switched off in {server.config_file}")
+            print(f"  {S.MUTED}│  {why}{S.R}")
         elif server.state == "failed" and not only:
             # The overview stays one line a server; `/mcp <name>` has the rest.
             print(f"  {S.MUTED}│{S.R}  {S.ERR}{mcp_client.short_error(server.error)}{S.R}"
