@@ -710,11 +710,19 @@ class MCPServer:
 
     # -- lifecycle ---------------------------------------------------------
 
-    def connect(self) -> bool:
+    def reserve(self) -> int:
+        """Number the next attempt now, before a thread gets round to running it,
+        so a Ctrl+C in between gives up on it too."""
         with self._lock:
             self._attempt += 1
-            mine = self._attempt
-        self.error = ""
+            return self._attempt
+
+    def connect(self, attempt: int | None = None) -> bool:
+        mine = self.reserve() if attempt is None else attempt
+        with self._lock:
+            if self._given_up >= mine:
+                return False        # cancelled before it began; cancel() said so
+            self.error = ""
         from aetheris import mcp_oauth
         keys = mcp_oauth.user_config(self.name, self.config_file)
         missing = [n for n in user_config_names(self.spec) if not keys.get(n)]
@@ -1027,8 +1035,8 @@ def connect_all(progress=None) -> list[MCPServer]:
     if not servers:
         return connected_servers()
 
-    def _connect(server: MCPServer) -> MCPServer:
-        server.connect()
+    def _connect(server: MCPServer, attempt: int) -> MCPServer:
+        server.connect(attempt)
         if progress is not None:
             try:
                 progress(server)
@@ -1051,14 +1059,14 @@ def _connect_cancellable(servers: list, connect) -> None:
     """
     done = [False] * len(servers)
 
-    def run(index: int, server) -> None:
+    def run(index: int, server, attempt: int) -> None:
         try:
-            connect(server)
+            connect(server, attempt)
         finally:
             done[index] = True
 
     for index, server in enumerate(servers):
-        threading.Thread(target=run, args=(index, server), daemon=True,
+        threading.Thread(target=run, args=(index, server, server.reserve()), daemon=True,
                          name=f"mcp-connect-{server.name}").start()
     restore = _hear_ctrl_c()
     try:

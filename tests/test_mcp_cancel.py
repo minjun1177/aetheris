@@ -131,8 +131,16 @@ try:
     check("closing an SSE transport wakes a start() waiting for its endpoint",
           sse._endpoint_ready.is_set())
     seen = []
-    mcp_client._connect_cancellable([server], lambda s: seen.append(threading.current_thread().daemon))
+    mcp_client._connect_cancellable([server], lambda s, a: seen.append(threading.current_thread().daemon))
     check("connects run on daemon threads, so none holds the program open at exit", seen == [True])
+    waiting = mcp_client.MCPServer("late", {"command": "nothing"})
+    attempt = waiting.reserve()         # numbered, its thread not yet running
+    waiting.cancel()
+    check("a Ctrl+C before the thread began gives up on it as well",
+          waiting.connect(attempt) is False and waiting.state == "failed"
+          and "cancelled" in waiting.error, (waiting.state, waiting.error))
+    check("and a retry after it is a new attempt that runs",
+          waiting.connect() is False and "cancelled" not in waiting.error, waiting.error)
 finally:
     mcp_client.shutdown()
     os.chdir(cwd)
