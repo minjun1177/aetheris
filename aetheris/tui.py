@@ -111,10 +111,14 @@ _LOGO_NARROW = """\
 # shows the narrow face on a terminal with room to spare for the wide one.
 _LOGO_WIDTH = max(len(row) for row in _LOGO_WIDE.splitlines())
 
-# What `_welcome` prints besides the logo: the eleven fact lines (twelve with
-# plugins), the hint, the rule under it, one blank line, and the prompt the
-# person then types at.
-_WELCOME_CHROME = 16
+# What `_welcome` prints besides the logo: the eleven fact lines, the hint, the
+# rule under it, one blank line, and the prompt the person then types at - and
+# one more fact line for someone with plugins (`_welcome_chrome`).
+_WELCOME_CHROME = 15
+
+
+def _welcome_chrome() -> int:
+    return _WELCOME_CHROME + (1 if _get_plugins_info() else 0)
 
 
 def _tip_rows() -> int:
@@ -132,7 +136,7 @@ def _logo() -> str:
     """
     rows = len(_LOGO_WIDE.splitlines()) + 2        # a blank line above and below
     fits = (config.tw() >= _LOGO_WIDTH + 2
-            and th() >= rows + _WELCOME_CHROME + _tip_rows())
+            and th() >= rows + _welcome_chrome() + _tip_rows())
     return f"{S.ACCENT}{S.BOLD}\n{_LOGO_WIDE if fits else _LOGO_NARROW}\n{S.R}"
 
 
@@ -167,7 +171,7 @@ def _welcome():
     print(f"  {S.GRAY}sessions{S.R}   {S.WHITE}{session_count} saved{S.R}")
     print(f"  {S.GRAY}Type {S.ACCENT}/help{S.GRAY} for commands · {S.ACCENT}/exit{S.GRAY} to quit{S.R}")
     narrow = len(_LOGO_NARROW.splitlines()) + 2
-    if _tip_rows() and th() >= narrow + _WELCOME_CHROME + _tip_rows():
+    if _tip_rows() and th() >= narrow + _welcome_chrome() + _tip_rows():
         # Only where it fits: on a terminal with no row to spare, the tip
         # pushed the logo off the top - the one thing meant to be seen.
         print(f"  {S.WARN}⚠ Tip: pip install prompt_toolkit for history & autocompletion.{S.R}")

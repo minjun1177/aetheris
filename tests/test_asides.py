@@ -102,6 +102,49 @@ check("it goes between the turns it came between",
       0 <= out.find("first answer") < out.find("HELP TEXT") < out.find("second question"),
       str([out.find(s) for s in ("first answer", "HELP TEXT", "second question")]))
 
+print("\n--- review findings ---")
+
+
+class Wrapper:
+    """What the remote's mirror or the screen recorder put on sys.stdout."""
+
+    def __init__(self, target):
+        self.target = target
+
+    def write(self, text):
+        return self.target.write(text)
+
+
+real = sys.stdout
+sink = io.StringIO()
+sys.stdout = sink
+try:
+    with app._kept_output("/mcp") as printed:
+        sys.stdout = Wrapper(sys.stdout)            # wrapped under it mid-command
+        print("during")
+    outer = sys.stdout
+    print("after")
+finally:
+    sys.stdout = real
+chain, layer = [], outer
+while layer is not None:
+    chain.append(type(layer).__name__)
+    layer = getattr(layer, "__dict__", {}).get("target")
+check("a command that wraps stdout does not leave the tee in the chain",
+      "_Tee" not in chain and "after" in sink.getvalue(), str(chain))
+check("and what it printed is not kept", printed == [], str(printed))
+check("/set is not kept: it can restart the remote", not app._kept_output("/set").__enter__())
+masked = app._masked("  stdio: npx -y ctx --api-key ctx7sk-abc123\x1b[0m\n"
+                     "  http: https://h/mcp?token=s3cr3t&x=1 and https://u:pw@h/\n")
+check("a key on a command line, in a URL or as a password is masked before it is kept",
+      "ctx7sk-abc123" not in masked and "s3cr3t" not in masked and "pw@" not in masked
+      and "--api-key ****\x1b[0m" in masked and "x=1" in masked, repr(masked))
+transcript.reset()
+transcript.aside(40, "/help", "HELP\n")
+session.save_session(messages[:3], "")
+check("a shortened conversation keeps its asides at its end, not at 40",
+      transcript.asides()[0]["at"] == 3, str(transcript.asides()))
+
 print("\n--- held to a size ---")
 transcript.reset()
 transcript.aside(1, "/diff", "x" * (transcript.ASIDE_CHARS + 500))

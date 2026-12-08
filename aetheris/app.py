@@ -1825,24 +1825,41 @@ async def _resized() -> bool:
 # Commands whose output is kept with the conversation (`transcript.aside`), so
 # that a resized window or a resumed session shows it again. Ones that only
 # report: never `/remote` or `/connect`, which can print a key or a token.
+# Not `/set`: it can restart the remote, which puts a tee of its own on
+# sys.stdout, and lists every setting's value.
 _KEPT_COMMANDS = {"/help", "/skills", "/mcp", "/plugin", "/plugins", "/commands", "/hooks",
                   "/perms", "/agents", "/context", "/usage", "/doctor", "/models", "/diff",
-                  "/tasks", "/set"}
-_NOT_KEPT_SUB = {"login", "logout", "prompt"}
+                  "/tasks"}
+_NOT_KEPT_SUB = {"login", "logout", "prompt", "connect", "reconnect", "reload"}
+# A value after a secret-looking flag or query key, or a URL's password: an MCP
+# server's command line can carry its key (`--api-key ...`), and what is kept
+# goes into the session file. Stops at an escape, so the colour after it stays.
+_SECRET_VALUE = re.compile(
+    r"((?:--?|[?&])[\w-]*(?:key|token|secret|passw(?:or)?d|auth)[\w-]*(?:=|\s+))[^\s\x1b&]+"
+    r"|(://[^/\s:@\x1b]+:)[^@\s\x1b]+(?=@)", re.IGNORECASE)
+
+
+def _masked(text: str) -> str:
+    text = vault.redact(text)
+    return _SECRET_VALUE.sub(lambda m: (m.group(1) or m.group(2)) + "****", text)
 
 
 class _Tee:
-    """sys.stdout as it was, with what passes through it kept as well."""
+    """sys.stdout as it was, with what passes through it kept as well.
 
-    def __init__(self, inner, kept: list):
-        self._inner, self._kept = inner, kept
+    `target`, as the screen recorder and the remote's mirror name the stream
+    they wrap, so either can see through this one.
+    """
+
+    def __init__(self, target, kept: list):
+        self.target, self._kept = target, kept
 
     def write(self, text):
         self._kept.append(text)
-        return self._inner.write(text)
+        return self.target.write(text)
 
     def __getattr__(self, name):
-        return getattr(self._inner, name)
+        return getattr(self.target, name)
 
 
 @contextlib.contextmanager
@@ -1853,15 +1870,22 @@ def _kept_output(cmd: str):
         yield []
         return
     kept: list = []
-    inner = sys.stdout
-    sys.stdout = _Tee(inner, kept)
+    tee = sys.stdout = _Tee(sys.stdout, kept)
     try:
         yield kept
     finally:
-        if isinstance(sys.stdout, _Tee) and sys.stdout._inner is inner:
-            sys.stdout = inner
-        elif sys.stdout is not inner:
-            kept.clear()        # replaced under it: not safe to say what was printed
+        if sys.stdout is tee:
+            sys.stdout = tee.target
+        else:
+            # Something wrapped it meanwhile: take it out of the chain wherever
+            # it is, so it does not go on keeping everything printed after.
+            kept.clear()
+            layer = sys.stdout
+            while layer is not None and getattr(layer, "__dict__", {}).get("target") is not tee:
+                layer = getattr(layer, "__dict__", {}).get("target")
+            if layer is not None:
+                layer.target = tee.target
+            tee._kept = []
 
 
 def _redraw(messages: list[dict]) -> None:
@@ -4640,7 +4664,7 @@ async def main(resume_id: str = "") -> None:
             if printed and messages is before[0] and len(messages) == before[1]:
                 # Same conversation, nothing added to it: the output is the
                 # only record of what was asked, so it is kept for a redraw.
-                transcript.aside(len(messages), typed, "".join(printed))
+                transcript.aside(len(messages), typed, _masked("".join(printed)))
                 if current_session_id:
                     current_session_id = save_session(messages, current_session_id)
             continue

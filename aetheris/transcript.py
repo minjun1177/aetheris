@@ -34,8 +34,8 @@ _turns: list = []
 # included, "line": str, "text": str}]. A redraw draws the conversation from
 # its messages and a resume from these turns; either puts these back between.
 _asides: list = []
-ASIDES_KEPT = 40
-ASIDE_CHARS = 20_000
+ASIDES_KEPT = 30
+ASIDE_CHARS = 8_000
 _dropped = 0                 # turns let go of to stay under MAX_CHARS
 _paused = 0                  # > 0 while a redraw prints through the recorders
 expanded = False             # what Ctrl+O last drew
@@ -63,6 +63,13 @@ def aside(at: int, line: str, text: str) -> None:
 
 def asides() -> list:
     return [dict(a) for a in _asides]
+
+
+def clamp_asides(count: int) -> None:
+    """The conversation is `count` messages now: one shortened by /compact or
+    /rewind keeps its asides at its end, not where later messages will land."""
+    for aside in _asides:
+        aside["at"] = min(aside["at"], count)
 
 
 def start(prompt: str = "") -> None:

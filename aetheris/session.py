@@ -250,6 +250,8 @@ def _unique_session_id(base: str, current_id: str = None) -> str:
 
 
 def save_session(messages: list[dict], session_id: str) -> str:
+    from aetheris import transcript
+    transcript.clamp_asides(len(messages))      # after every change the list goes through here
     if not config.SAVE_CHAT_HISTORY:
         return session_id
     if not os.path.exists(config.SESSION_DIR):
