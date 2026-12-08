@@ -108,8 +108,13 @@ servers added with `claude mcp add` - the user-scope ones in `~/.claude.json`
 and the local-scope ones it keeps for this folder. (A project's `.mcp.json` is
 read already, as Aetheris's own.) Each new one is a row in the same start-up
 checklist, so one added in Claude Code is asked about the next time Aetheris
-starts; a server whose command changed is asked about again, and one that an
-Aetheris file already defines under that name is not asked about at all. A "no"
+starts; a server whose command changed, or a skill whose text changed (a `git
+pull` can rewrite one that came with a clone), is asked about again, and the
+checklist shows a skill's instructions as well as its description. A server
+that an Aetheris file already defines under that name is not asked about at
+all. Another project's skills and local-scope servers are left alone when
+Aetheris starts elsewhere, and nothing is decided from a `~/.claude.json` that
+could not be read. A "no"
 is kept: `/skills enable <name>` or `/mcp enable <name>` changes it later, and
 `/skills disable <name>` takes a skill away again. When Claude Code no longer has
 one you were using, start-up says so once in a line, and it is gone here too.
