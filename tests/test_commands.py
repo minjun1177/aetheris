@@ -173,6 +173,40 @@ finally:
     os.chdir(here)
     os.rmdir(os.path.join(origin, "_t_reldir"))
 
+print("\n--- a skill is a command too ---")
+from aetheris import plugins, skills   # noqa: E402
+write(os.path.join(HOME, "skills", "tidy", "SKILL.md"),
+      "---\nname: tidy\ndescription: Keep things tidy\n---\nTidy up, then run `mv $1 $2`.\n")
+write(os.path.join(HOME, "skills", "notes", "SKILL.md"),
+      "---\nname: notes\ndescription: A skill named like a command file\n---\nSkill text.\n")
+skills.discover_skills(force=True)
+found, _ = commands.discover(reserved)
+check("/<skill> is found", "tidy" in found and found["tidy"].get("skill") == "tidy", str(sorted(found)))
+check("a command file of the same name wins", found["notes"].get("skill") is None)
+text, used = commands.expand("/tidy off", reserved)
+check("it sends the skill's instructions", used is not None and "[Skill: tidy]" in text
+      and "Tidy up" in text, text[:200])
+check("with what was typed as ARGUMENTS", text.endswith("ARGUMENTS: off"), text[-60:])
+check("and leaves a $1 in its text alone", "mv $1 $2" in text, text)
+text, _ = commands.expand("/tidy", reserved)
+check("nothing typed adds no ARGUMENTS line", "ARGUMENTS" not in text)
+real_contributions = plugins.contributions
+plugin_skills = os.path.join(work, "plug", "skills")
+write(os.path.join(plugin_skills, "lazy", "SKILL.md"),
+      "---\nname: lazy\ndescription: Be lazy\n---\nDo less.\n")
+plugins.contributions = lambda kind: [("plugin:pony", plugin_skills)] if kind == "skills" else []
+try:
+    skills.discover_skills(force=True)
+    found, _ = commands.discover(reserved)
+    check("a plugin's skill is /<plugin>:<skill>", "pony:lazy" in found and "lazy" not in found,
+          str(sorted(found)))
+    text, used = commands.expand("/pony:lazy full", reserved)
+    check("and runs the same way", used is not None and "Do less." in text
+          and text.endswith("ARGUMENTS: full"))
+finally:
+    plugins.contributions = real_contributions
+    skills.discover_skills(force=True)
+
 os.chdir(origin)
 print()
 if failures:

@@ -144,6 +144,24 @@ def remember_plugin(key: str, trusted: bool) -> str:
     return ""
 
 
+def plugin_decisions() -> dict:
+    """Every kept plugin answer, {key: True/False}."""
+    return {k: v for k, v in _plugins().items() if isinstance(v, bool)}
+
+
+def forget_plugins(keys: list) -> str:
+    """Drop the answers for `keys`. "" on success, otherwise what went wrong."""
+    table = _plugins()
+    for key in keys:
+        table.pop(key, None)
+    try:
+        paths.ensure_home()
+        atomic.write_json(trust_file(), {"files": _load(), "plugins": table}, private=True)
+    except Exception as error:
+        return f"{trust_file()} could not be written ({error})"
+    return ""
+
+
 def forget_session() -> None:
     """Drop this session's answers. For tests, and for nothing else."""
     _session.clear()

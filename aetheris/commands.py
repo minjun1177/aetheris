@@ -16,6 +16,10 @@ These are prompts, not programs: nothing in one runs on this machine until the
 model asks for a tool and the ordinary approval and rules decide. So a
 project's commands need no trust prompt - typing one is the person's choice.
 A file named like a built-in command is ignored, and `/commands` says so.
+
+Every skill is a command too, as in Claude Code: `/<skill>`, and a plugin's
+skill `/<plugin>:<skill>` - the skill's instructions sent as the message, with
+what was typed after it as `ARGUMENTS:`. A command file of the same name wins.
 """
 
 import os
@@ -65,7 +69,9 @@ def _fingerprint(reserved) -> tuple:
                     seen.append((entry.path, stat.st_mtime_ns, stat.st_size))
         except OSError:
             continue
-    return tuple(seen), frozenset(reserved)
+    from aetheris import skills
+    known = tuple((s["name"], s["source"], s["path"]) for s in skills.list_skills())
+    return tuple(seen), frozenset(reserved), known
 
 
 def discover(reserved=()) -> tuple:
@@ -121,6 +127,18 @@ def _scan(reserved) -> tuple:
                 continue
             found[name] = {"name": name, "description": description, "body": body,
                            "path": path, "source": source}
+    from aetheris import skills
+    for skill in skills.list_skills():
+        name = skill["name"].lower()
+        if not _NAME.match(name):
+            continue        # still reachable as /skill <name>
+        if skill["source"].startswith("plugin:"):
+            name = f"{skill['source'][len('plugin:'):]}:{name}"     # /plugin:skill
+        if name in reserved or name in found:
+            continue
+        found[name] = {"name": name, "description": skill["description"],
+                       "body": skills.render_skill(skill), "path": skill["path"],
+                       "source": skill["source"], "skill": skill["name"]}
     return found, problems
 
 
@@ -150,4 +168,9 @@ def expand(line: str, reserved=()) -> tuple:
     command = found.get(name)
     if command is None:
         return "", None
+    if command.get("skill"):
+        # Not `render`: a skill's text is instructions, and a `$1` in one of
+        # its shell examples is not a place for what was typed.
+        rest = rest.strip()
+        return command["body"] + (f"\n\nARGUMENTS: {rest}" if rest else ""), command
     return render(command["body"], rest), command

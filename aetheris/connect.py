@@ -286,6 +286,7 @@ def run(argument: str) -> None:
         return
 
     name = parts[0].lower() if parts else ""
+    name = {"google": "gemini"}.get(name, name)     # the list shows it as Google
     model = parts[1] if len(parts) > 1 else ""
 
     if name and name not in providers.PROVIDERS:

@@ -29,6 +29,13 @@ MAX_CHARS = 4_000_000
 
 # [{"prompt": str, "entries": [(kind, name, body), ...]}], oldest first.
 _turns: list = []
+# What a slash command printed - `/help`, a listing - which no message holds:
+# [{"at": len(messages) then, "turn": turns recorded then, dropped ones
+# included, "line": str, "text": str}]. A redraw draws the conversation from
+# its messages and a resume from these turns; either puts these back between.
+_asides: list = []
+ASIDES_KEPT = 30
+ASIDE_CHARS = 8_000
 _dropped = 0                 # turns let go of to stay under MAX_CHARS
 _paused = 0                  # > 0 while a redraw prints through the recorders
 expanded = False             # what Ctrl+O last drew
@@ -38,8 +45,31 @@ def reset() -> None:
     """A new conversation: nothing of the last one is what Ctrl+O is about."""
     global _dropped, expanded
     _turns.clear()
+    _asides.clear()
     _dropped = 0
     expanded = False
+
+
+def aside(at: int, line: str, text: str) -> None:
+    """Keep what the command `line` printed, after the first `at` messages."""
+    if _paused or not text.strip():
+        return
+    if len(text) > ASIDE_CHARS:
+        text = text[:ASIDE_CHARS] + "\n  …\n"
+    _asides.append({"at": int(at), "turn": _dropped + len(_turns), "line": str(line),
+                    "text": str(text)})
+    del _asides[:-ASIDES_KEPT]
+
+
+def asides() -> list:
+    return [dict(a) for a in _asides]
+
+
+def clamp_asides(count: int) -> None:
+    """The conversation is `count` messages now: one shortened by /compact or
+    /rewind keeps its asides at its end, not where later messages will land."""
+    for aside in _asides:
+        aside["at"] = min(aside["at"], count)
 
 
 def start(prompt: str = "") -> None:
@@ -169,13 +199,23 @@ def export() -> dict:
     # Through JSON and back, so an argument that is not plain data is a string
     # here rather than a session that cannot be written.
     turns = json.loads(json.dumps(kept, default=str))
-    return {"turns": turns, "dropped": _dropped + len(_turns) - len(kept)}
+    record = {"turns": turns, "dropped": _dropped + len(_turns) - len(kept)}
+    if _asides:
+        record["asides"] = asides()
+    return record
 
 
 def restore(saved) -> bool:
     """Make a session file's record this one. False if there was none to use."""
     global _dropped, expanded
-    if not isinstance(saved, dict) or not isinstance(saved.get("turns"), list):
+    if not isinstance(saved, dict):
+        return False
+    _asides[:] = [{"at": a["at"], "turn": a["turn"] if isinstance(a.get("turn"), int) else 1 << 30,
+                   "line": str(a.get("line") or ""), "text": a["text"]}
+                  for a in saved.get("asides") or []
+                  if isinstance(a, dict) and isinstance(a.get("at"), int)
+                  and isinstance(a.get("text"), str)][-ASIDES_KEPT:]
+    if not isinstance(saved.get("turns"), list):
         return False
     turns = []
     for turn in saved["turns"]:
@@ -226,16 +266,27 @@ def show(full: bool | None = None) -> None:
     if _dropped:
         print(f"  {S.MUTED}… {_dropped} earlier turn{'s' if _dropped != 1 else ''} "
               f"not kept{S.R}\n")
+    waiting = sorted(_asides, key=lambda a: a["turn"])
     with paused():
-        for turn in _turns:
+        for index, turn in enumerate(_turns, _dropped):
+            while waiting and waiting[0]["turn"] <= index:
+                _draw_aside(waiting.pop(0))
             if turn["prompt"]:
                 with screen.block(""):
                     print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {turn['prompt']}")
             for kind, name, body in turn["entries"]:
                 _draw(kind, name, body, full)
             print()
+        for aside in waiting:
+            _draw_aside(aside)
     if not full:
         print(f"  {S.MUTED}Ctrl+O expands every thought and tool output{S.R}\n")
+
+
+def _draw_aside(aside: dict) -> None:
+    import sys
+    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
+    sys.stdout.write(aside["text"])
 
 
 def _draw(kind: str, name: str, body, full: bool) -> None:

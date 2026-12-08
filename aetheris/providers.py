@@ -1377,7 +1377,7 @@ class OpenAIProvider(Provider):
 
 class GeminiProvider(Provider):
     name = "gemini"
-    label = "Google Gemini"
+    label = "Google"
     key_env = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
     key_help = "aistudio.google.com -> Get API key"
     default_base_url = "https://generativelanguage.googleapis.com"

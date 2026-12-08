@@ -37,8 +37,9 @@ The interactive terminal supports special slash commands to control options and 
 | `/copy [n] [file]` | Copy the latest answer - or the `n`th latest - as it was written, without the frame a code block is drawn in. An answer with code blocks asks which: the whole of it, or one block. With a file name it is written there instead, and never over an existing file |
 | `/system <prompt>` | Set a custom system persona or reset to default (`/system reset`) |
 | `/artifacts [open] [n]` | What an Attacca agent made in this session: shown here, or opened in the browser |
-| `/skills` | List discovered skills with their descriptions and paths |
+| `/skills` | List discovered skills with their descriptions and paths. Taller than the terminal, it opens as a list to move through (↑↓, PgUp/PgDn; Enter prints one in full), as `/mcp` and `/plugin` do |
 | `/skills reload` | Rescan the skill directories and refresh the system prompt |
+| `/skills enable <name>` · `/skills disable <name>` | Use, or stop using, one of Claude Code's own skills (`~/.claude/skills`) |
 | `/skill <name>` | Load a skill into the current conversation by hand |
 | `/commands` | Your own commands: a prompt saved as `~/.aetheris/commands/<name>.md` or `.aetheris/commands/<name>.md` is `/<name>`. See [Your Own Commands](skills-and-mcp.md#your-own-commands) |
 | `/mcp` | Show every configured MCP server, its state, and what it exposes |
@@ -46,6 +47,7 @@ The interactive terminal supports special slash commands to control options and 
 | `/mcp resources [server]` | List the resources the servers expose |
 | `/mcp reload` | Re-read the config files and reconnect every server |
 | `/mcp connect <name>` | Reconnect a single server |
+| `/mcp disable <name>` · `/mcp enable <name>` | Keep one or more servers off, across sessions (`MCP_DISABLED`), or turn them back on - including a Claude Code server you said no to |
 | `/mcp login <name>` | Type in the server's `${user_config.*}` keys, or log in with OAuth in the browser |
 | `/mcp logout <name>` | Forget the server's stored keys or OAuth login |
 | `/mcp prompt <server> <name> [k=v]` | Run a prompt template the server offers |
@@ -72,7 +74,7 @@ More commands:
 | `/perms deny <rule>` | Add a deny rule |
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
-| `/plugin` | List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
+| `/plugin` | (`/plugins` too) List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
 | `/plugin add <dir>` | Use a plugin folder; kept in `~/.aetheris/plugins.json`. Asks once before anything of it runs |
 | `/plugin remove <name>` | Stop using a plugin folder you added (Claude Code's own are never touched) |
 | `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris |
@@ -108,7 +110,7 @@ The nine commands those switches used to be - `/deepthink`, `/planmode`, `/autom
 | `Ctrl+D` | Exit at once |
 | `Shift+Tab` | Next mode: `manual` → `plan` → `accept-edits` → `deepthink` → `auto` → `manual`. The mode in force is shown under the prompt (`⏵⏵ accept edits on (shift+tab to cycle)`). For this session only - see `/mode`. With the completion menu open it steps back through the menu instead |
 | `Esc` | While a reply streams: stops the turn, as one Ctrl+C does - what was already said and done stays in the conversation, the cut-off reply does not - and the prompt opens for what to do instead. Anything typed meanwhile is on it. Never quits the program |
-| `Ctrl+O` | While a reply streams: opens this reply's thinking where it is - what it has thought so far included, then the rest live - and pressed again folds it back to its one `✻ thought` line, in place, however often it is pressed; a reply with no thinking has nothing to open, and the press only sets whether the next one is shown; other keys typed meanwhile are not echoed into the answer but put back on the next prompt (Enter does not send them). At the prompt: a toggle. The first press redraws the whole conversation expanded - every thought, every tool call's arguments and result in full, answers as markdown; the next press puts the screen back exactly as it was before the first - token lines, commits and spacing included - rather than drawing it again. Sending a message while expanded puts it back too, with the message under it; a resized window is drawn again for its new width instead. Hidden thinking leaves a `✻ thought for 2.3s · Ctrl+O shows it` line where it was. The record is saved with the session, so a session loaded with `/sessions`, `-c` or `--resume` is drawn from it and Ctrl+O shows its thinking and tool output again (the newest 1,000,000 characters of it). `/clear` starts the record again. Whatever was half-typed is put back |
+| `Ctrl+O` | While a reply streams: opens this reply's thinking where it is - what it has thought so far included, then the rest live - and pressed again folds it back to its one `✻ thought` line, in place, however often it is pressed; a reply with no thinking has nothing to open, and the press only sets whether the next one is shown; other keys typed meanwhile are not echoed into the answer but put back on the next prompt (Enter does not send them). At the prompt: a toggle. The first press redraws the whole conversation expanded - every thought, every tool call's arguments and result in full, answers as markdown; the next press puts the screen back exactly as it was before the first - token lines, commits and spacing included - rather than drawing it again. Sending a message while expanded puts it back too, with the message under it; a resized window is drawn again for its new width instead. Hidden thinking leaves a `✻ thought for 2.3s · Ctrl+O shows it` line where it was. The record is saved with the session, so a session loaded with `/sessions`, `-c` or `--resume` is drawn from it and Ctrl+O shows its thinking and tool output again (the newest 1,000,000 characters of it). `/clear` starts the record again. What a listing command printed - `/help`, `/skills`, `/mcp`, `/plugin`, `/commands`, `/hooks`, `/perms`, `/context`, `/usage`, `/doctor`, `/diff` and the like, never `/remote` or `/connect` - is kept with it too, so a resized window or a resumed session shows it again where it was typed. Whatever was half-typed is put back |
 | Mouse drag | Select and copy what is above the prompt: a thought without its `│`, an answer without what is under it. The highlight flashes and `⧉ copied` appears beside the prompt |
 | Right click | Paste. The terminal's own right-click paste stops while the mouse is the program's, so the program does it |
 | Mouse wheel | Scroll back through what is above the prompt, drawn from the program's own record - a drag still works on what it brings back. With the button held, it scrolls the drag: the selection runs on into what had scrolled off the top. Any key goes back to the bottom |

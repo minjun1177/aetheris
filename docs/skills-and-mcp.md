@@ -20,6 +20,12 @@ skills/
 Skills are searched in `./skills/` first, then `~/.aetheris/skills/`; the first
 match on a name wins, so a project skill overrides a personal one.
 
+**A skill is also a slash command**, as in Claude Code: `/git-commit` sends its
+instructions as your message, and what you type after the name goes with them
+as `ARGUMENTS:` - `/git-commit staged only`. A plugin's skill is
+`/<plugin>:<skill>`, such as `/ponytail:ponytail off`. A command file of the
+same name wins; `/skill <name>` still loads one without sending anything.
+
 `SKILL.md` opens with YAML frontmatter:
 
 ```markdown
@@ -95,6 +101,18 @@ Two sources:
 
 - **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. Aetheris never writes these files.
 - **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
+
+**Claude Code's own skills and MCP servers** (`CLAUDE_COMPAT` on) are followed
+too: skills in `~/.claude/skills` and the project's `.claude/skills`, and
+servers added with `claude mcp add` - the user-scope ones in `~/.claude.json`
+and the local-scope ones it keeps for this folder. (A project's `.mcp.json` is
+read already, as Aetheris's own.) Each new one is a row in the same start-up
+checklist, so one added in Claude Code is asked about the next time Aetheris
+starts; a server whose command changed is asked about again, and one that an
+Aetheris file already defines under that name is not asked about at all. A "no"
+is kept: `/skills enable <name>` or `/mcp enable <name>` changes it later, and
+`/skills disable <name>` takes a skill away again. When Claude Code no longer has
+one you were using, start-up says so once in a line, and it is gone here too.
 
 A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version or folder changes, Aetheris shows its hook commands and MCP servers and asks once - one
 checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. Since 1.4 the folder is part of what is remembered, so a plugin trusted under 1.3 is asked about once more; one you refused stays refused. `/plugin enable|disable <name>` changes it later. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
@@ -258,7 +276,7 @@ outright. `MCP_LAZY_TOOLS = False` restores the old behaviour exactly.
 Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 `MCP_LAZY_MIN_TOOLS`, `MCP_STARTUP_TIMEOUT`,
 `MCP_CALL_TIMEOUT`, `MCP_HTTP_TIMEOUT`, `MCP_RESULT_CHARS`,
-`MCP_MAX_TOOLS_PER_SERVER`, `MCP_TRUSTED_SERVERS`, and
+`MCP_MAX_TOOLS_PER_SERVER`, `MCP_TRUSTED_SERVERS`, `MCP_DISABLED`, and
 `MCP_AUTO_APPROVE_READONLY`.
 
 ### Inspecting and controlling
@@ -266,7 +284,9 @@ Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 `/mcp` shows every configured server, its transport, what it exposes, and a
 failure in a few words (`401`, `timeout`); `/mcp <name>` shows one server in
 full, with the whole reason a server failed. `/mcp tools` expands the tool list, `/mcp resources`
-lists readable resources, `/mcp reload` re-reads the config files and
+lists readable resources, `/mcp disable <name>` keeps a server off from then
+on (its name goes into `MCP_DISABLED`; its own file is not touched) and
+`/mcp enable <name>` brings it back, `/mcp reload` re-reads the config files and
 reconnects, and `/mcp prompt <server> <name> key=value` runs a prompt template
 the server offers as your next message.
 

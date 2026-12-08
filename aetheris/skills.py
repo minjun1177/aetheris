@@ -39,10 +39,11 @@ _cache: dict | None = None
 def skill_dirs() -> list[tuple[str, str]]:
     """(source label, directory) pairs, highest precedence first."""
     from aetheris import plugins
+    from aetheris import claudesetup
     return [
         ("project", os.path.abspath("skills")),
         ("user", USER_SKILL_DIR),
-    ] + plugins.contributions("skills")
+    ] + claudesetup.skill_dirs() + plugins.contributions("skills")
 
 
 # ---------------------------------------------------------------------------
@@ -175,35 +176,46 @@ def discover_skills(force: bool = False) -> dict:
     if _cache is not None and not force:
         return _cache
 
+    from aetheris import claudesetup
     skills = {}
     for source, directory in skill_dirs():
-        if not os.path.isdir(directory):
-            continue
-        try:
-            entries = sorted(os.listdir(directory))
-        except Exception:
-            continue
-
-        for entry in entries:
-            if entry.startswith(".") or entry in _SKIP_DIRS:
-                continue
-            full = os.path.join(directory, entry)
-
-            if os.path.isdir(full):
-                skill_file = os.path.join(full, SKILL_FILENAME)
-                if not os.path.isfile(skill_file):
-                    continue
-                skill = _load_skill_file(skill_file, source, entry, full, True)
-            elif entry.lower().endswith(".md") and entry.lower() != "readme.md":
-                skill = _load_skill_file(full, source, entry[:-3], directory, False)
-            else:
-                continue
-
-            if skill and skill["name"].lower() not in {k.lower() for k in skills}:
+        for skill in scan(source, directory):
+            if source.startswith("claude") and claudesetup.decision(
+                    claudesetup.Item("skill", skill["name"], skill["path"])) is not True:
+                continue        # Claude Code's: only once the person has said yes
+            if skill["name"].lower() not in {k.lower() for k in skills}:
                 skills[skill["name"]] = skill
 
     _cache = skills
     return skills
+
+
+def scan(source: str, directory: str) -> list[dict]:
+    """The skills one directory holds, in name order. Never raises."""
+    if not os.path.isdir(directory):
+        return []
+    try:
+        entries = sorted(os.listdir(directory))
+    except Exception:
+        return []
+    found = []
+    for entry in entries:
+        if entry.startswith(".") or entry in _SKIP_DIRS:
+            continue
+        full = os.path.join(directory, entry)
+
+        if os.path.isdir(full):
+            skill_file = os.path.join(full, SKILL_FILENAME)
+            if not os.path.isfile(skill_file):
+                continue
+            skill = _load_skill_file(skill_file, source, entry, full, True)
+        elif entry.lower().endswith(".md") and entry.lower() != "readme.md":
+            skill = _load_skill_file(full, source, entry[:-3], directory, False)
+        else:
+            continue
+        if skill:
+            found.append(skill)
+    return found
 
 
 def list_skills() -> list[dict]:

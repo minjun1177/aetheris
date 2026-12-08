@@ -21,7 +21,7 @@ class Picker:
     """Where the cursor is and what has been chosen, moved by key names.
 
     Keys: "up" "down" "left" "right" "tab" "s-tab" "enter" "space" "escape"
-    "backspace", a digit, or any other single printable character (text for
+    "backspace" "pageup" "pagedown" "home" "end", a digit, or any other single printable character (text for
     the Other row). `tab == len(questions)` is the Submit tab, which exists
     only when there is more than one question.
     """
@@ -37,6 +37,7 @@ class Picker:
         self.chosen: list[int | None] = [None] * count   # single choice: a row
         self.checked: list[set[int]] = [set() for _ in questions]
         self.other = [""] * count
+        self.expanded: set[int] = set()     # checklist rows showing their details
 
     # -- reading the state -------------------------------------------------
 
@@ -47,7 +48,8 @@ class Picker:
     def rows(self) -> int:
         if self.on_submit:
             return 2                    # "Submit answers", "Cancel"
-        return len(self.questions[self.tab]["options"]) + 1
+        plain = self.questions[self.tab].get("plain")       # a list to browse: no Other
+        return len(self.questions[self.tab]["options"]) + (0 if plain else 1)
 
     def other_row(self, tab: int | None = None) -> int:
         return len(self.questions[self.tab if tab is None else tab]["options"])
@@ -83,6 +85,11 @@ class Picker:
             self.cursor = max(0, self.cursor - 1)
         elif key == "down":
             self.cursor = min(self.rows() - 1, self.cursor + 1)
+        elif key in ("pageup", "pagedown", "home", "end"):
+            # A long list: ten rows a page is near enough without knowing the height.
+            target = {"pageup": self.cursor - 10, "pagedown": self.cursor + 10,
+                      "home": 0, "end": self.rows() - 1}[key]
+            self.cursor = max(0, min(self.rows() - 1, target))
         elif key in ("left", "s-tab"):
             self._go(self.tab - 1)
         elif key in ("right", "tab"):
@@ -92,7 +99,7 @@ class Picker:
                 self._submit() if self.cursor == 0 else self._cancel()
         elif checklist:
             self._on_checklist(key, warned)
-        elif self.cursor == self.other_row():
+        elif self.cursor == self.other_row() and not self.questions[self.tab].get("plain"):
             self._on_other(key)
         elif key in ("enter", "space"):
             self._choose(self.cursor)
@@ -101,7 +108,7 @@ class Picker:
             if 0 <= row < self.other_row():
                 self.cursor = row
                 self._choose(row)
-            elif row == self.other_row():
+            elif row == self.other_row() and not self.questions[self.tab].get("plain"):
                 self.cursor = row       # the Other row, to be typed into
 
     _NONE_CHECKED = "Nothing is checked, so none of these will be used. Enter again to confirm."
@@ -121,6 +128,9 @@ class Picker:
             self.checked[tab] ^= {self.cursor}
         elif key == "a":
             self.checked[tab] = set() if self.checked[tab] == every else every
+        elif key == "v" and self.cursor < self.other_row() \
+                and self.questions[tab]["options"][self.cursor].get("details"):
+            self.expanded ^= {self.cursor}      # the whole of what was cut short
         elif key.isdigit() and 1 <= int(key) <= len(every) + 1:
             self.cursor = int(key) - 1
             if self.cursor < self.other_row():
@@ -228,7 +238,21 @@ def _tab_row(p: Picker) -> list:
     return row
 
 
-def _option_rows(p: Picker) -> tuple[list, int]:
+def _wrapped(text: str, width: int) -> list[str]:
+    """`text` in pieces of at most `width` cells: a command has no spaces to break at."""
+    from prompt_toolkit.utils import get_cwidth
+    pieces, piece, used = [], "", 0
+    for ch in text:
+        cells = get_cwidth(ch)
+        if used + cells > width and piece:
+            pieces.append(piece)
+            piece, used = "", 0
+        piece += ch
+        used += cells
+    return pieces + [piece] if piece or not pieces else pieces
+
+
+def _option_rows(p: Picker, width: int = 10_000) -> tuple[list, int]:
     """The rows under the question, and which of them the cursor is on."""
     q = p.questions[p.tab]
     multi = q.get("multi")
@@ -244,6 +268,12 @@ def _option_rows(p: Picker) -> tuple[list, int]:
                      ("class:ok", " ✔" if picked and not multi else "")])
         if option.get("description"):
             rows.append([("class:muted", f"       {option['description']}")])
+        if i in p.expanded:
+            for detail in option.get("details") or ():
+                for piece in _wrapped(detail, max(10, width - 9)):
+                    rows.append([("class:gray", f"         {piece}")])
+    if q.get("plain"):
+        return rows, at
     here = p.cursor == p.other_row()
     if here:
         at = len(rows)
@@ -281,14 +311,18 @@ def render(p: Picker, width: int, height: int) -> list:
         body, at = _review_rows(p)
     else:
         top.append([("class:info", "  ? "), ("class:bold", p.questions[p.tab]["question"])])
-        body, at = _option_rows(p)
+        body, at = _option_rows(p, width)
     top.append([])
     # How to get out comes first: a narrow terminal cuts the line from the end.
     keys = "Ctrl+C/Esc cancel · ↑↓ move · "
     if not p.on_submit and p.questions[p.tab].get("confirm"):
         keys += f"Space toggle · a all · Enter on {p.questions[p.tab]['confirm']}"
+        if any(o.get("details") for o in p.questions[p.tab]["options"]):
+            keys += " · v full"
     elif not p.on_submit and p.questions[p.tab].get("multi"):
         keys += "Space/Enter toggle · → next"
+    elif not p.on_submit and p.questions[p.tab].get("plain"):
+        keys += "PgUp/PgDn page · Enter shows one in full"
     else:
         keys += "Enter choose"
     if not p.on_submit and len(p.questions) > 1:
@@ -320,17 +354,35 @@ def run(questions: list[dict], input=None, output=None) -> list[str] | None:
 
 
 def checklist(question: str, labels, descriptions=None, confirm: str = "Approve",
-              input=None, output=None) -> list[int] | None:
+              input=None, output=None, details=None) -> list[int] | None:
     """Rows to check, ending in `confirm`: the checked row numbers, or None on Esc.
 
-    Raises RuntimeError when it could not be shown, as `run` does.
+    `details[i]`, lines of row i too long for one line, are shown whole under it
+    while `v` has it open. Raises RuntimeError when it could not be shown, as
+    `run` does.
+    """
+    descriptions = list(descriptions or [])
+    details = list(details or [])
+    options = [{"label": label, "description": descriptions[i] if i < len(descriptions) else "",
+                "details": list(details[i]) if i < len(details) else []}
+               for i, label in enumerate(labels)]
+    state = _drive(Picker([{"question": question, "header": question, "options": options,
+                            "multi": True, "confirm": confirm}]), input, output)
+    return None if state.cancelled else sorted(state.checked[0])
+
+
+def browse(question: str, labels, descriptions=None, input=None, output=None) -> int | None:
+    """A long list to move through: the row Enter was pressed on, or None on Esc.
+
+    No Other row and no checkboxes - for looking, not answering. Raises
+    RuntimeError when it could not be shown, as `run` does.
     """
     descriptions = list(descriptions or [])
     options = [{"label": label, "description": descriptions[i] if i < len(descriptions) else ""}
                for i, label in enumerate(labels)]
     state = _drive(Picker([{"question": question, "header": question, "options": options,
-                            "multi": True, "confirm": confirm}]), input, output)
-    return None if state.cancelled else sorted(state.checked[0])
+                            "plain": True}]), input, output)
+    return None if state.cancelled else state.chosen[0]
 
 
 def _drive(state: Picker, input=None, output=None) -> Picker:
@@ -356,7 +408,8 @@ def _drive(state: Picker, input=None, output=None) -> Picker:
     for spelling, name in (("up", "up"), ("down", "down"), ("left", "left"),
                            ("right", "right"), ("tab", "tab"), ("s-tab", "s-tab"),
                            ("enter", "enter"), ("escape", "escape"), ("c-c", "escape"),
-                           ("backspace", "backspace")):
+                           ("backspace", "backspace"), ("pageup", "pageup"),
+                           ("pagedown", "pagedown"), ("home", "home"), ("end", "end")):
         bind(spelling, name)
 
     @keys.add("<any>")

@@ -25,6 +25,7 @@ from aetheris import checkpoint
 from aetheris import agents
 from aetheris import hooks
 from aetheris import plugins
+from aetheris import claudesetup
 from aetheris import skills
 from aetheris import mcp_client
 from aetheris import mcp_oauth
@@ -436,8 +437,16 @@ def _replay_session(messages: list[dict], record: bool = False) -> None:
         _replay_messages(messages, record)
 
 
+def _show_aside(aside: dict) -> None:
+    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
+    sys.stdout.write(aside["text"])
+
+
 def _replay_messages(messages: list[dict], record: bool) -> None:
-    for msg in messages:
+    waiting = sorted(transcript.asides(), key=lambda a: a["at"])     # stable: typed order
+    for index, msg in enumerate(messages):
+        while waiting and waiting[0]["at"] <= index:
+            _show_aside(waiting.pop(0))
         if not isinstance(msg, dict):
             continue
         role = msg.get("role")
@@ -481,6 +490,8 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                     print()
             for name, arguments in calls:
                 _fmt_tool_call(name, arguments)
+    for aside in waiting:       # after the last message, or one compaction took away
+        _show_aside(aside)
 
 
 def _clear_screen() -> None:
@@ -753,14 +764,46 @@ def _settle_trust(ask: bool = True) -> None:
     asked, and an untrusted file simply stays unused.
     """
     from aetheris import trust
+    gone = claudesetup.forget_gone()
+    if gone:
+        print(f"  {S.MUTED}Gone from Claude Code, so not used here either: "
+              f"{', '.join(gone)}{S.R}\n")
     pending = [(kind, path) for kind, path in _project_config_files()
                if trust.decision(path) is None]
     newcomers = plugins.undecided()
-    if not pending and not newcomers:
+    borrowed = claudesetup.undecided()
+    if not pending and not newcomers and not borrowed:
+        if gone:
+            _reload_after_trust()
         return
-    if ask and _trust_checklist(newcomers, pending):
+    if ask and _trust_checklist(newcomers, pending, borrowed):
         _reload_after_trust()
         return
+    for item in borrowed:
+        if not ask:
+            print(f"  {S.WARN}⚠ {item.label} is new and not approved yet, so it is not used. "
+                  f"Run aetheris here once without -p to decide.{S.R}")
+            continue
+        print(f"\n  {S.WARN}⚠  {S.BOLD}{item.label}{S.R} {S.MUTED}(new in Claude Code){S.R}")
+        for label, value in _claude_rows(item):
+            print(_trust_row(label, value))
+        try:
+            answer = tui.ask_the_driver(
+                f"Use {item.label}?", [("from", item.where)],
+                [("y", "Use it"), ("n", "Do not use it")],
+                f"  {S.WARN}Use it here? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]"
+                f" {S.WARN}›{S.R} ")
+        except KeyboardInterrupt:
+            print()
+            answer = None
+        if answer is None:
+            continue            # asked again next time
+        used = answer.strip().lower() in ("y", "yes")
+        problem = claudesetup.remember(item, used)
+        print(f"  {S.OK}✓ used{S.R}" if used else
+              f"  {S.MUTED}✗ not used - {_claude_enable_hint(item)} turns it on{S.R}")
+        if problem:
+            print(f"  {S.ERR}✗ {problem}{S.R}")
     for plugin in newcomers:
         if ask:
             _ask_plugin(plugin)
@@ -814,7 +857,21 @@ def _trust_note(kind: str) -> str:
             }.get(kind, "lets these calls run without asking; its deny rules apply either way")
 
 
-def _trust_checklist(newcomers: list, pending: list) -> bool:
+def _claude_rows(item) -> list:
+    """What using one of Claude Code's skills or servers means, as approval rows."""
+    rows = [("from", item.where)]
+    rows.append(("runs" if item.kind == "mcp" else "about", item.about or "-"))
+    if item.kind == "skill":
+        # What the model would follow, not only what it says about itself.
+        rows.append(("instructions", " ".join(item.body.split()) or "-"))
+    return _visible_rows(rows)
+
+
+def _claude_enable_hint(item) -> str:
+    return f"/{'mcp' if item.kind == 'mcp' else 'skills'} enable {item.name}"
+
+
+def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> bool:
     """Every undecided plugin and project file as one checklist.
 
     Arrows move, Space checks, `a` checks all, Enter on Approve decides: a
@@ -825,7 +882,14 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
     from aetheris import picker, tools, trust
     if not tools._can_pick():
         return False
-    labels, notes = [], []
+    labels, notes, details = [], [], []
+
+    def show(rows):
+        # Cut to one line each here; the checklist's `v` shows them whole.
+        for label, value in rows:
+            print(_trust_row(label, value))
+        details.append([f"{label}: {value}" for label, value in rows])
+
     print()
     print(f"  {S.WARN}⚠  {S.BOLD}Nothing below is used until you check it{S.R}")
     for plugin in newcomers:
@@ -833,19 +897,23 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
         notes.append(f"{plugin.source} · provides "
                      f"{', '.join(plugins.contributes(plugin)) or 'nothing'}")
         print(f"\n  {S.BOLD}{labels[-1]}{S.R} {S.MUTED}({plugin.source}){S.R}")
-        for label, value in _plugin_rows(plugin)[1:]:
-            print(_trust_row(label, value))
+        show(_plugin_rows(plugin)[1:])
     for kind, path in pending:
         labels.append(config.visible(f"{os.path.basename(path)} - this project's {kind}"))
         notes.append(_trust_note(kind))
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
-        for label, value in _trust_summary(kind, path):
-            print(_trust_row(label, value))
+        show(_trust_summary(kind, path))
+    for item in borrowed:
+        labels.append(config.visible(f"{item.label} (new in Claude Code)"))
+        notes.append("starts this command whenever Aetheris starts" if item.kind == "mcp"
+                     else "lets the model load these instructions")
+        print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
+        show(_claude_rows(item))
     print()
     hooks.notify("Trust plugins and project files?")
     try:
         with config.speaking(), tui.hearing_ctrl_c():
-            picked = picker.checklist("Use which of these?", labels, notes)
+            picked = picker.checklist("Use which of these?", labels, notes, details=details)
     except RuntimeError:
         return False
     except KeyboardInterrupt:
@@ -859,11 +927,17 @@ def _trust_checklist(newcomers: list, pending: list) -> bool:
         problems.append(trust.remember_plugin(plugin.key, index in picked))
     for index, (kind, path) in enumerate(pending, len(newcomers)):
         problems.append(trust.remember(path, index in picked))
+    first_borrowed = len(newcomers) + len(pending)
+    for index, item in enumerate(borrowed, first_borrowed):
+        problems.append(claudesetup.remember(item, index in picked))
     for index, label in enumerate(labels):
         if index in picked:
             print(f"  {S.OK}✓ {label}{S.R}")
         elif index < len(newcomers):
             print(f"  {S.MUTED}✗ {label} - /plugin enable {newcomers[index].name} turns it on{S.R}")
+        elif index >= first_borrowed:
+            print(f"  {S.MUTED}✗ {label} - "
+                  f"{_claude_enable_hint(borrowed[index - first_borrowed])} turns it on{S.R}")
         else:
             print(f"  {S.MUTED}✗ {label} - not used this session{S.R}")
     for problem in filter(None, problems):
@@ -919,30 +993,48 @@ def _ask_plugin(plugin) -> bool:
     return trusted
 
 
+def _list_plugins() -> None:
+    """`/plugin`'s table: every plugin, where it is from, and whether it is used."""
+    found = plugins.discover()
+    print()
+    print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
+    if not found:
+        print(f"  {S.GRAY}None. /plugin add <dir> uses a folder; Claude Code's installed "
+              f"plugins are read when CLAUDE_COMPAT is on.{S.R}")
+    for plugin in found:
+        mark = plugins.state(plugin)
+        colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
+        detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
+        if plugins.unsupported(plugin):
+            detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
+        if mark == "off" and plugin.enabled and plugins.refused_before_1_4(plugin):
+            detail += (f" (refused under 1.3; /plugin enable {plugin.name} shows what it "
+                       "runs and asks)")
+        print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
+              f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
+    print()
+
+
+def _print_plugin(plugin) -> None:
+    """One plugin in full: where it is, what it runs, what it provides."""
+    print(f"  {S.BOLD}{plugin.name} {plugin.version}{S.R}  {S.MUTED}{plugin.source} · "
+          f"{plugins.state(plugin)}{S.R}")
+    if plugin.problem:
+        print(f"  {S.ERR}✗ {plugin.problem}{S.R}")
+    for label, value in _plugin_rows(plugin)[1:]:
+        print(_trust_row(label, value))
+
+
 def _plugin_command(rest: str) -> None:
     """`/plugin`: list, add a folder, remove one, turn one on or off."""
     from aetheris import trust
     verb, _, argument = rest.strip().partition(" ")
     verb, argument = verb.lower(), argument.strip()
     if verb in ("", "list"):
-        found = plugins.discover()
-        print()
-        print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
-        if not found:
-            print(f"  {S.GRAY}None. /plugin add <dir> uses a folder; Claude Code's installed "
-                  f"plugins are read when CLAUDE_COMPAT is on.{S.R}")
-        for plugin in found:
-            mark = plugins.state(plugin)
-            colour = {"on": S.OK, "problem": S.ERR}.get(mark, S.WARN)
-            detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
-            if plugins.unsupported(plugin):
-                detail += f" ({len(plugins.unsupported(plugin))} manifest entries not used here)"
-            if mark == "off" and plugin.enabled and plugins.refused_before_1_4(plugin):
-                detail += (f" (refused under 1.3; /plugin enable {plugin.name} shows what it "
-                           "runs and asks)")
-            print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
-                  f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
-        print()
+        _listing(_list_plugins, "Plugins",
+                 [(f"{p.name} {p.version}  {plugins.state(p)}",
+                   f"{p.source} · {p.problem or ', '.join(plugins.contributes(p)) or 'nothing'}",
+                   (lambda p=p: _print_plugin(p))) for p in plugins.discover()])
         return
     if verb == "add" and argument:
         problem = plugins.add_local(argument)
@@ -981,6 +1073,93 @@ def _plugin_command(rest: str) -> None:
           f"disable <name>]{S.R}\n")
 
 
+def _mcp_switch_server(chat, enable: bool, names: list) -> None:
+    """`/mcp disable|enable <name> ...`: keep some servers off, and remember it.
+
+    Kept in `MCP_DISABLED` (settings.json), not in the server's own file: that
+    file may be a project's or a plugin's, and is not this command's to edit.
+    """
+    verb = "enable" if enable else "disable"
+    if not names:
+        print(f"  {S.ERR}✗ Usage: /mcp {verb} <server name> [more names]{S.R}\n")
+        return
+    listed = list(config.MCP_DISABLED or [])
+    changed = False
+    for typed in names:
+        server = mcp_client.get_server(typed)
+        if server is None:
+            print(f"  {S.ERR}✗ No MCP server named '{typed}'. See /mcp.{S.R}")
+            continue
+        if enable:
+            if server.name in listed:
+                listed.remove(server.name)
+                changed = True
+            if server.spec.get("disabled") is True or server.spec.get("enabled") is False:
+                # Before anything is started: the file would switch it off again.
+                print(f"  {S.WARN}⚠ {server.name} is switched off in its own file, "
+                      f"{server.config_file} - change it there.{S.R}")
+                continue
+            if server.source == "claude":
+                item = claudesetup.find("mcp", server.name)
+                if item is not None and claudesetup.decision(item) is not True:
+                    claudesetup.remember(item, True)
+            if server.state == "disabled":
+                server.state = "idle"
+            if server.state != "connected":
+                mcp_client.reconnect(server.name)
+            if server.state == "connected":
+                print(f"  {S.OK}✓ {server.name} on: {len(server.tools)} tool(s).{S.R}")
+            else:
+                print(f"  {S.WARN}⚠ {server.name} on, but it did not connect: "
+                      f"{server.error or 'unknown error'}{S.R}")
+        else:
+            if server.name not in listed:
+                listed.append(server.name)
+                changed = True
+            server.close()
+            server.state, server.error = "disabled", ""     # an old failure is not why it is off
+            print(f"  {S.OK}✓ {server.name} off{S.R} {S.MUTED}(/mcp enable {server.name} "
+                  f"turns it back on){S.R}")
+    if changed:
+        ok, where = config.set_setting("MCP_DISABLED", listed)
+        if not ok or not where.endswith(".json"):
+            print(f"  {S.WARN}⚠ {where}{S.R}")
+    _refresh_system_prompt(chat.messages)
+    print()
+
+
+def _listing(show, title: str, entries: list) -> None:
+    """Print `show()` - or, when that is taller than the terminal, a list to move through.
+
+    A long `/skills`, `/mcp` or `/plugin` scrolled its top off the screen. At a
+    terminal it is a list instead: ↑↓ and PgUp/PgDn move, Enter prints that
+    one in full, Esc closes. `entries` are (label, description, print it in
+    full). Anywhere a list cannot be shown it is printed as before.
+    """
+    from aetheris import picker, tools
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        show()
+    text = captured.getvalue()
+    if len(entries) < 2 or text.count("\n") < tui.th() - 2 or not tools._can_pick():
+        sys.stdout.write(text)
+        return
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            picked = picker.browse(f"{title}: {len(entries)}",
+                                   [label for label, _, _ in entries],
+                                   [about for _, about, _ in entries])
+    except (RuntimeError, KeyboardInterrupt):
+        sys.stdout.write(text)
+        return
+    if picked is None:
+        print(f"  {S.MUTED}{title}: {len(entries)} - closed{S.R}\n")
+        return
+    print()
+    entries[picked][2]()
+    print()
+
+
 def _connect_mcp_servers() -> list:
     """Bring up the configured MCP servers. Returns the ones that failed.
 
@@ -994,7 +1173,7 @@ def _connect_mcp_servers() -> list:
         return []
 
     plural = "s" if len(pending) != 1 else ""
-    sys.stdout.write(f"  {S.MUTED}⟳ connecting {len(pending)} MCP server{plural}…{S.R}")
+    sys.stdout.write(f"  {S.MUTED}⟳ connecting {len(pending)} MCP server{plural}… Ctrl+C skips{S.R}")
     sys.stdout.flush()
     try:
         mcp_client.connect_all()
@@ -1643,6 +1822,72 @@ async def _resized() -> bool:
         last = now
 
 
+# Commands whose output is kept with the conversation (`transcript.aside`), so
+# that a resized window or a resumed session shows it again. Ones that only
+# report: never `/remote` or `/connect`, which can print a key or a token.
+# Not `/set`: it can restart the remote, which puts a tee of its own on
+# sys.stdout, and lists every setting's value.
+_KEPT_COMMANDS = {"/help", "/skills", "/mcp", "/plugin", "/plugins", "/commands", "/hooks",
+                  "/perms", "/agents", "/context", "/usage", "/doctor", "/models", "/diff",
+                  "/tasks"}
+_NOT_KEPT_SUB = {"login", "logout", "prompt", "connect", "reconnect", "reload"}
+# A value after a secret-looking flag or query key, or a URL's password: an MCP
+# server's command line can carry its key (`--api-key ...`), and what is kept
+# goes into the session file. Stops at an escape, so the colour after it stays.
+_SECRET_VALUE = re.compile(
+    r"((?:--?|[?&])[\w-]*(?:key|token|secret|passw(?:or)?d|auth)[\w-]*(?:=|\s+))[^\s\x1b&]+"
+    r"|(://[^/\s:@\x1b]+:)[^@\s\x1b]+(?=@)", re.IGNORECASE)
+
+
+def _masked(text: str) -> str:
+    text = vault.redact(text)
+    return _SECRET_VALUE.sub(lambda m: (m.group(1) or m.group(2)) + "****", text)
+
+
+class _Tee:
+    """sys.stdout as it was, with what passes through it kept as well.
+
+    `target`, as the screen recorder and the remote's mirror name the stream
+    they wrap, so either can see through this one.
+    """
+
+    def __init__(self, target, kept: list):
+        self.target, self._kept = target, kept
+
+    def write(self, text):
+        self._kept.append(text)
+        return self.target.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.target, name)
+
+
+@contextlib.contextmanager
+def _kept_output(cmd: str):
+    """What a `_KEPT_COMMANDS` command prints, as a list of the pieces written."""
+    words = cmd.split()
+    if not words or words[0] not in _KEPT_COMMANDS or (len(words) > 1 and words[1] in _NOT_KEPT_SUB):
+        yield []
+        return
+    kept: list = []
+    tee = sys.stdout = _Tee(sys.stdout, kept)
+    try:
+        yield kept
+    finally:
+        if sys.stdout is tee:
+            sys.stdout = tee.target
+        else:
+            # Something wrapped it meanwhile: take it out of the chain wherever
+            # it is, so it does not go on keeping everything printed after.
+            kept.clear()
+            layer = sys.stdout
+            while layer is not None and getattr(layer, "__dict__", {}).get("target") is not tee:
+                layer = getattr(layer, "__dict__", {}).get("target")
+            if layer is not None:
+                layer.target = tee.target
+            tee._kept = []
+
+
 def _redraw(messages: list[dict]) -> None:
     """The screen again from the top, laid out for the size it is now.
 
@@ -1650,8 +1895,8 @@ def _redraw(messages: list[dict]) -> None:
     every rule, table and code frame wraps into a second ragged line; wider,
     the whole transcript stays in the left part of the window. The conversation
     is the part that can be drawn again, so it is, the way a resumed one is.
-    Output that never entered it - `/help`, a listing - is kept nowhere and
-    does not come back.
+    What a listing printed - `/help`, `/skills` - is put back between the
+    messages it came after (`transcript.aside`).
 
     Not mirrored: the remote has its own width and already has every line.
     """
@@ -3352,13 +3597,28 @@ async def _cmd_artifacts(chat, user_input: str, cmd: str):
 async def _cmd_skills(chat, user_input: str, cmd: str):
     arg = user_input.split(" ", 1)[1].strip().lower() if " " in user_input else ""
     if not arg:
-        _show_skills()
+        _listing(_show_skills, "Skills",
+                 [(s["name"], f"[{s['source']}] {s['description'][:100]}",
+                   (lambda s=s: tui._print_skill(s))) for s in skills.list_skills()])
     elif arg == "reload":
         skills.discover_skills(force=True)
         _refresh_system_prompt(chat.messages)
         print(f"  {S.OK}✓ Skills reloaded: {len(skills.list_skills())} available.{S.R}\n")
+    elif arg.split()[0] in ("enable", "disable") and len(arg.split()) > 1:
+        verb, name = arg.split(None, 1)
+        item = claudesetup.find("skill", name.strip())
+        if item is None:
+            print(f"  {S.ERR}✗ No Claude Code skill named '{name.strip()}' - only those "
+                  f"are switched here; your own are files to move or delete.{S.R}\n")
+        else:
+            problem = claudesetup.remember(item, verb == "enable")
+            skills.discover_skills(force=True)
+            _refresh_system_prompt(chat.messages)
+            print(f"  {S.OK}✓ {item.name} {'on' if verb == 'enable' else 'off'}{S.R}\n")
+            if problem:
+                print(f"  {S.ERR}✗ {problem}{S.R}\n")
     else:
-        print(f"  {S.ERR}✗ Usage: /skills [reload]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /skills [reload | enable <name> | disable <name>]{S.R}\n")
     return _HANDLED
 
 
@@ -3387,12 +3647,15 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
     injected = ""
 
     if not sub:
-        _show_mcp()
+        _listing(_show_mcp, "MCP servers",
+                 [(f"{s.name}  {s.state}", f"{len(s.tools)} tools · {s.error or s.target}"[:100],
+                   (lambda s=s: _show_mcp("all", s.name))) for s in mcp_client.all_servers()]
+                 if config.MCP_ENABLED else [])
     elif sub in ("tools", "prompts", "all"):
         _show_mcp(sub, args[0] if args else "")
     elif sub in ("reload", "refresh"):
         _settle_trust()
-        sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers…{S.R}")
+        sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers… Ctrl+C skips{S.R}")
         sys.stdout.flush()
         mcp_client.reconnect()
         sys.stdout.write("\r\033[K")
@@ -3499,10 +3762,12 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 "the attached servers' tools are offered to the model",
                 on_note=f"{mcp_client.status_summary()}. /mcp lists them.",
                 off_note="No server's tools reach the model, and none is running.")
+    elif sub in ("disable", "enable"):
+        _mcp_switch_server(chat, sub == "enable", args)
     elif mcp_client.get_server(parts[1]) is not None:
         _show_mcp("all", parts[1])      # one server, its whole story
     else:
-        print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
+        print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|disable <name>|enable <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
 
     if not injected:
         return _HANDLED
@@ -3584,8 +3849,12 @@ def _show_commands() -> None:
               f"/<name>; $ARGUMENTS in it is what you type after the name.{S.R}")
     width = max([len(name) for name in found] or [0]) + 1
     for name, entry in sorted(found.items()):
-        print(f"  {S.ACCENT}{'/' + name:<{width}}{S.R}  {S.GRAY}{entry['description']}{S.R}"
-              f"  {S.MUTED}({entry['source']}){S.R}")
+        about = entry["description"]
+        if entry.get("skill") and len(about) > 80:      # a skill's is written for the model
+            about = about[:79].rstrip() + "…"
+        kind = ", skill" if entry.get("skill") else ""
+        print(f"  {S.ACCENT}{'/' + name:<{width}}{S.R}  {S.GRAY}{about}{S.R}"
+              f"  {S.MUTED}({entry['source']}{kind}){S.R}")
     for problem in problems:
         print(f"  {S.WARN}⚠ {problem}{S.R}")
     print()
@@ -3611,7 +3880,7 @@ async def _cmd_hooks(chat, user_input: str, cmd: str):
 
 
 async def _cmd_plugin(chat, user_input: str, cmd: str):
-    _plugin_command(user_input[len("/plugin"):])
+    _plugin_command(user_input.split(" ", 1)[1] if " " in user_input else "")   # /plugin or /plugins
     return _HANDLED
 
 
@@ -3721,7 +3990,8 @@ async def _cmd_autocommit(chat, user_input: str, cmd: str):
     standing = []
     if not git_ops.repo_root():
         standing.append("This directory is not a git repository, so nothing "
-                        "is committed either way.")
+                        "is committed either way - /undo still takes AI edits "
+                        "back, from file snapshots.")
     recent = git_ops.recent_ai_commits(5)
     standing += [f"│ {c['sha']}  {c['subject']}  ({c['when']})" for c in recent]
     if recent:
@@ -4085,7 +4355,8 @@ _COMMANDS = (
     (lambda cmd: cmd == "/mcp" or cmd.startswith("/mcp "), _cmd_mcp),
     (lambda cmd: cmd == "/perms" or cmd.startswith("/perms "), _cmd_perms),
     (lambda cmd: cmd == "/hooks" or cmd.startswith("/hooks "), _cmd_hooks),
-    (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin "), _cmd_plugin),
+    (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin ")
+     or cmd.split()[0] == "/plugins", _cmd_plugin),        # the alias, as `/quit` is
     (lambda cmd: cmd == "/think" or cmd.startswith("/think "), _cmd_think),
     (lambda cmd: cmd == "/undo", _cmd_undo),
     (lambda cmd: cmd == "/diff" or cmd.startswith("/diff "), _cmd_diff),
@@ -4382,12 +4653,20 @@ async def main(resume_id: str = "") -> None:
         chat.messages, chat.session_id = messages, current_session_id
         chat.mcp_servers = mcp_servers_in_prompt
         typed = user_input
-        outcome = await _slash_command(chat, user_input, cmd)
+        before = (chat.messages, len(chat.messages))
+        with _kept_output(cmd) as printed:
+            outcome = await _slash_command(chat, user_input, cmd)
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers
         if outcome is _LEAVE:
             break
         if outcome is _HANDLED:
+            if printed and messages is before[0] and len(messages) == before[1]:
+                # Same conversation, nothing added to it: the output is the
+                # only record of what was asked, so it is kept for a redraw.
+                transcript.aside(len(messages), typed, _masked("".join(printed)))
+                if current_session_id:
+                    current_session_id = save_session(messages, current_session_id)
             continue
         user_input, cmd = outcome
 
@@ -4397,6 +4676,8 @@ async def main(resume_id: str = "") -> None:
         if custom is not None:
             print(f"  {S.MUTED}◆ /{custom['name']} {S.GRAY}{custom['path']}{S.R}")
             user_input = expanded
+            if custom.get("skill") and custom["skill"] not in config.LOADED_SKILLS:
+                config.LOADED_SKILLS.append(custom["skill"])
         elif user_input == typed and _unknown_command(user_input):
             continue
 

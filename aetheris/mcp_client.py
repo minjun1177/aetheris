@@ -40,10 +40,10 @@ import platform
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 
 from aetheris import paths
 from aetheris import trust
@@ -551,6 +551,7 @@ class SSETransport:
         self._session = None
         self._response = None
         self.post_url = ""
+        self._endpoint_ready.set()      # a start() still waiting gives up now
 
 
 def _build_transport(spec: dict):
@@ -590,6 +591,11 @@ class MCPServer:
         self.prompts: list[dict] = []
         self.logs = deque(maxlen=40)
         self.stale = False
+        # Each connect is an attempt; `cancel` gives up on the ones so far. A
+        # thread left over from a cancelled attempt can then tell it is not the
+        # current one, and leaves the next attempt's transport alone.
+        self._attempt = 0
+        self._given_up = 0
 
         self._ids = itertools.count(1)
         self._pending: dict[int, queue.Queue] = {}
@@ -655,11 +661,14 @@ class MCPServer:
             self.logs.append(f"[{params.get('level', 'info')}] {text[:300]}")
 
     def request(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
-        if self.transport is None:
+        transport = self.transport
+        if transport is None:
             raise MCPError("not connected")
         mid = next(self._ids)
         waiter: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
+            if self.transport is not transport:     # cancelled before it was registered
+                raise MCPError("cancelled")
             self._pending[mid] = waiter
 
         payload = {"jsonrpc": "2.0", "id": mid, "method": method}
@@ -667,7 +676,7 @@ class MCPServer:
             payload["params"] = params
 
         try:
-            self.transport.send(payload)
+            transport.send(payload)
         except Exception:
             with self._lock:
                 self._pending.pop(mid, None)
@@ -701,6 +710,9 @@ class MCPServer:
     # -- lifecycle ---------------------------------------------------------
 
     def connect(self) -> bool:
+        with self._lock:
+            self._attempt += 1
+            mine = self._attempt
         self.error = ""
         from aetheris import mcp_oauth
         keys = mcp_oauth.user_config(self.name, self.config_file)
@@ -709,9 +721,14 @@ class MCPServer:
             self.state = "failed"
             self.error = f"needs {', '.join(missing)} - run /mcp login {self.name}"
             return False
+        transport = None
         try:
-            self.transport = _build_transport(_expand(self.spec, keys.get, _USER_PATTERN))
-            self.transport.start(self._dispatch)
+            transport = _build_transport(_expand(self.spec, keys.get, _USER_PATTERN))
+            with self._lock:
+                if self._given_up >= mine:
+                    raise MCPError("cancelled")
+                self.transport = transport
+            transport.start(self._dispatch)
 
             result = self.request(
                 "initialize",
@@ -726,27 +743,52 @@ class MCPServer:
             self.capabilities = result.get("capabilities") or {}
             self.protocol_version = str(result.get("protocolVersion") or PROTOCOL_VERSION)
             self.instructions = str(result.get("instructions") or "").strip()
-            if isinstance(self.transport, HTTPTransport):
-                self.transport.protocol_version = self.protocol_version
+            if isinstance(transport, HTTPTransport):
+                transport.protocol_version = self.protocol_version
 
             self.notify("notifications/initialized")
             self.refresh()
-            self.state = "connected"
+            with self._lock:        # against `cancel`: one of the two decides
+                late = self._given_up >= mine
+                if not late:
+                    self.state = "connected"
+            if late:
+                self._drop(transport)       # came up after Ctrl+C gave up on it
+                return False
             return True
         except MCPAuthRequired as e:
+            if self._given_up >= mine:
+                self._drop(transport)
+                return False
             self.state = "failed"
             self.www_authenticate = e.www_authenticate
             self.error = f"needs a login - run /mcp login {self.name}"
-            self.close()
+            self._drop(transport)
             return False
         except Exception as e:
+            if self._given_up >= mine:
+                self._drop(transport)
+                return False
             self.state = "failed"
             self.error = str(e)
             detail = self.stderr_tail()
             if detail:
                 self.error += f" | stderr: {detail}"
-            self.close()
+            self._drop(transport)
             return False
+
+    def _drop(self, transport) -> None:
+        """Close one attempt's transport, and forget it only if it is still the current one."""
+        if transport is None:
+            return
+        with self._lock:
+            if self.transport is transport:
+                self.transport = None
+                self._pending.clear()
+        try:
+            transport.close()
+        except Exception:
+            pass
 
     def _list_all(self, method: str, key: str) -> list[dict]:
         items: list[dict] = []
@@ -779,6 +821,32 @@ class MCPServer:
             except MCPError:
                 pass
         self.stale = False
+
+    def cancel(self) -> None:
+        """Give up on a connect still under way: Ctrl+C while it waits.
+
+        The waiting request is answered at once, so the connecting thread does
+        not sit out the startup timeout, and the server is left `failed` -
+        unless it finished connecting first, which stands.
+        """
+        with self._lock:
+            if self.state == "connected":
+                return                      # it came up first
+            self._given_up = self._attempt
+            waiters = list(self._pending.values())
+            self._pending.clear()
+            transport, self.transport = self.transport, None
+            self.state = "failed"
+            self.error = f"connection cancelled - /mcp connect {self.name} to retry"
+        for waiter in waiters:
+            try:
+                waiter.put_nowait({"error": {"message": "cancelled", "code": -1}})
+            except queue.Full:
+                pass
+        if transport is not None:
+            # Closed beside, not here: a stdio server is given seconds to exit,
+            # and an SSE start() is woken by it.
+            threading.Thread(target=transport.close, daemon=True).start()
 
     def stderr_tail(self, lines: int = 3) -> str:
         if isinstance(self.transport, StdioTransport) and self.transport.stderr_tail:
@@ -830,7 +898,9 @@ def config_paths() -> list[tuple[str, str]]:
     """(source label, path) pairs, highest precedence first."""
     paths = [("project", os.path.abspath(name)) for name in PROJECT_CONFIG_FILES]
     paths.append(("user", USER_CONFIG_FILE))
-    from aetheris import plugins
+    from aetheris import claudesetup, config, plugins
+    if config.CLAUDE_COMPAT:
+        paths.append(("claude", claudesetup.claude_json()))
     return paths + plugins.contributions("mcp")
 
 
@@ -880,11 +950,24 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             # person has said this file is theirs to trust (`trust.py`).
             untrusted.append(path)
             continue
-        try:
-            entries = _read_config(path, source.startswith("plugin"))
-        except MCPError as e:
-            errors.append(str(e))
-            continue
+        declined = set()
+        if source == "claude":
+            # Not the file's own `mcpServers` alone: the local-scope ones too,
+            # and only those the person has answered about (`claudesetup`).
+            from aetheris import claudesetup
+            entries = {}
+            for item in claudesetup.items("mcp"):
+                answer = claudesetup.decision(item)
+                if answer is not None:
+                    entries[item.name] = item.spec
+                if answer is False:
+                    declined.add(item.name)
+        else:
+            try:
+                entries = _read_config(path, source.startswith("plugin"))
+            except MCPError as e:
+                errors.append(str(e))
+                continue
         _config_files.append(path)
         for name, raw in entries.items():
             if name in _servers or not isinstance(raw, dict):
@@ -896,8 +979,12 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
             spec = _expand(raw)
             server = MCPServer(name, spec, source)
             server.config_file = path
-            disabled = spec.get("disabled") is True or spec.get("enabled") is False
-            if disabled:
+            disabled = (spec.get("disabled") is True or spec.get("enabled") is False
+                        or name in (_cfg("MCP_DISABLED") or []))
+            if name in declined:
+                server.state = "disabled"
+                server.error = f"not approved - /mcp enable {name} turns it on"
+            elif disabled:
                 server.state = "disabled"
             _servers[name] = server
 
@@ -948,9 +1035,57 @@ def connect_all(progress=None) -> list[MCPServer]:
                 pass
         return server
 
-    with ThreadPoolExecutor(max_workers=min(8, len(servers))) as pool:
-        list(pool.map(_connect, servers))
+    _connect_cancellable(servers, _connect)
     return connected_servers()
+
+
+def _connect_cancellable(servers: list, connect) -> None:
+    """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going.
+
+    Daemon threads, joined in short waits: a long join cannot be interrupted on
+    every platform, and a pool's worker - joined at exit - would hold the
+    program open until a cancelled HTTP connect timed out by itself.
+    """
+    threads = [threading.Thread(target=connect, args=(server,), daemon=True,
+                                name=f"mcp-connect-{server.name}") for server in servers]
+    for thread in threads:
+        thread.start()
+    restore = _hear_ctrl_c()
+    try:
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(0.2)
+    except KeyboardInterrupt:
+        restore()           # a second press is the app's again, not this loop's
+        for server, thread in zip(servers, threads):
+            if thread.is_alive():
+                server.cancel()
+    finally:
+        restore()
+
+
+def _hear_ctrl_c():
+    """Ctrl+C as KeyboardInterrupt for a while. Returns what puts the old handler back.
+
+    The handlers it replaces only take note: asyncio's cancels the main task,
+    which a blocking wait never sees, and the app's own defers a press nothing
+    listens for to the next prompt. Off the main thread nothing can be changed.
+    """
+    try:
+        before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    except (ValueError, OSError):
+        return lambda: None
+    done = []
+
+    def restore():
+        if done or before is None:      # once; None: a handler set outside Python
+            return
+        done.append(True)
+        try:
+            signal.signal(signal.SIGINT, before)
+        except (ValueError, OSError, TypeError):
+            pass
+    return restore
 
 
 def reconnect(name: str = "") -> list[MCPServer]:
@@ -962,7 +1097,7 @@ def reconnect(name: str = "") -> list[MCPServer]:
         server.close()
         if server.state != "disabled":
             server.state = "idle"
-            server.connect()
+            _connect_cancellable([server], MCPServer.connect)
         return [server]
 
     load_servers(force=True)
