@@ -3716,8 +3716,12 @@ def _show_commands() -> None:
               f"/<name>; $ARGUMENTS in it is what you type after the name.{S.R}")
     width = max([len(name) for name in found] or [0]) + 1
     for name, entry in sorted(found.items()):
-        print(f"  {S.ACCENT}{'/' + name:<{width}}{S.R}  {S.GRAY}{entry['description']}{S.R}"
-              f"  {S.MUTED}({entry['source']}){S.R}")
+        about = entry["description"]
+        if entry.get("skill") and len(about) > 80:      # a skill's is written for the model
+            about = about[:79].rstrip() + "…"
+        kind = ", skill" if entry.get("skill") else ""
+        print(f"  {S.ACCENT}{'/' + name:<{width}}{S.R}  {S.GRAY}{about}{S.R}"
+              f"  {S.MUTED}({entry['source']}{kind}){S.R}")
     for problem in problems:
         print(f"  {S.WARN}⚠ {problem}{S.R}")
     print()
@@ -4530,6 +4534,8 @@ async def main(resume_id: str = "") -> None:
         if custom is not None:
             print(f"  {S.MUTED}◆ /{custom['name']} {S.GRAY}{custom['path']}{S.R}")
             user_input = expanded
+            if custom.get("skill") and custom["skill"] not in config.LOADED_SKILLS:
+                config.LOADED_SKILLS.append(custom["skill"])
         elif user_input == typed and _unknown_command(user_input):
             continue
 

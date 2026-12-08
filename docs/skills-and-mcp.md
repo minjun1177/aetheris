@@ -20,6 +20,12 @@ skills/
 Skills are searched in `./skills/` first, then `~/.aetheris/skills/`; the first
 match on a name wins, so a project skill overrides a personal one.
 
+**A skill is also a slash command**, as in Claude Code: `/git-commit` sends its
+instructions as your message, and what you type after the name goes with them
+as `ARGUMENTS:` - `/git-commit staged only`. A plugin's skill is
+`/<plugin>:<skill>`, such as `/ponytail:ponytail off`. A command file of the
+same name wins; `/skill <name>` still loads one without sending anything.
+
 `SKILL.md` opens with YAML frontmatter:
 
 ```markdown
