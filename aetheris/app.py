@@ -656,7 +656,11 @@ def _images_this_model_can_see(pictures: list) -> list:
     """
     provider = providers.current()
     if provider.sees_images():
-        return pictures[:config.IMAGE_MAX_PER_MESSAGE]
+        kept, extra = pictures[:config.IMAGE_MAX_PER_MESSAGE], pictures[config.IMAGE_MAX_PER_MESSAGE:]
+        if extra:
+            print(f"  {S.WARN}⚠ {len(kept)} images go with one message; left off: "
+                  f"{', '.join(extra)}{S.R} {S.MUTED}(IMAGE_MAX_PER_MESSAGE){S.R}")
+        return kept
     plural = "s were" if len(pictures) != 1 else " was"
     print(f"  {S.WARN}⚠ {provider.model or provider.label} cannot see images; "
           f"{len(pictures)} image{plural} left off.{S.R}")

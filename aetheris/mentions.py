@@ -135,8 +135,12 @@ def expand(text: str) -> tuple[str, list[tuple[str, bool, str]], list[str]]:
     notes, blocks, pictures = [], [], []
     for path in paths:
         if not os.path.isdir(path) and images.is_image(path):
-            pictures.append(path)
-            notes.append((path, True, images.describe(path)))
+            wrong = images.problem(path)
+            if wrong:
+                notes.append((path, False, wrong))
+            else:
+                pictures.append(path)
+                notes.append((path, True, images.describe(path)))
             continue
         attached, body = _read(path)
         if attached:

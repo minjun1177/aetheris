@@ -89,6 +89,28 @@ def media_type(path: str) -> str:
     return ""
 
 
+def problem(path: str) -> str:
+    """Why `path`, named as an image, cannot be sent as one - or "" if it can.
+
+    The extension says it is a picture; only the bytes say there is one. A
+    missing file or a text file called `.png` used to be announced to the
+    model as a picture in front of it, and the model described one.
+    """
+    try:
+        with open(path, "rb") as f:
+            head = f.read(12)
+    except FileNotFoundError:
+        return "no such file"
+    except OSError as error:
+        return f"cannot be read ({error.strerror or error})"
+    if not head:
+        return "the file is empty"
+    if any(head.startswith(signature) for signature, _ in _SIGNATURES) \
+            or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"):
+        return ""
+    return "the file does not hold a picture"
+
+
 def is_image(path: str) -> bool:
     """Whether this file is an image this harness would send."""
     return bool(media_type(path))

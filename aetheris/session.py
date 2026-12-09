@@ -397,7 +397,10 @@ async def generate_session_title(messages: list[dict]) -> str:
     for m in messages:
         if m["role"] == "system":
             continue
-        content = re.sub(r'<tool_call>.*?</tool_call>', '', m.get("content", ""), flags=re.DOTALL).strip()
+        content = re.sub(r'<tool_call>.*?</tool_call>', '', m.get("content", ""), flags=re.DOTALL)
+        # The harness's own note to the model about an attached picture is not
+        # what the conversation is about.
+        content = re.sub(r'\n*\[Attached image: [^\n]*\]', '', content).strip()
         if not content or content.startswith("[Tool Result"):
             continue
         role = "User" if m["role"] == "user" else "Assistant"

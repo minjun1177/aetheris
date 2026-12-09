@@ -221,6 +221,47 @@ sent, pictures = app._attach_mentions(line)
 check("a model that cannot see is not told a picture came",
       not pictures and "[Attached image" not in sent, repr(sent))
 
+# Named as an image is not the same as being one: a missing file and a text
+# file called .png were both announced as a picture in front of the model.
+providers._ollama_capability_lists[(local.host, local.model)] = ["completion", "vision"]
+fake_png = os.path.join(tempfile.mkdtemp(prefix="notpng-"), "fake.png")
+with open(fake_png, "w", encoding="utf-8") as f:
+    f.write("just text\n")
+for named in (fake_png, fake_png + ".missing.png"):
+    sent, pictures = app._attach_mentions(f'look at @"{named}"')
+    check(f"{os.path.basename(named)} is not sent or announced as a picture",
+          not pictures and "[Attached image" not in sent, repr(sent))
+
+many = []
+for n in range(config.IMAGE_MAX_PER_MESSAGE + 2):
+    many.append(os.path.join(os.path.dirname(path), f"many{n}.png"))
+    shutil.copy(path, many[-1])
+import contextlib, io  # noqa: E402,E401
+shown = io.StringIO()
+with contextlib.redirect_stdout(shown):
+    sent, pictures = app._attach_mentions(" ".join(f'@"{p}"' for p in many))
+check("past the limit only the limit is sent", len(pictures) == config.IMAGE_MAX_PER_MESSAGE)
+check("and the screen names the ones left off", "left off" in shown.getvalue()
+      and os.path.basename(many[-1]) in shown.getvalue(), shown.getvalue()[-300:])
+
+import asyncio  # noqa: E402
+from aetheris import session  # noqa: E402
+asked = []
+
+
+async def fake_complete(messages, max_tokens=0):
+    asked.append(messages[0]["content"])
+    return "A title"
+real_complete, providers.complete = providers.complete, fake_complete
+try:
+    asyncio.run(session.generate_session_title(
+        [{"role": "user", "content": "what is this\n\n[Attached image: a.png - it came with "
+                                     "this message and is in front of you now.]"}]))
+finally:
+    providers.complete = real_complete
+check("the title is asked about the words, not the image note",
+      asked and "Attached image" not in asked[0] and "what is this" in asked[0], repr(asked))
+
 print("\n--- a path given in its mention form ---")
 # The model copies `@"path"` from the message into a tool call as it reads it.
 from aetheris import tools  # noqa: E402
