@@ -1891,6 +1891,48 @@ def _kept_output(cmd: str):
             tee._kept = None        # if it could not be found, at least it keeps nothing
 
 
+# Reports that open in the viewer (`picker.page`) when taller than the
+# terminal. Not the three whose long listing is already a list to browse.
+_PAGED_COMMANDS = (_KEPT_COMMANDS | {"/system"}) - {"/skills", "/mcp", "/plugin", "/plugins"}
+
+
+@contextlib.contextmanager
+def _paged_output(cmd: str):
+    """Hold what a report command prints; taller than the terminal, show it in the viewer.
+
+    Printed, a long `/help all` or `/diff` scrolled its top off the screen.
+    Shown in the viewer, the screen is left as it was plus one line saying
+    so. One that fits, or with no terminal to draw on, is printed as before.
+    """
+    from aetheris import picker, tools
+    words = cmd.split()
+    if (not words or words[0] not in _PAGED_COMMANDS
+            or (len(words) > 1 and words[1] in _NOT_KEPT_SUB) or not tools._can_pick()):
+        yield
+        return
+    held = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(held):
+            yield
+    except BaseException:
+        sys.stdout.write(held.getvalue())       # what it printed before failing
+        raise
+    text = held.getvalue()
+    rows = len(picker.Pager(text).rows(tui.tw())) if text.strip() else 0
+    if rows < tui.th() - 2:
+        sys.stdout.write(text)
+        return
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            picker.page(words[0], text)
+    except (RuntimeError, KeyboardInterrupt):
+        sys.stdout.write(text)
+        return
+    if remote.running():
+        remote.publish(text)                    # the phone has no viewer; it gets the text
+    print(f"  {S.MUTED}{words[0]}: {rows} lines - closed{S.R}\n")
+
+
 def _redraw(messages: list[dict]) -> None:
     """The screen again from the top, laid out for the size it is now.
 
@@ -4657,7 +4699,7 @@ async def main(resume_id: str = "") -> None:
         chat.mcp_servers = mcp_servers_in_prompt
         typed = user_input
         before = (chat.messages, len(chat.messages))
-        with _kept_output(cmd) as printed:
+        with _kept_output(cmd) as printed, _paged_output(cmd):
             outcome = await _slash_command(chat, user_input, cmd)
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers

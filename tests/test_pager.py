@@ -101,6 +101,80 @@ with create_pipe_input() as typed:
     picker.page("T", HUNDRED, input=typed, output=DummyOutput())
 check("page() runs on a terminal and q closes it", True)
 
+print("\n--- report commands ---")
+import contextlib                     # noqa: E402
+import io                             # noqa: E402
+from aetheris import app, tools, tui  # noqa: E402
+
+paged = []
+
+
+def fake_page(title, text, input=None, output=None):
+    paged.append((title, text))
+
+
+def run_paged(cmd, lines, can_pick=True, height=20, page=fake_page, fail_inside=False):
+    """What `cmd` leaves on stdout when its handler prints `lines` lines."""
+    paged.clear()
+    real = (tools._can_pick, tui.th, picker.page)
+    tools._can_pick, tui.th, picker.page = (lambda: can_pick), (lambda: height), page
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            try:
+                with app._paged_output(cmd):
+                    for i in range(lines):
+                        print(f"row {i}")
+                    if fail_inside:
+                        raise ValueError("boom")
+            except ValueError:
+                pass
+    finally:
+        tools._can_pick, tui.th, picker.page = real
+    return out.getvalue()
+
+
+left = run_paged("/help all", 40)
+check("a tall one opens in the viewer", len(paged) == 1 and paged[0][1].count("row ") == 40,
+      paged[:1] and paged[0][0])
+check("titled with the command", paged and paged[0][0] == "/help", paged and paged[0][0])
+check("and leaves one line behind", "row " not in left and "/help: 40 lines - closed" in left,
+      repr(left))
+left = run_paged("/help", 5)
+check("one that fits is printed as before", not paged and left.count("row ") == 5, repr(left))
+left = run_paged("/help", 40, can_pick=False)
+check("with no terminal it is printed as before", not paged and left.count("row ") == 40)
+left = run_paged("/skills", 40)
+check("/skills keeps its own list", not paged and left.count("row ") == 40)
+left = run_paged("/mcp login x", 40)
+check("a sub-command that asks is never held back", not paged and left.count("row ") == 40)
+left = run_paged("/clear", 40)
+check("a command that is not a report is not touched", not paged and left.count("row ") == 40)
+left = run_paged("/system", 40)
+check("/system is one of them", len(paged) == 1)
+
+
+def broken_page(title, text, input=None, output=None):
+    raise RuntimeError("no terminal")
+
+
+left = run_paged("/diff", 40, page=broken_page)
+check("a viewer that cannot open prints it all", left.count("row ") == 40, repr(left[:60]))
+left = run_paged("/diff", 3, fail_inside=True)
+check("what was printed before an error is not lost", left.count("row ") == 3, repr(left))
+long_line = "x" * 500
+paged.clear()
+real = (tools._can_pick, tui.th, tui.tw, picker.page)
+tools._can_pick, tui.th, tui.tw, picker.page = (lambda: True), (lambda: 20), (lambda: 50), fake_page
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        with app._paged_output("/system"):
+            for _ in range(3):
+                print(long_line)
+finally:
+    tools._can_pick, tui.th, tui.tw, picker.page = real
+check("wrapped rows count, not just line breaks", len(paged) == 1)
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")
