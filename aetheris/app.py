@@ -1425,11 +1425,31 @@ def _close_menu_when_unwanted(buffer) -> None:
     open over a line that no longer starts with `/` keeps the band under the
     prompt after the reason for it has been deleted.
     """
+    global _menu_wanted, _band_rows
     try:
-        if buffer.complete_state is not None and not config.COMPLETE_WHILE_TYPING():
+        wanted = bool(config.COMPLETE_WHILE_TYPING())
+        if buffer.complete_state is not None and not wanted:
             buffer.cancel_completion()
+        if (_menu_wanted and not wanted and _menu_freed is not None
+                and not transcript.expanded):
+            from prompt_toolkit.application import get_app
+            if promptkeys.pushed(get_app()):
+                # The menu scrolled the screen up and its rows stay, blank:
+                # `_typed_or_remote` closes the prompt, and `_draw_again` puts
+                # back the rows as they are now - before the prompt's own line
+                # joins them.
+                _band_rows = screen.snapshot()
+                _menu_freed.set()
+        _menu_wanted = wanted
     except Exception:
         pass          # a menu is a convenience; it never stops typing
+
+
+# Whether the line asked for the completion menu at the last keystroke, and
+# what is set when the menu, closing, left a band of blank rows behind.
+_menu_wanted = False
+_menu_freed: asyncio.Event | None = None
+_band_rows: list | None = None          # the screen's rows when it was set
 
 
 def _report_usage(messages: list[dict]) -> None:
@@ -1967,6 +1987,26 @@ def _paged_output(cmd: str):
     print(f"  {S.MUTED}{words[0]}: {rows} lines - closed{S.R}\n")
 
 
+def _draw_again(messages: list[dict]) -> None:
+    """After the prompt closed for `RESIZED`: the screen, as it should be now.
+
+    A terminal of a new size is drawn again for it (`_redraw`). One that only
+    has a completion menu's blank rows under the prompt gets back the rows it
+    showed, exactly - what `/mode` or an error printed included, which a
+    redraw from the conversation would lose.
+    """
+    global _band_rows
+    rows, _band_rows = _band_rows, None
+    if rows is None or _size_changed():
+        _redraw(messages)
+        return
+    mirrored, sys.stdout = sys.stdout, remote.unmirrored_stdout()
+    try:
+        screen.restore(rows, screen.beneath(sys.stdout))
+    finally:
+        sys.stdout = mirrored
+
+
 def _redraw(messages: list[dict]) -> None:
     """The screen again from the top, laid out for the size it is now.
 
@@ -2400,8 +2440,9 @@ async def _typed_or_remote(session_pt, message) -> str:
     A terminal resized under the prompt closes it too, keeping the line, and
     `RESIZED` sends the main loop off to draw the screen again at the new size.
     """
-    global _kept_typing
+    global _kept_typing, _menu_freed, _menu_wanted
     kept, _kept_typing = _kept_typing + tui.take_typed_ahead(), ""
+    _menu_freed, _menu_wanted = asyncio.Event(), False
     typed = asyncio.ensure_future(_prompt(session_pt, message, kept))
     called = (asyncio.ensure_future(_attacca_call()) if _attacca_listening()
               else None)
@@ -2409,7 +2450,9 @@ async def _typed_or_remote(session_pt, message) -> str:
            else None)
     waiting = asyncio.ensure_future(_remote_line()) if remote.running() else None
     resized = asyncio.ensure_future(_resized())
-    contestants = {typed, resized} | {c for c in (waiting, called, web) if c is not None}
+    # A menu that left blank rows behind is answered as a resize is: drawn again.
+    freed = asyncio.ensure_future(_menu_freed.wait())
+    contestants = {typed, resized, freed} | {c for c in (waiting, called, web) if c is not None}
     try:
         done, _ = await asyncio.wait(contestants, return_when=asyncio.FIRST_COMPLETED)
     except asyncio.CancelledError:
@@ -2420,7 +2463,7 @@ async def _typed_or_remote(session_pt, message) -> str:
         await asyncio.gather(*contestants, return_exceptions=True)
         raise
     if typed in done:
-        for other in (waiting, called, web, resized):
+        for other in (waiting, called, web, resized, freed):
             if other is not None:
                 other.cancel()
         if waiting is not None:
@@ -2439,7 +2482,7 @@ async def _typed_or_remote(session_pt, message) -> str:
             waiting.cancel()
         heard = web is not None and web in done
         rung = called is not None and called in done
-        for other in (called, web, resized):
+        for other in (called, web, resized, freed):
             if other is not None:
                 other.cancel()
         if rung and not heard:
@@ -2464,7 +2507,7 @@ async def _typed_or_remote(session_pt, message) -> str:
         await _set_aside(session_pt, typed)
         return RESIZED
 
-    for other in (called, web, resized):
+    for other in (called, web, resized, freed):
         if other is not None:
             other.cancel()
     typed.cancel()
@@ -4661,7 +4704,7 @@ async def main(resume_id: str = "") -> None:
             continue
 
         if user_input is RESIZED:
-            _redraw(messages)
+            _draw_again(messages)
             continue
 
         if not user_input:

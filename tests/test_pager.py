@@ -247,6 +247,75 @@ source = open(os.path.join(ROOT, "aetheris", "app.py"), encoding="utf-8").read()
 check("the ! command and its replay both pass max_lines",
       source.count("_fmt_tool_result(command, output, max_lines=SHELL_LINES)") == 2)
 
+print("\n--- the completion menu's band ---")
+import asyncio                        # noqa: E402
+import types                          # noqa: E402
+from aetheris import promptkeys       # noqa: E402
+
+
+def fake_app(room, height):
+    screen_drawn = types.SimpleNamespace(height=height) if height else None
+    renderer = types.SimpleNamespace(_min_available_height=room, _last_screen=screen_drawn)
+    return types.SimpleNamespace(renderer=renderer)
+
+
+check("a menu taller than the room below pushed the screen", promptkeys.pushed(fake_app(3, 10)))
+check("one that fitted did not", not promptkeys.pushed(fake_app(12, 10)))
+check("nothing is known before the terminal said where the cursor is",
+      not promptkeys.pushed(fake_app(0, 10)))
+check("or before anything was drawn", not promptkeys.pushed(fake_app(3, 0)))
+
+
+def typed_sequence(wanted, pushed=True):
+    """Whether the band was freed after the line asked for a menu as `wanted` says."""
+    real = (config.COMPLETE_WHILE_TYPING, promptkeys.pushed)
+    app._menu_freed = asyncio.Event()
+    app._menu_wanted = False
+    buffer = types.SimpleNamespace(complete_state=None)
+    try:
+        promptkeys.pushed = lambda _app: pushed
+        for w in wanted:
+            config.COMPLETE_WHILE_TYPING = (lambda w=w: w)
+            app._close_menu_when_unwanted(buffer)
+    finally:
+        config.COMPLETE_WHILE_TYPING, promptkeys.pushed = real
+    return app._menu_freed.is_set()
+
+
+check("deleting the / after it pushed the screen frees the band",
+      typed_sequence([True, False]))
+check("not while the line still wants the menu", not typed_sequence([True, True]))
+check("not for ordinary typing", not typed_sequence([False, False, False]))
+check("not when the menu fitted", not typed_sequence([True, False], pushed=False))
+transcript.expanded = True
+check("not while Ctrl+O has the conversation expanded", not typed_sequence([True, False]))
+transcript.expanded = False
+
+from aetheris import screen           # noqa: E402
+typed_sequence([True, False])
+check("the rows on screen are kept when the band is freed", app._band_rows == screen.snapshot())
+
+drawn = []
+real = (screen.restore, app._redraw, app._size_changed)
+screen.restore = lambda rows, out: drawn.append(("restore", rows))
+app._redraw = lambda messages: drawn.append(("redraw", None))
+try:
+    app._band_rows, app._size_changed = ["row a", "row b"], (lambda: False)
+    app._draw_again([])
+    check("they are put back as they were - a /mode's output too, which no redraw has",
+          drawn == [("restore", ["row a", "row b"])], drawn)
+    check("once", app._band_rows is None)
+    drawn.clear()
+    app._band_rows, app._size_changed = ["row a"], (lambda: True)
+    app._draw_again([])
+    check("a terminal that changed size is drawn again for it", drawn == [("redraw", None)], drawn)
+    drawn.clear()
+    app._band_rows, app._size_changed = None, (lambda: False)
+    app._draw_again([])
+    check("and so is a resize with no band", drawn == [("redraw", None)], drawn)
+finally:
+    screen.restore, app._redraw, app._size_changed = real
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")
