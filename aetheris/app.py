@@ -3346,7 +3346,9 @@ def _delete_saved(chat, query: str) -> None:
             print(f"  {S.GRAY}Kept.{S.R}\n")
         return
     if delete_session(picked):
-        print(f"  {S.OK}✓ Deleted:{S.R} {S.WHITE}{shown}{S.R} {S.MUTED}({picked}){S.R}\n")
+        same = shown == picked      # an id named after its title says it once
+        print(f"  {S.OK}✓ Deleted:{S.R} {S.WHITE}{shown}{S.R}"
+              f"{'' if same else f' {S.MUTED}({picked}){S.R}'}\n")
     else:
         print(f"  {S.ERR}✗ There is no saved session '{picked}' any more.{S.R}\n")
 
@@ -3438,7 +3440,9 @@ async def _cmd_title(chat, user_input: str, cmd: str):
         print(f"  {S.ERR}✗ That title is empty.{S.R}\n")
         return _HANDLED
     chat.session_id = rename_session(chat.session_id, new_title)
-    print(f"  {S.OK}✓ Session titled: {config.SESSION_TITLE}{S.R} {S.MUTED}({chat.session_id or 'saved on next message'}){S.R}\n")
+    where = chat.session_id or "saved on next message"
+    print(f"  {S.OK}✓ Session titled: {config.SESSION_TITLE}{S.R}"
+          f"{'' if where == config.SESSION_TITLE else f' {S.MUTED}({where}){S.R}'}\n")
     return _HANDLED
 
 
