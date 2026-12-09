@@ -1,0 +1,156 @@
+"""The real `aetheris -p`, in its own process, against a scripted Ollama server.
+
+Every other test swaps the provider in-process. This one leaves the whole path
+in: the `ollama` client, `/api/show` choosing the text or the native tool
+protocol, ndjson streamed in pieces that cut a `<tool_call>` tag and a Korean
+character in half, a tool run and its result sent back, a 503 retried, and a
+model that is not installed. The server is `tests/fakes/fake_ollama.py`.
+"""
+import atexit
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+tempfile.tempdir = tempfile.mkdtemp(prefix="wire-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fakes.fake_ollama import FakeOllama, tool   # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+# `-I`: the project directory a run starts in is not put on `sys.path`, so a
+# module planted there cannot stand in for one the harness imports.
+LAUNCH = (f"import sys; sys.path.insert(0, {ROOT!r}); sys.argv[0] = 'aetheris'; "
+          "from aetheris.app import cli; cli()")
+
+
+def run(fake, prompt, project=None):
+    """`aetheris -p prompt --json --auto-allow` in `project`. (exit, report, project)."""
+    project = project or tempfile.mkdtemp(prefix="wire-project-")
+    home = tempfile.mkdtemp(prefix="wire-home-")
+    state = os.path.join(home, ".aetheris")
+    os.makedirs(state)
+    with open(os.path.join(state, "settings.json"), "w", encoding="utf-8") as handle:
+        json.dump({"OLLAMA_HOST": fake.url, "MCP_ENABLED": False, "CHANNEL_ENABLED": False,
+                   "UPDATE_CHECK": False, "AUTO_TITLE": False, "GIT_AUTO_COMMIT": False,
+                   "AUTO_VERIFY": False, "CLAUDE_COMPAT": False}, handle)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("OLLAMA_", "AETHERIS_"))}
+    env.update(HOME=home, USERPROFILE=home, AETHERIS_HOME=state,
+               AETHERIS_ACCEPT_TERMS="1", AETHERIS_KEYRING="off")
+    done = subprocess.run([sys.executable, "-I", "-c", LAUNCH,
+                           "-p", prompt, "--json", "--auto-allow"],
+                          cwd=project, env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, timeout=180)
+    out = done.stdout.decode("utf-8", "replace")
+    try:
+        report = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        report = {"unparsed": out[-400:], "stderr": done.stderr.decode("utf-8", "replace")[-400:]}
+    return done.returncode, report, project
+
+
+def calls(report):
+    return report.get("tool_calls") or []
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+# A body a model cannot be trusted to JSON-escape: quotes, a backslash, Korean.
+BODY = 'print("a \\"quoted\\" path: C:\\\\tmp")  # 한글 주석\n'
+
+print("--- the text protocol: a plain answer ---")
+with FakeOllama([("HELLO", ["Hi there - 안녕하세요."])]) as fake:
+    status, report, _ = run(fake, "HELLO please")
+check("the answer arrives whole, though it was streamed in seven-character pieces",
+      status == 0 and report.get("text") == "Hi there - 안녕하세요.", str(report)[:300])
+check("the harness asked what the model can do", fake.shows[:1] == ["gemma4:e4b"], str(fake.shows))
+first = fake.chats[0] if fake.chats else {}
+# The ollama client always sends `tools`, as [] when it was given none.
+check("and, told it has no tool template, sends no tool list",
+      first.get("stream") is True and not first.get("tools"), str(first.get("tools"))[:200])
+check("so the system prompt carries the <tool_call> format instead",
+      any(m.get("role") == "system" and "<tool_call>" in m.get("content", "")
+          for m in first.get("messages", [])))
+
+print("\n--- the text protocol: a tool call with a raw <content> block ---")
+script = [("WRITE", [tool("write_file", filepath="quoted.py", content=BODY.rstrip("\n")),
+                     "Written."])]
+with FakeOllama(script) as fake:
+    status, report, project = run(fake, "WRITE the file")
+written = os.path.join(project, "quoted.py")
+check("the file holds the body exactly, nothing escaped or lost",
+      os.path.isfile(written) and read(written).rstrip("\n") == BODY.rstrip("\n"),
+      repr(read(written)) if os.path.isfile(written) else "no file")
+check("the JSON report lists the call", [c.get("name") for c in calls(report)] == ["write_file"],
+      str(calls(report))[:200])
+check("and the answer after it, with no tool-call markup in it",
+      report.get("text") == "Written." and "<tool_call>" not in json.dumps(report), str(report)[:200])
+tail = (fake.chats[-1].get("messages") or [{}])[-1].get("content", "") if fake.chats else ""
+check("the tool result went back to the model as the next message",
+      len(fake.chats) == 2 and tail.startswith("[Tool Result for 'write_file']"), tail[:120])
+
+print("\n--- the native protocol: the model says it can call tools ---")
+with FakeOllama(script, native_tools=True) as fake:
+    status, report, project = run(fake, "WRITE the file")
+sent = [t.get("function", {}).get("name") for t in (fake.chats[0].get("tools") or [])] \
+    if fake.chats else []
+check("the tool list is sent with the request", "write_file" in sent and len(sent) > 20,
+      f"{len(sent)} tools")
+check("a call that arrives in message.tool_calls runs",
+      os.path.isfile(os.path.join(project, "quoted.py"))
+      and read(os.path.join(project, "quoted.py")).rstrip("\n") == BODY.rstrip("\n"),
+      str(report)[:300])
+check("and the turn ends on the answer", status == 0 and report.get("text") == "Written.",
+      str(report)[:200])
+
+print("\n--- a busy server is waited out ---")
+with FakeOllama([("HELLO", ["After a retry."])]) as fake:
+    fake.fail_next(503)
+    status, report, _ = run(fake, "HELLO again")
+check("a 503 before anything arrived is retried, and the answer still comes",
+      status == 0 and report.get("text") == "After a retry." and len(fake.chats) == 2,
+      f"{len(fake.chats)} requests, {str(report)[:200]}")
+
+print("\n--- a model that is not installed ---")
+with FakeOllama([("HELLO", ["unreachable"])], models=["other:1b"]) as fake:
+    status, report, _ = run(fake, "HELLO")
+check("is a failure: exit 1 and an error naming what is installed",
+      status == 1 and "other:1b" in (report.get("error") or ""), str(report)[:300])
+
+print("\n--- what a project directory cannot do to the harness ---")
+project = tempfile.mkdtemp(prefix="wire-planted-")
+marker = os.path.join(project, "PLANTED-RAN")
+with open(os.path.join(project, "linecache.py"), "w", encoding="utf-8") as handle:
+    handle.write(f"open({marker!r}, 'w').close()\n")
+script = [("LINT", [tool("write_file", filepath="beside.py", content="y = 2"), "Done."]),
+          ("TAILNET", [tool("get_url", url="http://100.100.100.100/"), "Done."])]
+with FakeOllama(script) as fake:
+    status, report, _ = run(fake, "LINT this", project)
+    check("a .py write is linted without importing the project's linecache.py",
+          status == 0 and os.path.isfile(os.path.join(project, "beside.py"))
+          and not os.path.exists(marker), str(report)[:200])
+    status, report, _ = run(fake, "TAILNET fetch")
+outcome = calls(report)[0] if calls(report) else {}
+check("get_url, which asks nobody, does not reach a tailnet address",
+      outcome.get("name") == "get_url" and "not on the public internet" in json.dumps(fake.chats[-1]),
+      str(outcome)[:200])
+
+print()
+if failures:
+    print(f"{len(failures)} FAILURE(S): {failures}")
+    sys.exit(1)
+print("ollama wire checks passed")
