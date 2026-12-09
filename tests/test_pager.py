@@ -220,6 +220,33 @@ picked, seen = pick_session(0, can_pick=False, asked="2")
 check("with no terminal it asks for a number as before",
       seen.get("asked") and "labels" not in seen and picked == "id1", (seen, picked))
 
+print("\n--- ! output ---")
+from aetheris import transcript       # noqa: E402
+
+
+def shown_result(result, **kwargs):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), transcript.paused():
+        tui._fmt_tool_result("ls", result, **kwargs)
+    return out.getvalue()
+
+
+twelve = "\n".join(f"file{i}" for i in range(1, 13))
+left = shown_result(twelve, max_lines=5)
+check("the first 5 lines are shown", "file5" in left and "file6" not in left, left)
+check("and what was left out is counted", "… 7 more lines · Ctrl+O shows all of it" in left, left)
+left = shown_result("a\nb\nc", max_lines=5)
+check("a short one is shown whole, with no footer", "more line" not in left and "c" in left, left)
+left = shown_result(twelve)
+check("the model's tool results are unchanged", "file12" in left and "more line" not in left)
+long_run = "\n".join("y" * 300 for _ in range(8))
+left = shown_result(long_run, max_lines=5)
+check("a line that wraps still counts as one", left.count("y" * 10) >= 5 and "3 more lines" in left,
+      left[-120:])
+source = open(os.path.join(ROOT, "aetheris", "app.py"), encoding="utf-8").read()
+check("the ! command and its replay both pass max_lines",
+      source.count("_fmt_tool_result(command, output, max_lines=SHELL_LINES)") == 2)
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")
