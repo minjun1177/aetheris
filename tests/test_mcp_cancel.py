@@ -141,6 +141,53 @@ try:
           and "cancelled" in waiting.error, (waiting.state, waiting.error))
     check("and a retry after it is a new attempt that runs",
           waiting.connect() is False and "cancelled" not in waiting.error, waiting.error)
+
+    print("\n--- a server that exits ---")
+    crashy = mcp_client.MCPServer("crashy", {"command": sys.executable,
+                                             "args": ["-c", "import sys; sys.exit(3)"]})
+    start = time.monotonic()
+    crashy.connect()
+    took = time.monotonic() - start
+    check("a server that dies at start fails at once, not at the startup timeout",
+          took < 5, f"{took:.1f}s")
+    check("and says it exited, with its code", "exited (code 3)" in crashy.error, crashy.error)
+
+    # The smallest server that answers: initialize, and empty lists.
+    answering = ("import json, sys\n"
+                 "for line in sys.stdin:\n"
+                 "    m = json.loads(line)\n"
+                 "    if 'id' not in m: continue\n"
+                 "    r = {'tools': []} if m['method'].endswith('/list') else {}\n"
+                 "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)\n")
+    alive = mcp_client.MCPServer("alive", {"command": sys.executable, "args": ["-c", answering]})
+    check("a server that answers connects", alive.connect(), alive.error)
+    if os.name != "nt":
+        check("it runs outside the terminal's process group, so Ctrl+C is not sent to it",
+              os.getpgid(alive.transport.proc.pid) != os.getpgid(0))
+    alive.transport.proc.kill()
+    for _ in range(50):
+        if alive.state != "connected":
+            break
+        time.sleep(0.1)
+    check("killed, it is no longer called connected",
+          alive.state == "failed" and "/mcp connect alive" in alive.error, (alive.state, alive.error))
+
+    print("\n--- two closes at once ---")
+    errors = []
+    real_hook = threading.excepthook
+    threading.excepthook = lambda info: errors.append(info.exc_value)
+    try:
+        for _ in range(20):
+            twice = mcp_client.StdioTransport(silent)
+            twice.start(lambda message: None)
+            both = [threading.Thread(target=twice.close) for _ in range(2)]
+            for thread in both:
+                thread.start()
+            for thread in both:
+                thread.join(10)
+    finally:
+        threading.excepthook = real_hook
+    check("closing one transport from two threads raises nothing", not errors, repr(errors[:1]))
 finally:
     mcp_client.shutdown()
     os.chdir(cwd)

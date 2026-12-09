@@ -180,6 +180,7 @@ class StdioTransport:
         self.proc = None
         self.stderr_tail = deque(maxlen=STDERR_KEEP_LINES)
         self._on_message = None
+        self.on_exit = None                 # called once stdout closes; see MCPServer._exited
         self._write_lock = threading.Lock()
 
     @property
@@ -208,6 +209,11 @@ class StdioTransport:
         kwargs = {}
         if platform.system() == "Windows":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            # Out of the terminal's process group: Ctrl+C there is meant for
+            # the app, and it used to kill every server that exits on SIGINT
+            # while `/mcp` went on calling them connected.
+            kwargs["start_new_session"] = True
 
         try:
             self.proc = subprocess.Popen(
@@ -252,6 +258,11 @@ class StdioTransport:
                         pass
         except Exception:
             pass
+        if self.on_exit:
+            try:
+                self.on_exit()
+            except Exception:
+                pass
 
     def _read_stderr(self) -> None:
         try:
@@ -278,34 +289,36 @@ class StdioTransport:
                 raise MCPError(f"failed to write to server: {e}")
 
     def close(self) -> None:
-        if self.proc is None:
+        # Taken in one step: a cancel and the connect it cancels both close the
+        # same transport, and the second used to find `proc` gone mid-way.
+        proc, self.proc = self.proc, None
+        if proc is None:
             return
         try:
-            if self.proc.stdin and not self.proc.stdin.closed:
-                self.proc.stdin.close()
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
         except Exception:
             pass
         try:
-            self.proc.wait(timeout=3)
+            proc.wait(timeout=3)
         except Exception:
             try:
-                self.proc.kill()
+                proc.kill()
                 # Reaped, not just signalled. Without this the child stays a
                 # zombie for the life of the harness, and `/mcp reload` on a
                 # server that will not exit leaves one behind every time.
-                self.proc.wait(timeout=3)
+                proc.wait(timeout=3)
             except Exception:
                 pass
         # The reader threads are gone with the process; their pipes are not, and
         # a session that reloads its servers a few times runs the file
         # descriptors down.
-        for stream in (self.proc.stdout, self.proc.stderr):
+        for stream in (proc.stdout, proc.stderr):
             try:
                 if stream is not None and not stream.closed:
                     stream.close()
             except Exception:
                 pass
-        self.proc = None
 
 
 class HTTPTransport:
@@ -691,6 +704,8 @@ class MCPServer:
                 self._pending.pop(mid, None)
             raise MCPError(f"'{method}' timed out after {wait_for:g}s")
 
+        if "_exited" in reply:
+            raise MCPError(reply["_exited"])
         if "error" in reply:
             error = reply.get("error") or {}
             raise MCPError(f"{error.get('message', 'unknown error')} (code {error.get('code', '?')})")
@@ -737,6 +752,7 @@ class MCPServer:
                 if self._given_up >= mine:
                     raise MCPError("cancelled")
                 self.transport = transport
+            transport.on_exit = lambda: self._exited(transport)
             transport.start(self._dispatch)
 
             result = self.request(
@@ -785,6 +801,34 @@ class MCPServer:
                 self.error += f" | stderr: {detail}"
             self._drop(transport)
             return False
+
+    def _exited(self, transport) -> None:
+        """A stdio server's output ended: answer whoever waits, and stop calling it connected.
+
+        A server that crashed at start used to be waited on for the whole
+        start-up timeout and reported as "timeout"; one that died later stayed
+        "connected" in `/mcp` while every call to it failed.
+        """
+        proc = transport.proc
+        if proc is None:
+            return                          # closed on purpose
+        try:
+            code = proc.wait(timeout=2)
+        except Exception:
+            return                          # stdout closed, process still running
+        reason = f"server exited (code {code})"
+        with self._lock:
+            if self.transport is not transport:
+                return
+            waiters = list(self._pending.values())
+            self._pending.clear()
+            if self.state == "connected":
+                self.state = "failed"
+                detail = self.stderr_tail()
+                self.error = (f"{reason}{f' | stderr: {detail}' if detail else ''}"
+                              f" - /mcp connect {self.name} starts it again")
+        for waiter in waiters:
+            waiter.put({"_exited": reason})
 
     def _drop(self, transport) -> None:
         """Close one attempt's transport, and forget it only if it is still the current one."""
