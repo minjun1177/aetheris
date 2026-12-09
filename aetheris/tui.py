@@ -811,6 +811,11 @@ def _fmt_tool_call(name: str, arguments: dict):
             print(f"     {S.MUTED}cut to fit - Ctrl+O at the prompt shows it whole{S.R}")
 
 
+# Lines of a `!` command's output shown under it - live, redrawn or loaded;
+# Ctrl+O shows the rest.
+SHELL_LINES = 5
+
+
 def _fmt_tool_result(name: str, result: str, max_lines: int | None = None):
     """A tool's result under its call: cut to 600 characters, or to `max_lines` lines.
 

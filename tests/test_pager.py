@@ -245,7 +245,16 @@ check("a line that wraps still counts as one", left.count("y" * 10) >= 5 and "3 
       left[-120:])
 source = open(os.path.join(ROOT, "aetheris", "app.py"), encoding="utf-8").read()
 check("the ! command and its replay both pass max_lines",
-      source.count("_fmt_tool_result(command, output, max_lines=SHELL_LINES)") == 2)
+      source.count("_fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)") == 2)
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    transcript._draw("shell", "seq 12", twelve, False)
+check("a loaded session draws ! output cut to 5 lines too",
+      "file6" not in out.getvalue() and "7 more lines" in out.getvalue(), out.getvalue()[-200:])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    transcript._draw("shell", "seq 12", twelve, True)
+check("and Ctrl+O's full view still shows all of it", "file12" in out.getvalue())
 
 print("\n--- the completion menu's band ---")
 import asyncio                        # noqa: E402

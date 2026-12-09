@@ -485,7 +485,7 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                 if record:
                     transcript.shell(command, output)
                 with transcript.paused():
-                    _fmt_tool_result(command, output, max_lines=SHELL_LINES)
+                    _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
                 print()
                 continue
             if content.startswith(_NOT_TYPED):
@@ -523,8 +523,6 @@ def _clear_screen() -> None:
 # rest are a few typed letters away, and a list longer than the screen scrolls
 # its newest rows - the ones most likely wanted - off the top.
 SESSIONS_SHOWN = 15
-# Lines of a `!` command's output shown under it; Ctrl+O shows the rest.
-SHELL_LINES = 5
 
 
 def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
@@ -4728,7 +4726,7 @@ async def main(resume_id: str = "") -> None:
                 _stoppable = False
             transcript.shell(command, output)
             with transcript.paused():
-                _fmt_tool_result(command, output, max_lines=SHELL_LINES)
+                _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
             print()
             if await _settle_caught(pressed_at):
                 _shut_down()
