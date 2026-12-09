@@ -648,16 +648,23 @@ def _show_perms():
     denied = permissions.rules_for("deny")
     allowed = permissions.rules_for("allow")
 
+    def row(rule):
+        # A rule written by hand is checked here too, not only one added with
+        # /perms: a misspelt deny is a deny the person trusts and that never fires.
+        dead = permissions.names_no_tool(rule)
+        mark = f"  {S.WARN}⚠ no tool is called {dead} - never matches{S.R}" if dead else ""
+        print(f"  {S.MUTED}│{S.R}  {S.WHITE}{config.visible(rule)}{S.R}{mark}")
+
     if denied:
         print(f"  {S.ERR}deny{S.R} {S.MUTED}(never runs, never asks){S.R}")
         for rule, source in denied:
-            print(f"  {S.MUTED}│{S.R}  {S.WHITE}{rule}{S.R}")
+            row(rule)
     if allowed:
         if denied:
             print(f"  {S.MUTED}│{S.R}")
         print(f"  {S.OK}allow{S.R} {S.MUTED}(runs without asking){S.R}")
         for rule, source in allowed:
-            print(f"  {S.MUTED}│{S.R}  {S.WHITE}{rule}{S.R}")
+            row(rule)
 
     if not denied and not allowed:
         print(f"  {S.GRAY}No rules. Every guarded tool asks for approval.{S.R}")

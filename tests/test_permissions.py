@@ -263,6 +263,16 @@ check("not a real tool, a Claude name, an MCP tool or a pattern",
       not any(permissions.names_no_tool(rule) for rule in
               ("run_cmd(git *)", "Bash(rm:*)", "Edit(src/**)", "mcp__github__create_issue",
                "mcp__*", "write_file")))
+import contextlib, io  # noqa: E402,E401
+from aetheris import tui  # noqa: E402
+load({"deny": ["run_comd(rm *)", "run_cmd(rm *)"]})
+listed = io.StringIO()
+with contextlib.redirect_stdout(listed):
+    tui._show_perms()
+flagged = [line for line in listed.getvalue().splitlines() if "never matches" in line]
+check("/perms marks a hand-written rule that names no tool",
+      len(flagged) == 1 and "run_comd" in flagged[0], listed.getvalue())
+permissions._rules["deny"] = [("Bash(rm:*)", "t"), ("Edit(*.env)", "t"), ("Read(secrets/*)", "t")]
 for tool in ("write_file", "edit_file", "edit_notebook", "delete_file", "multi_edit"):
     check(f"Edit(*.env) denies {tool}", permissions.decide(tool, {"filepath": "a/.env"})[0] == "deny")
 check("Edit(*.env) leaves other files", permissions.decide("write_file", {"filepath": "a/x.py"})[0] != "deny")
