@@ -867,7 +867,9 @@ def tw() -> int:
         size = shutil.get_terminal_size()
     except Exception:
         return 80
-    return size.columns - SIDEBAR_WIDTH if sidebar_shown(size) else size.columns
+    # Two columns of gutter before the panel's rule, or a frame drawn to the
+    # full width stands flush against it.
+    return size.columns - SIDEBAR_WIDTH - 2 if sidebar_shown(size) else size.columns
 
 
 class narrowed:

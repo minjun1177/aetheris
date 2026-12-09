@@ -209,6 +209,18 @@ finally:
     config.sidebar_shown = real_shown
     sys.__stdout__ = real_out
 
+print("\n--- a gutter between the transcript and the panel ---")
+real_shown = config.sidebar_shown
+real_size = config.shutil.get_terminal_size
+config.sidebar_shown = lambda size=None: True
+config.shutil.get_terminal_size = lambda *a, **k: os.terminal_size((200, 50))
+try:
+    check("a frame drawn to the transcript's width stops short of the rule",
+          config.tw() < 200 - config.SIDEBAR_WIDTH, config.tw())
+finally:
+    config.sidebar_shown = real_shown
+    config.shutil.get_terminal_size = real_size
+
 print("\n--- a panel too narrow for its footer ---")
 # The footer lost one character a turn until it fitted, and at width 0 or
 # less it never fitted: the app hung on every redraw, start-up included.
