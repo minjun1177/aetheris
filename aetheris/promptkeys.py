@@ -673,6 +673,14 @@ def bindings(interrupt=None):
     def pasted(event):
         insert(event, event.data)
 
+    # Esc closes an open `/` or `@` menu, as it does everywhere else; it did
+    # nothing. Not in vim mode, where Esc is the way to normal mode.
+    from prompt_toolkit.filters import has_completions
+
+    @keys.add("escape", filter=has_completions & config.Condition(lambda: not config.VIM_MODE))
+    def close_menu(event):
+        event.current_buffer.cancel_completion()
+
     # A copied picture (`clipimage`). Alt+V too, because Windows Terminal keeps
     # Ctrl+V for its own text paste and never sends it. Read off the event loop:
     # a reader can take seconds, and the prompt must keep drawing meanwhile.

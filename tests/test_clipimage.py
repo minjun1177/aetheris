@@ -203,6 +203,28 @@ config.VIM_MODE = False
 check("normal-mode ctrl+v is visual block, not a picture",
       bool(out) and out[0] in ("c", "bc"), repr(out))
 
+print("\n--- esc closes the / menu ---")
+from prompt_toolkit.completion import WordCompleter  # noqa: E402
+states = []
+with create_pipe_input() as pipe:
+    session = PromptSession(input=pipe, output=DummyOutput(), key_bindings=promptkeys.bindings(),
+                            completer=WordCompleter(["/help", "/hello"], sentence=True),
+                            complete_while_typing=True)
+    out = []
+    thread = threading.Thread(target=lambda: out.append(session.prompt("> ")), daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    pipe.send_text("/he")
+    time.sleep(0.5)
+    states.append(session.default_buffer.complete_state is not None)
+    pipe.send_text("\x1b")
+    time.sleep(2.5)
+    states.append(session.default_buffer.complete_state is not None)
+    pipe.send_text("\r")
+    thread.join(5)
+check("the menu was open, and esc closed it, leaving the text", states == [True, False]
+      and out == ["/he"], f"{states} {out}")
+
 print("\n--- the message says the picture is attached ---")
 # A small model given only `@"path"` called `view_image` for a picture it already
 # had, every time; told in the text that the picture came with the message, it
