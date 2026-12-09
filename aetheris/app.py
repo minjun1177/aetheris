@@ -184,8 +184,9 @@ def _copy(messages: list, arg: str) -> None:
                                      and all(c.isdigit() or c in "+-." for c in first)):
         # `-1`, `1.5`, `²` or `-1 out.txt` is an answer number mistyped, not a
         # file to write it into.
-        print(f"  {S.ERR}✗ /copy can reach answers 1 to {len(said)}; 1 is the "
-              f"latest.{S.R}\n")
+        reach = ("there is one answer so far: /copy 1" if len(said) == 1 else
+                 f"/copy can reach answers 1 to {len(said)}; 1 is the latest")
+        print(f"  {S.ERR}✗ {reach}.{S.R}\n")
         return
     text = said[nth - 1]
     blocks = _CODE_BLOCK.findall(text)
