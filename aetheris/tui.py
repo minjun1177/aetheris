@@ -804,8 +804,10 @@ def _fmt_tool_call(name: str, arguments: dict):
                 cut = True
             # One argument, one line - a newline inside it would start a row
             # outside the tree just as a wrapped one does.
-            val = " ".join(val.split())
-            lead = f"{k}: "
+            # And no escape acted on: a model's ESC[1A could otherwise draw over
+            # the rows above, the command it is about to be asked about included.
+            val = config.visible(" ".join(val.split()))
+            lead = f"{config.visible(str(k))}: "
             room = tw() - 6 - sum(config.cell_width(c) for c in lead)
             rows = config.wrap_cells(val, room) if room >= 16 else [val]
             print(f"  {S.MUTED}{connector}─{S.R} {S.GRAY}{lead}{S.R}{rows[0]}")
@@ -1529,8 +1531,8 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
 
     if rule:
         # A rule as long as the command it allows only says the box again.
-        named = (rule if len(rule) <= 60 and "\n" not in rule
-                 else f"{rule.split('(', 1)[0]}(…) for exactly what is above")
+        named = (config.visible(rule) if len(rule) <= 60 and "\n" not in rule
+                 else f"{config.visible(rule.split('(', 1)[0])}(…) for exactly what is above")
         print(f"  {S.MUTED}a = always allow {S.GRAY}{named}{S.MUTED} (saved to .permissions.json){S.R}")
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}/{S.INFO}a{S.MUTED}]{S.R}"
     else:

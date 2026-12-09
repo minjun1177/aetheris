@@ -139,6 +139,14 @@ lines = drawn(tui._fmt_tool_call, "write_file", {"filepath": "b.py", "content": 
 check("a file tool's text is counted, its diff shows it",
       any("content: 2 lines" in row for row in lines), str(lines))
 
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    tui._fmt_tool_call("run_cmd", {"command": "echo safe\x1b[2K\x1b[1Arm -rf x\u202e"})
+raw = out.getvalue()
+check("an escape in an argument is shown, not acted on",
+      "\x1b[2K" not in raw and "\x1b[1A" not in raw and "^[[1A" in raw and "\\u202e" in raw,
+      repr(raw))
+
 # ---------------------------------------------------------------------------
 print("\n--- and a quoted line ---")
 quote = "> " + "a quotation that goes on for rather longer than the window is wide " * 2

@@ -713,7 +713,10 @@ _TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x
 # Every control character but newline and tab, C1 included (\x9b is a CSI on
 # its own). `_TERMINAL_CODES` is not enough for text from a file or a model:
 # it leaves a bare \r, which is all it takes to overwrite a line.
-_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# The C0 and C1 controls, and the invisible characters that reorder or hide
+# text (the "Trojan Source" bidi overrides and isolates, a zero-width space):
+# shown, they cannot make a command read differently from what runs.
+_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b\u202a-\u202e\u2066-\u2069]")
 
 
 def visible(text: str) -> str:
@@ -724,7 +727,9 @@ def visible(text: str) -> str:
     """
     def show(match):
         code = ord(match.group())
-        return f"^{chr(code ^ 0x40)}" if code < 0x80 else f"\\x{code:02x}"
+        if code < 0x80:
+            return f"^{chr(code ^ 0x40)}"
+        return f"\\x{code:02x}" if code <= 0xff else f"\\u{code:04x}"
     return _CONTROLS.sub(show, text)
 
 
