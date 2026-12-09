@@ -14,6 +14,8 @@ A question is `{"question", "header", "options": [{"label", "description"}],
 "multi"}` - the shape `tools._normalise_questions` hands over.
 """
 
+import re
+
 OTHER = "Other"
 
 
@@ -386,6 +388,12 @@ def browse(question: str, labels, descriptions=None, input=None, output=None,
     return None if state.cancelled else state.chosen[0]
 
 
+# OSC sequences, CSI sequences other than colour (`m`), other ESC sequences,
+# and the C0 controls a viewer cannot draw. Tab and newline are kept.
+_NOT_COLOUR = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-Za-ln-z@`]"
+                         r"|\x1b[^\[\]]|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]")
+
+
 class Pager:
     """Text taller than the terminal, to scroll through - moved by key names.
 
@@ -396,8 +404,12 @@ class Pager:
 
     def __init__(self, text: str):
         # What follows a `\r` was drawn over what preceded it - a spinner's
-        # frames - so only the last of them is the line.
-        self.text = "\n".join(line.rsplit("\r", 1)[-1]
+        # frames - so only the last of them is the line. A `\r` that ends the
+        # line is a CRLF, not an overdraw, and used to blank the whole line.
+        # Colours are drawn; every other escape and control is dropped, not
+        # shown as `25lhidden25h`.
+        text = _NOT_COLOUR.sub("", text)
+        self.text = "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1]
                               for line in text.rstrip().expandtabs().split("\n"))
         self.top = 0
         self.page = 1               # body rows in the last drawing

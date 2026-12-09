@@ -90,6 +90,15 @@ check("colours are kept, not printed as escapes",
       text_of(coloured[0]) == "red plain" and any("ansired" in f[0] for f in coloured[0]),
       coloured)
 
+crlf = picker.Pager("CRLF a\r\nCRLF b\r\n").rows(80)
+check("a CRLF line is shown, not blanked", [text_of(r) for r in crlf] == ["CRLF a", "CRLF b"],
+      [text_of(r) for r in crlf])
+check("a spinner's overdraw still keeps its last frame",
+      [text_of(r) for r in picker.Pager("a\rb\rdone").rows(80)] == ["done"])
+odd = picker.Pager("\x1b[?25lhidden\x1b[?25h \x1b]0;title\x07x\x07\x00").rows(80)
+check("other escapes and controls are dropped, not printed",
+      [text_of(r) for r in odd] == ["hidden x"], [text_of(r) for r in odd])
+
 p = picker.Pager(HUNDRED)
 picker.render_page(p, "T", 80, 12)
 p.press("end")
