@@ -1245,7 +1245,24 @@ def set_setting(name: str, raw) -> tuple:
 
     try:
         paths.ensure_home()
-        atomic.write_json(SETTINGS_FILE, _saved)
+        # Read again and change one entry. Writing `_saved` whole erased what
+        # this version does not know (a newer version's setting, a typo) and a
+        # `/set` another running Aetheris made after this one started.
+        try:
+            with open(SETTINGS_FILE, "r", encoding="utf-8-sig") as handle:
+                on_disk = json.load(handle)
+        except FileNotFoundError:
+            on_disk = {}
+        except (OSError, ValueError):
+            on_disk = None
+        if isinstance(on_disk, dict):
+            on_disk = {key: kept for key, kept in on_disk.items()
+                       if str(key).strip().upper() != name}
+            if name in _saved:
+                on_disk[name] = value
+        else:
+            on_disk = dict(_saved)  # unreadable: nothing in it can be kept anyway
+        atomic.write_json(SETTINGS_FILE, on_disk)
     except Exception as error:
         return True, (f"changed for this session only - {SETTINGS_FILE} could "
                       f"not be written ({error})")
@@ -1282,6 +1299,10 @@ def load_saved_settings() -> list:
     for name, value in data.items():
         name = str(name).strip().upper()
         if name not in allowed:
+            # Said, not dropped: a misspelt name otherwise does nothing in
+            # silence. Left in the file for the version that knows it.
+            SETTINGS_PROBLEMS.append(f"{name} in {SETTINGS_FILE} is not a setting this "
+                                     "version knows, so it is ignored")
             continue
         parsed, problem = parse_setting(name, value)
         if problem:

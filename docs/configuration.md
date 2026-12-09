@@ -32,6 +32,10 @@ refused, because none of them mean anything below zero and one fails much later
 and somewhere else. Nothing above zero is second-guessed: this file was always
 editable by hand, and the same latitude belongs here. A `settings.json` that
 will not parse is ignored entirely and the harness starts on the defaults.
+A name in it that this version does not know - a typo, or a setting from a
+newer release - is named at start-up and left in the file: `/set` rewrites only
+the entry it changes, so it neither drops that name nor a change another
+running Aetheris made.
 
 `config.py` is still where the defaults live, and where each one is commented.
 The settings worth knowing:
