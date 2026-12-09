@@ -119,6 +119,33 @@ with contextlib.redirect_stdout(io.StringIO()):
     connect.run("ollama llama3.2")
 check("a model that is there is not asked about", answers == [], str(answers))
 
+print("\n--- what is typed as a model id ---")
+model_before = providers.current().model
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    connect.run("ollama /doctor")
+check("a slash command typed as a model id is refused, and nothing changes",
+      "not a model id" in out.getvalue() and providers.current().model == model_before,
+      out.getvalue())
+
+
+class Down:
+    def list(self):
+        raise ConnectionError("Failed to connect to Ollama. Please check that Ollama is "
+                              "downloaded, running and accessible.")
+
+
+providers.ollama_client = lambda host="", timeout=None: Down()
+providers._ollama_installed.clear()
+answers.clear()
+connect._ask = answering("typed-anyway")
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    connect._pick_model("ollama")
+check("a stopped Ollama says how to start it and asks for no model id",
+      "ollama serve" in out.getvalue() and answers == [], out.getvalue() + str(answers))
+providers.ollama_client = lambda host="", timeout=None: daemon
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

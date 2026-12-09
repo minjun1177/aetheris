@@ -224,6 +224,14 @@ def _pick_model(name: str) -> str:
         # the sentence that says which key and how to fix it is longer than any
         # single line - truncating it left the one useful half off the end.
         print("\r\033[K", end="")
+        if name == "ollama":
+            # A daemon that is not running has no models to type in either;
+            # its own sentence says where it was looked for.
+            down = provider.ready()
+            if down:
+                print(f"  {S.ERR}✗ {down}{S.R} {S.GRAY}Start it - ollama serve - and "
+                      f"/connect again.{S.R}")
+                return ""
         _print_problem("Could not list models", error)
         return _ask(f"  {S.INFO}Model id{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                     title=f"Which {provider.label} model?")
@@ -308,13 +316,21 @@ def run(argument: str) -> None:
         if not model:
             print(f"  {S.GRAY}Cancelled.{S.R}\n")
             return
+    if model.startswith("/"):
+        # A command typed into the model prompt, not a model: it used to be saved as one.
+        print(f"  {S.ERR}✗ '{model}' is not a model id.{S.R} {S.GRAY}Nothing was "
+              f"changed.{S.R}\n")
+        return
 
+    before = providers.current().name
     provider, problem = providers.connect(name, model=model)
     if problem and name == "ollama" and providers.ollama_needs_pull(model, provider.host):
         problem = _offer_pull(provider, model)
     if problem:
         # Chosen and saved, but not connected: "Connected" read as working.
-        print(f"  {S.WARN}⚠ Switched to {provider.label}, but it is not ready: {problem}.{S.R}\n")
+        moved = "Switched to" if before != name else "Set"
+        print(f"  {S.WARN}⚠ {moved} {provider.label} · {model}, but it is not ready: "
+              f"{problem}.{S.R}\n")
         return
     where = f" {S.MUTED}(key {provider.key_source}){S.R}" if provider.key_source else ""
     print(f"  {S.OK}✓ Connected: {provider.label} · {provider.model}{S.R}{where}\n")
