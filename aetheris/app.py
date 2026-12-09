@@ -4141,10 +4141,13 @@ def _undo_from_checkpoint() -> bool:
 async def _cmd_undo(chat, user_input: str, cmd: str):
     if _undo_from_checkpoint():
         ok, message = checkpoint.undo_last()
-        if not ok and checkpoint.available() and git_ops.enabled() and git_ops.repo_root():
+        if not ok and checkpoint.available():
+            # Refused because the file changed since: left in front, it would
+            # be refused again on every /undo and hide every change below it.
             checkpoint.set_aside_newest()
-            message += ("\nIt is set aside: /undo again takes back the AI commit "
-                        "before it.")
+            in_git = git_ops.enabled() and git_ops.repo_root()
+            message += (f"\nIt is set aside: /undo again takes back the "
+                        f"{'AI commit' if in_git else 'change'} before it.")
     else:
         ok, message = git_ops.undo_last()
     colour = S.OK if ok else S.WARN

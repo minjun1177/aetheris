@@ -215,6 +215,7 @@ check("/undo takes the move back whole",
       and not os.path.exists(os.path.join(root, "pkg", "new.py")), message)
 check("leaving the tree clean", git("status", "--porcelain", cwd=root).stdout.strip() == "",
       git("status", "--porcelain", cwd=root).stdout)
+check("and no empty folder the move made", not os.path.exists(os.path.join(root, "pkg")))
 
 write(root, "scratch.txt", "untracked\n")
 result = tools.dispatch_tool("move_file", {"src": os.path.join(root, "scratch.txt"),
@@ -447,6 +448,21 @@ check("the changed file is not overwritten, and the copy is set aside",
 second = slash_undo()
 check("so the next /undo takes back the AI commit",
       "Undid" in second and not os.path.exists(os.path.join(stale, "a.txt")), second)
+
+# Outside git there was no setting aside: one refusal stood in front of every
+# older change, refused again on each /undo.
+plain = tempfile.mkdtemp(prefix="gitops-plain-")
+os.chdir(plain)
+git_ops._repo_root_cache.clear()
+tools.dispatch_tool("write_file", {"filepath": "older.txt", "content": "ai\n"})
+tools.dispatch_tool("write_file", {"filepath": "newer.txt", "content": "ai\n"})
+write(plain, "newer.txt", "edited by hand\n")
+first = slash_undo()
+check("outside git the refused change is set aside too",
+      "set aside" in first and read(plain, "newer.txt") == "edited by hand\n", first)
+second = slash_undo()
+check("and the next /undo reaches the one before it",
+      not os.path.exists(os.path.join(plain, "older.txt")), second)
 
 print("\n--- the startup panel counts a new file as untracked, not modified ---")
 from aetheris import tui      # noqa: E402

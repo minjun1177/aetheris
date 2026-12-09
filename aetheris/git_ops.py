@@ -589,6 +589,14 @@ def undo_last() -> tuple:
             except OSError:
                 pass
             removed.append(path)
+            # The folders the write made for it go too, once nothing is in them.
+            folder = os.path.dirname(path)
+            while folder:
+                try:
+                    os.rmdir(os.path.join(root, folder))
+                except OSError:
+                    break
+                folder = os.path.dirname(folder)
 
     detail = []
     if restored:
