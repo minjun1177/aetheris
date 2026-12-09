@@ -298,6 +298,17 @@ def _is_inside(path: str, root: str) -> bool:
         return False        # different drives on Windows - not the same tree
 
 
+def _git_dir_above(directory: str) -> bool:
+    """Whether `directory` or a folder above it holds a `.git`."""
+    while True:
+        if os.path.lexists(os.path.join(directory, ".git")):
+            return True
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return False
+        directory = parent
+
+
 def repo_root(path: str = ".") -> str:
     """The working tree `path` belongs to, or "" if it is not in one."""
     # Not `isfile`: `delete_file` asks about a path that has just stopped
@@ -305,7 +316,12 @@ def repo_root(path: str = ".") -> str:
     absolute = os.path.realpath(path)
     directory = absolute if os.path.isdir(absolute) else os.path.dirname(absolute)
     if directory in _repo_root_cache:
-        return _repo_root_cache[directory]
+        # "Not a repository" is asked again once a `.git` has appeared above
+        # it - a `git init` mid-session, often the model's own - or auto-commit
+        # stayed off for the rest of the session while the status bar showed
+        # the branch.
+        if _repo_root_cache[directory] or not _git_dir_above(directory):
+            return _repo_root_cache[directory]
     result = _git("rev-parse", "--show-toplevel", cwd=directory)
     root = result.stdout.strip() if result.returncode == 0 else ""
     _repo_root_cache[directory] = root
@@ -534,7 +550,7 @@ def undo_last() -> tuple:
     restored, removed = [], []
     for path in gone:
         held = _git_bytes("cat-file", "blob", before[path], cwd=root)
-        if held is None:
+        if held is None or os.path.islink(os.path.join(root, path)):
             continue
         try:
             target = os.path.join(root, path)
@@ -550,7 +566,12 @@ def undo_last() -> tuple:
             _git("checkout", "HEAD", "--", path, cwd=root)
         else:
             _git("rm", "-f", "--quiet", "--cached", "--", path, cwd=root)
-        held = _git_bytes("cat-file", "blob", before[path], cwd=root) if path in before else None
+        # Written straight to disk, so only where the path really is: a trailer
+        # is text a cloned repository can write, and a symlink the commit put
+        # at the path would carry the write anywhere it points.
+        held = _git_bytes("cat-file", "blob", before[path], cwd=root) \
+            if path in before and _plain_path(path, root) \
+            and not os.path.islink(os.path.join(root, path)) else None
         if held is not None:
             # What was on disk before the tool ran, uncommitted work included.
             try:

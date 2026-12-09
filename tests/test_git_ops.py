@@ -384,6 +384,27 @@ ok, said = git_ops.undo_last()
 check("and a trailer-only path is restored for a move alone",
       ok and not os.path.exists(os.path.join(crafted, "untracked-elsewhere.txt")), said)
 
+if os.name != "nt":
+    # A path the commit itself made a symlink: writing the trailer's blob to
+    # it wrote through the link, to wherever it pointed.
+    victim = os.path.join(tempfile.mkdtemp(prefix="gitops-victim-"), "victim.txt")
+    with open(victim, "w", encoding="utf-8") as f:
+        f.write("SAFE\n")
+    os.symlink(victim, os.path.join(crafted, "evil"))
+    git("add", "evil", cwd=crafted)
+    git("commit", "-q", "-m", f"ai(write_file): evil\n\nAetheris-Before: {blob} evil", cwd=crafted)
+    ok, said = git_ops.undo_last()
+    with open(victim, encoding="utf-8") as f:
+        check("a symlink in the commit does not carry the restore outside the tree",
+              f.read() == "SAFE\n", said)
+
+print("\n--- a git init mid-session is noticed ---")
+later = tempfile.mkdtemp(prefix="gitops-later-")
+check("not a repository at first", git_ops.repo_root(later) == "")
+git("init", "-q", "-b", "main", cwd=later)
+check("and one once git init has run", os.path.realpath(git_ops.repo_root(later))
+      == os.path.realpath(later), git_ops.repo_root(later))
+
 print("\n--- the first commit on a detached HEAD is left alone ---")
 detached = tempfile.mkdtemp(prefix="gitops-detached-")
 git("init", "-q", "-b", "main", cwd=detached)
