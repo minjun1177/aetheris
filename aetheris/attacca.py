@@ -1033,7 +1033,7 @@ def _picks(reply: str, step: dict) -> list:
     if reply in labels:
         return [labels.index(reply)]
     tokens = [t for t in reply.replace(",", " ").split() if t]
-    if not tokens or not all(t.isdigit() and 1 <= int(t) <= len(labels) for t in tokens):
+    if not tokens or not all(t.isdecimal() and 1 <= int(t) <= len(labels) for t in tokens):
         return []
     chosen = sorted({int(t) - 1 for t in tokens})
     return chosen if step["multi"] or len(chosen) == 1 else []
@@ -1810,8 +1810,8 @@ def show_artifacts(argument: str = "") -> None:
     from aetheris.renderer import _render_full
     words = argument.strip().lower().split()
     opening = bool(words) and words[0] == "open"
-    number = next((word for word in words if word.isdigit()), "")
-    if [word for word in words if word != "open" and not word.isdigit()]:
+    number = next((word for word in words if word.isdecimal()), "")
+    if [word for word in words if word != "open" and not word.isdecimal()]:
         print(f"  {S.ERR}✗ Usage: /artifacts [open] [number]{S.R}\n")
         return
     found = artifacts()

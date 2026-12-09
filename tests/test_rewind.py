@@ -223,6 +223,9 @@ def rewound(arg, browse_returns, can_pick=True):
     return [m["content"] for m in history if m["role"] == "user"], seen
 
 
+left, _ = rewound("²", None)
+check("/rewind ² is a usage error, not a crash", left == ["first", "second", "third"], left)
+
 left, seen = rewound("", 1)
 check("the list is the prompts, newest first", seen.get("labels") == ["third", "second", "first"],
       seen.get("labels"))

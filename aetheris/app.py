@@ -104,7 +104,7 @@ def _rewind(messages: list, arg: str, session_id):
         print(f"  {S.WARN}⚠ Attacca keeps this conversation on its side, so a turn "
               f"cannot be taken back from here.{S.R}\n")
         return session_id
-    if arg and not arg.isdigit():
+    if arg and not arg.isdecimal():
         print(f"  {S.ERR}✗ Usage: /rewind [n] - n is how many prompts to take back{S.R}\n")
         return session_id
     turns, have = int(arg or 1), rewind.available()
@@ -174,13 +174,16 @@ def _copy(messages: list, arg: str) -> None:
     """
     words = arg.split(maxsplit=1)
     nth, target = (int(words[0]), words[1] if len(words) > 1 else "") \
-        if words and words[0].isdigit() else (1, arg.strip())
+        if words and words[0].isdecimal() else (1, arg.strip())
     said = _answers(messages)
     if not said:
         print(f"  {S.WARN}⚠ There is no answer to copy yet.{S.R}\n")
         return
-    if not 1 <= nth <= len(said) or re.fullmatch(r"[-+]\d+", target):
-        # `-1` is an answer number mistyped, not a file to write it into.
+    first = (target.split() or [""])[0]
+    if not 1 <= nth <= len(said) or (any(c.isdigit() for c in first)
+                                     and all(c.isdigit() or c in "+-." for c in first)):
+        # `-1`, `1.5`, `²` or `-1 out.txt` is an answer number mistyped, not a
+        # file to write it into.
         print(f"  {S.ERR}✗ /copy can reach answers 1 to {len(said)}; 1 is the "
               f"latest.{S.R}\n")
         return
@@ -578,7 +581,7 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
             if not isinstance(answer, connect.Cancelled):
                 print()
             return ""
-        if answer.isdigit() and 1 <= int(answer) <= len(shown):
+        if answer.isdecimal() and 1 <= int(answer) <= len(shown):
             return shown[int(answer) - 1][0]
         matches = search_sessions(answer)
         if len(matches) == 1:
@@ -4781,8 +4784,15 @@ async def main(resume_id: str = "") -> None:
         chat.mcp_servers = mcp_servers_in_prompt
         typed = user_input
         before = (chat.messages, len(chat.messages))
-        with _kept_output(cmd) as printed, _paged_output(cmd):
-            outcome = await _slash_command(chat, user_input, cmd)
+        try:
+            with _kept_output(cmd) as printed, _paged_output(cmd):
+                outcome = await _slash_command(chat, user_input, cmd)
+        except Exception as error:
+            # A mistake in one command is that command's failure, not the
+            # session's: this used to fall through to `cli` and end the program.
+            print()
+            connect._print_problem(f"{cmd} failed", error)
+            continue
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers
         if outcome is _LEAVE:

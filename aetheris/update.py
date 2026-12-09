@@ -47,7 +47,7 @@ def _version(text: str) -> tuple:
     for piece in str(text).strip().split("."):
         digits = ""
         for char in piece:
-            if not char.isdigit():
+            if not char.isdecimal():
                 break
             digits += char
         if digits:

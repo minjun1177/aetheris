@@ -96,6 +96,15 @@ check("with neither, it says how to write it out instead",
       "Nothing here can reach" in said and "/copy 2 <file>" in said, said)
 _, _, said = run("9")
 check("past the oldest answer is an error that says the reach", "1 to 2" in said, said)
+here = os.getcwd()
+os.chdir(tempfile.mkdtemp(prefix="copy-cwd-"))
+try:
+    for arg in ("²", "-1 foo.txt", "1.5", "-1.5"):
+        _, _, said = run(arg)
+        check(f"/copy {arg} is a wrong number, not a crash or a file", "1 to 2" in said
+              and not os.listdir("."), said)
+finally:
+    os.chdir(here)
 
 print("\n--- to a file ---")
 folder = tempfile.mkdtemp(prefix="copy-out-")

@@ -2231,7 +2231,7 @@ def _from_numbers(raw: str, options: list[dict]) -> str:
     """A multi-choice answer typed as `1, 3` or words: numbers become labels."""
     picked = []
     for part in (p.strip() for p in raw.split(",")):
-        if part.isdigit() and 1 <= int(part) <= len(options):
+        if part.isdecimal() and 1 <= int(part) <= len(options):
             part = options[int(part) - 1]["label"]
         if part and part not in picked:
             picked.append(part)
@@ -2296,7 +2296,7 @@ def _ask_one(item: dict, index: int, total: int) -> str | None:
             if picked:
                 return picked
             continue
-        if raw.isdigit():
+        if raw.isdecimal():
             choice = int(raw)
             if 1 <= choice <= len(options):
                 return options[choice - 1]["label"]
@@ -2312,7 +2312,7 @@ def _ask_one(item: dict, index: int, total: int) -> str | None:
         # its "type an answer" button sends the words themselves - which is the
         # custom option, arriving in one step rather than two. At this keyboard
         # the numbers are still the only spelling, as they always were.
-        if not raw.isdigit() and _driven_remotely():
+        if not raw.isdecimal() and _driven_remotely():
             return raw
         print(f"  {S.ERR}    Input 1 to {custom_idx} number.{S.R}")
 

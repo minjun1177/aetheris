@@ -44,7 +44,7 @@ def _entries(mine: bool = False) -> list:
     """
     root = _root()
     try:
-        names = [n for n in os.listdir(root) if n.replace("-", "", 1).isdigit()]
+        names = [n for n in os.listdir(root) if n.replace("-", "", 1).isdecimal()]
     except OSError:
         return []
     names.sort(key=lambda n: int(n.split("-")[0]))

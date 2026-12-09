@@ -103,7 +103,7 @@ class Picker:
             self._on_other(key)
         elif key in ("enter", "space"):
             self._choose(self.cursor)
-        elif key.isdigit():
+        elif key.isdecimal():
             row = int(key) - 1
             if 0 <= row < self.other_row():
                 self.cursor = row
@@ -131,7 +131,7 @@ class Picker:
         elif key == "v" and self.cursor < self.other_row() \
                 and self.questions[tab]["options"][self.cursor].get("details"):
             self.expanded ^= {self.cursor}      # the whole of what was cut short
-        elif key.isdigit() and 1 <= int(key) <= len(every) + 1:
+        elif key.isdecimal() and 1 <= int(key) <= len(every) + 1:
             self.cursor = int(key) - 1
             if self.cursor < self.other_row():
                 self.checked[tab] ^= {self.cursor}

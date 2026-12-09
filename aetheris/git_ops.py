@@ -682,8 +682,8 @@ def session_ai_commits(start: str) -> list:
         for line in lines[1:]:
             fields = line.split("\t", 2)
             if len(fields) == 3:
-                added = int(fields[0]) if fields[0].isdigit() else None
-                removed = int(fields[1]) if fields[1].isdigit() else None
+                added = int(fields[0]) if fields[0].isdecimal() else None
+                removed = int(fields[1]) if fields[1].isdecimal() else None
                 files.append((fields[2], added, removed))
         commits.append({"sha": parts[0], "subject": parts[1], "when": parts[2],
                         "files": files})
