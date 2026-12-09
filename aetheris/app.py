@@ -1155,6 +1155,9 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
                 print(f"  {S.WARN}⚠ {server.name} on, but it did not connect: "
                       f"{server.error or 'unknown error'}{S.R}")
         else:
+            if server.name in listed and server.state == "disabled":
+                print(f"  {S.MUTED}{server.name} is already off{S.R}")
+                continue
             if server.name not in listed:
                 listed.append(server.name)
                 changed = True
@@ -3806,8 +3809,11 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                 if server.state == "connected":
                     print(f"  {S.OK}✓ '{server.name}' connected: {len(server.tools)} tool(s).{S.R}\n")
                 else:
+                    why = mcp_client.short_error(server.error) or (
+                        f"/mcp enable {server.name} turns it on"
+                        if server.state == "disabled" else "no reason was given")
                     print(f"  {S.ERR}✗ '{server.name}' is {server.state}:{S.R} "
-                          f"{S.MUTED}{mcp_client.short_error(server.error)}{S.R}\n")
+                          f"{S.MUTED}{why}{S.R}\n")
     elif sub in ("login", "logout"):
         server = mcp_client.get_server(args[0]) if args else None
         url = str((server.spec or {}).get("url") or "") if server else ""

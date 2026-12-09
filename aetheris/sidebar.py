@@ -139,6 +139,8 @@ def _mcp_rows() -> list:
         style, said = label.get(server.state, (S.MUTED, server.state))
         if server.state == "failed" and getattr(server, "www_authenticate", ""):
             style, said = S.WARN, "sign in"
+        elif server.state == "failed" and "cancelled" in getattr(server, "error", ""):
+            style, said = S.MUTED, "cancelled"      # the person's Ctrl+C, not a fault
         rows.append((style, f"● {server.name}  {said}"))
     return rows + [("", "")]
 

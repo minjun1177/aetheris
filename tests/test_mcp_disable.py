@@ -80,6 +80,19 @@ try:
     check("a reload keeps it off", mcp_client.get_server("alpha").state == "disabled")
     check("and leaves the others alone", mcp_client.get_server("beta").state != "disabled")
 
+    out = run("/mcp disable alpha")
+    check("turning it off again says it already is", "already off" in out, out)
+    out = run("/mcp connect alpha")
+    check("connecting a server that is off says how to turn it on",
+          "/mcp enable alpha turns it on" in out, out)
+    from aetheris import tui  # noqa: E402
+    offered = [row[1] for row in tui._dynamic("/mcp", "/mcp enable ")]
+    check("/mcp enable completes the servers that are off",
+          "/mcp enable alpha" in offered and "/mcp enable beta" not in offered, offered)
+    offered = [row[1] for row in tui._dynamic("/mcp", "/mcp disable ")]
+    check("/mcp disable completes the ones that are not",
+          "/mcp disable beta" in offered and "/mcp disable alpha" not in offered, offered)
+
     print("\n--- enable ---")
     out = run("/mcp enable alpha")
     alpha = mcp_client.get_server("alpha")

@@ -469,10 +469,15 @@ def _dynamic(command: str, typed: str) -> list:
                 provider = providers.build(name)
                 rows.append((f"/connect {name}", f"/connect {name}",
                              provider.ready() or f"ready · {provider.model}"))
-        elif command == "/mcp" and typed.startswith("/mcp connect "):
+        elif command == "/mcp" and typed.split(" ")[1:2] in (["connect"], ["enable"], ["disable"]) \
+                and typed.count(" ") >= 2:
+            sub = typed.split(" ")[1]
             for server in mcp_client.all_servers():
-                rows.append((f"/mcp connect {server.name}",
-                             f"/mcp connect {server.name}", server.state))
+                # Only the servers the command would change.
+                if (sub == "enable") != (server.state == "disabled"):
+                    continue
+                rows.append((f"/mcp {sub} {server.name}", f"/mcp {sub} {server.name}",
+                             server.state))
         elif command == "/mcp" and typed.count(" ") == 1:
             for server in mcp_client.all_servers():
                 rows.append((f"/mcp {server.name}", f"/mcp {server.name}", server.state))
