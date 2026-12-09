@@ -33,6 +33,10 @@ def check(label, ok, extra=""):
 # module planted there cannot stand in for one the harness imports.
 LAUNCH = (f"import sys; sys.path.insert(0, {ROOT!r}); sys.argv[0] = 'aetheris'; "
           "from aetheris.app import cli; cli()")
+# AETHERIS_WIRE_COMMAND=aetheris runs the installed command instead of this
+# checkout - what `.github/workflows/ollama.yml` does after `pip install .`.
+INSTALLED = os.environ.get("AETHERIS_WIRE_COMMAND", "").strip()
+COMMAND = [shutil.which(INSTALLED) or INSTALLED] if INSTALLED else [sys.executable, "-I", "-c", LAUNCH]
 
 
 def run(fake, prompt, project=None):
@@ -48,8 +52,7 @@ def run(fake, prompt, project=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OLLAMA_", "AETHERIS_"))}
     env.update(HOME=home, USERPROFILE=home, AETHERIS_HOME=state,
                AETHERIS_ACCEPT_TERMS="1", AETHERIS_KEYRING="off")
-    done = subprocess.run([sys.executable, "-I", "-c", LAUNCH,
-                           "-p", prompt, "--json", "--auto-allow"],
+    done = subprocess.run([*COMMAND, "-p", prompt, "--json", "--auto-allow"],
                           cwd=project, env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, timeout=180)
     out = done.stdout.decode("utf-8", "replace")
@@ -68,6 +71,16 @@ def read(path):
     with open(path, encoding="utf-8") as handle:
         return handle.read()
 
+
+if INSTALLED:
+    print(f"--- the installed command: {COMMAND[0]} ---")
+    with open(os.path.join(ROOT, "aetheris", "__init__.py"), encoding="utf-8") as handle:
+        checkout = next(line.split('"')[1] for line in handle if line.startswith("__version__"))
+    shown = subprocess.run([*COMMAND, "--version"], capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+    check("is this checkout's version, not some older install",
+          checkout in (shown.stdout + shown.stderr), f"{checkout} vs {shown.stdout.strip()!r}")
+    print()
 
 # A body a model cannot be trusted to JSON-escape: quotes, a backslash, Korean.
 BODY = 'print("a \\"quoted\\" path: C:\\\\tmp")  # 한글 주석\n'

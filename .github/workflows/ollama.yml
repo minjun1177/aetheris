@@ -1,0 +1,47 @@
+name: Ollama e2e
+
+# The installed program against an Ollama server, on every OS a user has.
+# ci.yml runs tests/test_ollama_wire.py from the checkout; this runs the same
+# script against the `aetheris` command `pip install .` puts on PATH, so a file
+# left out of the package, a broken entry point or a dependency missing from
+# pyproject.toml fails here instead of on someone's machine. The server is
+# tests/fakes/fake_ollama.py - scripted, so a run never depends on a model.
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install the package, not the checkout
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: The installed command against a scripted Ollama
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+          AETHERIS_KEYRING: "off"
+          AETHERIS_WIRE_COMMAND: aetheris
+        run: python tests/test_ollama_wire.py
