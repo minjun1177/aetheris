@@ -247,6 +247,19 @@ finally:
 check("an approval nobody can answer under -p is a no, and says how to allow it",
       answer is None and "--auto-allow" in sink.target.getvalue(), repr(sink.target.getvalue()))
 
+from aetheris import tools                # noqa: E402
+config.AUTO_ALLOW = False
+builtins.input = lambda prompt="": (_ for _ in ()).throw(EOFError)
+target = os.path.join(tempfile.mkdtemp(prefix="headless-write-"), "x.txt")
+try:
+    with contextlib.redirect_stdout(config.HeadlessOutput(io.StringIO())), config.speaking():
+        result = tools.dispatch_tool("write_file", {"filepath": target, "content": "x\n"})
+finally:
+    builtins.input = real_input
+check("the model is told nobody could approve it, not that the user said no",
+      "User denied" not in result and "no one to approve it" in result
+      and not os.path.exists(target), result)
+
 
 class Broken(Scripted):
     def ready(self):

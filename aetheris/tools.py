@@ -3932,8 +3932,17 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
         # what was displayed, is what goes on being displayed, and is what the
         # conversation keeps - so the expansion lives in a copy and dies with
         # this call. See vault.py.
+        from aetheris import tui
+        tui.unanswered = False
         with toolspin.running(function_name, arguments):
             result = _run_tool(function_name, vault.fill_in(function_name, arguments))
+        if tui.unanswered and isinstance(result, str) and result.startswith("[System] User denied"):
+            # Nobody said no: there was nobody to ask. Said as such, so the
+            # model does not report a refusal the person never made.
+            result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: this is a "
+                      "non-interactive run with no one to approve it, and nothing allows it "
+                      "(--auto-allow or an allow rule in .permissions.json would). Do not "
+                      "retry it; say what it would have done.")
     except KeyboardInterrupt:
         # The person stopping a tool is not a tool that went wrong. It belongs
         # to the turn loop, which knows how to end.

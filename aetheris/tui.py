@@ -784,6 +784,11 @@ _DIFFED = {"write_file", "edit_file", "multi_edit", "edit_notebook"}
 _DIFFED_KEYS = {"content", "old_content", "new_content", "edits"}
 
 
+# Set when a question got no answer because input is closed (`-p`, a pipe):
+# the tool's "User denied" is then nobody's decision, and the model is told so.
+unanswered = False
+
+
 def _fmt_tool_call(name: str, arguments: dict):
     transcript.call(name, arguments)
     print()
@@ -1448,6 +1453,8 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
                     ".permissions.json lets it through."
                     if isinstance(sys.stdout, config.HeadlessOutput) else "")
             print(f"  {S.WARN}⚠ No answer - input is closed, so that is a no.{hint}{S.R}")
+            global unanswered
+            unanswered = True
             return None
         # `input` writes its prompt and the terminal echoes the answer, neither
         # through `sys.stdout`: the row they left is told to `screen` by hand.

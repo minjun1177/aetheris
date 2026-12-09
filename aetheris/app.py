@@ -5193,8 +5193,11 @@ async def run_headless(prompt: str, resume_id: str = "") -> dict:
                            f"model this harness drives. /connect another one first.")
     problem = provider.ready()
     if problem:
+        # `/model` and `/connect` exist only in a session; say where to type them.
         raise RuntimeError(f"{provider.label} is not ready: {problem}. "
-                           f"Run aetheris and /connect first.")
+                           f"Fix it in an interactive session - run aetheris, then "
+                           f"{'/model' if 'not pulled' in problem else '/connect'} - "
+                           f"and run -p again.")
 
     messages: list[dict] = [{"role": "system", "content": _compose_system_prompt()}]
     session_id = None
