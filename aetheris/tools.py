@@ -1061,10 +1061,6 @@ def _edit_by_patch(filepath: str, file_content: str, patch: list,
             + _echo_region("\n".join(lines), [n for n, _, _ in patch], moved=False))
 
 
-def _preview(text: str, limit: int = 150) -> str:
-    return text[:limit] + ("..." if len(text) > limit else "")
-
-
 def _cut(text: str, limit: int) -> str:
     """`text` up to `limit`, saying how much is missing: a remote approver has
     only this text, and a diff that silently stops reads as the whole change."""
