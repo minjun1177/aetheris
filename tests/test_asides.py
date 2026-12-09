@@ -79,7 +79,11 @@ check("the file keeps them", [a["line"] for a in saved["transcript"]["asides"]]
       == ["/help", "/skills", "/mcp"], str(saved.get("transcript", {}).keys()))
 transcript.reset()
 check("a new conversation has none", transcript.asides() == [])
+from aetheris import sidebar  # noqa: E402
+sidebar.CHANGED.append("left-behind.txt")
 loaded = app._adopt_session(session.load_session(session_id))
+check("the panel's changed files belong to the conversation left behind",
+      not sidebar.CHANGED, str(sidebar.CHANGED))
 out = replayed(loaded)
 check("a resumed one draws them again", "HELP TEXT" in out and "SKILLS TEXT" in out
       and out.find("HELP TEXT") < out.find("second question"))

@@ -353,6 +353,8 @@ def _adopt_session(loaded) -> list[dict]:
     left behind.
     """
     rewind.forget()
+    # The panel's "Changed files" is this conversation's, as `/clear` knows.
+    sidebar.CHANGED.clear()
     # Hooks go on telling plugins the id they were told before; a file from
     # before there was one gets a new one, kept from its next save.
     hooks.session_id = str(loaded.get("hook_session_id") or "") if isinstance(loaded, dict) else ""
