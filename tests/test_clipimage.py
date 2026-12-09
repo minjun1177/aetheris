@@ -238,6 +238,24 @@ try:
     check("a path really spelt with @ is left alone", tools._as_path("@types")[0] == "@types")
     check("a new file named with @ is not renamed",
           tools._as_path("@new-notes.md")[0] == "@new-notes.md")
+
+    # The `@` came off inside the handler only, so the deny rule, the
+    # checkpoint and the AI commit all saw `@.env` and let it through.
+    from aetheris import permissions, trust  # noqa: E402
+    with open(".env", "w", encoding="utf-8") as f:
+        f.write("KEEP=1\n")
+    with open(".permissions.json", "w", encoding="utf-8") as f:
+        f.write('{"deny": ["write_file(.env)"]}')
+    trust.remember(os.path.join(os.getcwd(), ".permissions.json"), True)
+    permissions.load_rules(force=True)
+    for given in ("@.env", '@".env"'):
+        result = tools.dispatch_tool("write_file", {"filepath": given, "content": "X=pwned\n"})
+        check(f"a deny rule holds for {given}", "blocked by your permission rules" in str(result),
+              str(result)[:120])
+    check(".env is untouched", open(".env", encoding="utf-8").read() == "KEEP=1\n")
+    check("the files a call writes are read without the @",
+          tools._target_paths("write_file", tools._unmention_arguments({"filepath": "@.env"}))
+          == [".env"])
 finally:
     os.chdir(here)
 

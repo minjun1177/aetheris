@@ -1135,18 +1135,38 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
 # there is no one thing `{"path": "x"}` can safely mean, so it is refused with
 # the shape that was wanted.
 
+def _unmention(value: str) -> str:
+    """`value` without the `@` a model copied from an @-mention, if that finds the file.
+
+    Only when it does: `@types/x` is a real path too.
+    """
+    if value.startswith("@") and not os.path.exists(value):
+        bare = value[1:]
+        if len(bare) > 1 and bare[0] == bare[-1] and bare[0] in "\"'":
+            bare = bare[1:-1]
+        if os.path.exists(bare):
+            return bare
+    return value
+
+
+# The arguments that name a file. Read here, at the door, so the permission
+# rules, the checkpoint and the AI commit see the path the handler will use:
+# a deny rule for `.env` must not be stepped round by spelling it `@.env`.
+_PATH_ARGUMENTS = ("filepath", "src", "dst", "dirpath", "path")
+
+
+def _unmention_arguments(arguments: dict) -> dict:
+    """`arguments` with every path argument passed through `_unmention`."""
+    changed = {key: _unmention(arguments[key].strip()) for key in _PATH_ARGUMENTS
+               if isinstance(arguments.get(key), str)
+               and arguments[key].strip().startswith("@")}
+    return {**arguments, **changed} if changed else arguments
+
+
 def _as_path(value, name: str = "filepath") -> tuple:
     """(path, complaint). The path as a string, or why it cannot be one."""
     if isinstance(value, str):
-        value = value.strip()
-        # A model copies `@"path"` out of the message as it was mentioned. Taken
-        # off only when that finds the file: `@types/x` is a real path too.
-        if value.startswith("@") and not os.path.exists(value):
-            bare = value[1:]
-            if len(bare) > 1 and bare[0] == bare[-1] and bare[0] in "\"'":
-                bare = bare[1:-1]
-            if os.path.exists(bare):
-                value = bare
+        value = _unmention(value.strip())
         if value:
             return value, ""
         # Empty, as when the model put the path under another key: refused
@@ -1823,6 +1843,7 @@ def edit_paths(text) -> list:
     edits, _ = _parse_edits(text)
     seen, paths = set(), []
     for path, _, _ in edits:
+        path = _unmention(path.strip()) if isinstance(path, str) else path
         if path and _batch_key(path) not in seen:
             seen.add(_batch_key(path))
             paths.append(path)
@@ -3823,6 +3844,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             arguments = {}
     if not isinstance(arguments, dict):
         arguments = {}
+    arguments = _unmention_arguments(arguments)
 
     _fmt_tool_call(function_name, arguments)
 
