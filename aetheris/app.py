@@ -4548,12 +4548,16 @@ def _unknown_command(line: str) -> bool:
     one - `/tmp 정리해줘`, a directory that exists - still goes through.
     """
     # A space or the end only: `expand` takes a custom command's arguments
-    # after a space, so `/rev` and a pasted newline is still a message.
-    match = re.match(r"/([A-Za-z][\w-]*)(?: |$)", line)
-    if not match or os.path.exists("/" + match.group(1)) or os.path.exists(match.group(1)):
+    # after a space, so `/rev` and a pasted newline is still a message. ASCII
+    # only, so "/help가 뭐야" - a sentence about /help - is a message too.
+    match = re.match(r"/([A-Za-z][A-Za-z0-9_-]*)(?: |$)", line)
+    if not match or os.path.exists("/" + match.group(1)):
         return False
     name = match.group(1).lower()
     known = tui.reserved_names()
+    # A folder here named like a command does not make `/model gpt-4o` a path.
+    if name not in known and os.path.exists(match.group(1)):
+        return False
     if name in known:
         print(f"  {S.ERR}✗ /{name} takes no arguments.{S.R} {S.GRAY}Type /{name} "
               f"on its own.{S.R}\n")
@@ -4563,7 +4567,7 @@ def _unknown_command(line: str) -> bool:
              difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.6))
     hint = f" Did you mean /{close[0]}?" if close else ""
     print(f"  {S.ERR}✗ Unknown command /{name}{S.R}{S.GRAY} - not sent to the model."
-          f"{hint or ' /help lists the commands.'}{S.R}\n")
+          f"{hint or ' /help lists the commands.'} To send it anyway, start it with //.{S.R}\n")
     return True
 
 

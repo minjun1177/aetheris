@@ -172,6 +172,18 @@ try:
 finally:
     os.chdir(here)
     os.rmdir(os.path.join(origin, "_t_reldir"))
+check("a Korean particle after a name makes it a sentence, not a command",
+      unknown("/help가 뭐야")[0] is False and unknown("/api가 안돼")[0] is False)
+caught, said = unknown("/api 가 안돼")
+check("the refusal says how to send the line anyway", caught and "//" in said, said.strip())
+scratch = tempfile.mkdtemp(prefix="cmd-dirs-")
+os.makedirs(os.path.join(scratch, "model"))
+os.chdir(scratch)
+try:
+    check("a folder named like a built-in does not wave its arguments through",
+          unknown("/model gpt-4o")[0] is True)
+finally:
+    os.chdir(here)
 
 print("\n--- a skill is a command too ---")
 from aetheris import plugins, skills   # noqa: E402
