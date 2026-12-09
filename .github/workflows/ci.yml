@@ -17,6 +17,9 @@ jobs:
     # `test_platform.py` is the exception in spirit - it checks this machine's
     # waiting-for-input detection - which is why Windows and macOS are here too.
     runs-on: ${{ matrix.os }}
+    # The slowest run (macOS) takes about ten minutes. Without a limit, one
+    # test stuck on a lock or on stdin held every runner for GitHub's six hours.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
