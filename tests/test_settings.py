@@ -94,6 +94,11 @@ for name, raw, why in [
     ("CMD_TIMEOUT", "-5", "negative"),
     ("CMD_IDLE_TIMEOUT", "inf", "not finite"),
     ("OLLAMA_TEMPERATURE", "nan", "not finite"),
+    ("CMD_IDLE_TIMEOUT", "-0", "negative zero"),
+    ("NUM_CTX", "1_0", "an underscore Python would read as 10"),
+    ("SIDEBAR_WIDTH", "0", "a panel too narrow to draw hangs the redraw"),
+    ("SIDEBAR_WIDTH", "3", "still too narrow"),
+    ("REMOTE_PORT", "99999", "not a port"),
 ]:
     value, problem = config.parse_setting(name, raw)
     check(f"{name} = {raw!r} is refused ({why})", value is None and bool(problem), problem)

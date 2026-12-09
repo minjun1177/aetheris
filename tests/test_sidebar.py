@@ -209,6 +209,16 @@ finally:
     config.sidebar_shown = real_shown
     sys.__stdout__ = real_out
 
+print("\n--- a panel too narrow for its footer ---")
+# The footer lost one character a turn until it fitted, and at width 0 or
+# less it never fitted: the app hung on every redraw, start-up included.
+import threading                                # noqa: E402
+done = []
+worker = threading.Thread(target=lambda: done.append(sidebar.lines(30, -3)), daemon=True)
+worker.start()
+worker.join(5)
+check("lines() returns at a width below zero", bool(done))
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")

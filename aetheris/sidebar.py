@@ -213,6 +213,8 @@ def _footer(width: int) -> str:
     shown = "~" + cwd[len(home):] if cwd == home or cwd.startswith(home + os.sep) else cwd
     branch = _branch()
     text = f"{shown}:{branch}" if branch else shown
+    if width < 2:
+        return ""
     while text and sum(config.cell_width(char) for char in text) > width:
         text = "…" + text[2:]
     return text

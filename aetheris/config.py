@@ -1127,6 +1127,15 @@ def settable() -> dict:
                  or name in _OPTIONAL_NUMBERS)}
 
 
+# The numbers that break something outside a range, not just look odd: a
+# panel narrower than its own frame never finishes shortening its footer, and
+# a port above 65535 cannot be listened on.
+_BOUNDS = {
+    "SIDEBAR_WIDTH": (20, None),
+    "REMOTE_PORT": (1, 65535),
+}
+
+
 def parse_setting(name: str, raw) -> tuple:
     """What was typed, in the type the setting already has. (value, problem).
 
@@ -1164,18 +1173,26 @@ def parse_setting(name: str, raw) -> tuple:
 
     if isinstance(current, (int, float)):
         try:
+            # Python's own parsers take `1_0` for 10; nobody types that meaning it.
+            if "_" in str(text):
+                raise ValueError(text)
             value = int(str(text)) if isinstance(current, int) else float(str(text))
         except (TypeError, ValueError):
             kind = "a whole number" if isinstance(current, int) else "a number"
             return None, f"{name} is {kind}, not '{raw}'"
         # None of these mean anything below zero, and a negative one fails much
         # later and somewhere else - a timeout that never waits, a ceiling that
-        # trims everything. Nothing above zero is second-guessed: this file was
-        # always editable by hand and the same latitude belongs here.
+        # trims everything. Above zero only the few that have a real bound are
+        # second-guessed (`_BOUNDS`): this file was always editable by hand and
+        # the same latitude belongs here.
         if not math.isfinite(value):
             return None, f"{name} is a finite number, not '{raw}'"
-        if value < 0:
+        if value < 0 or str(text).strip().startswith("-"):
             return None, f"{name} cannot be negative"
+        low, high = _BOUNDS.get(name, (0, None))
+        if value < low or (high is not None and value > high):
+            return None, (f"{name} is {low} or more" if high is None
+                          else f"{name} is between {low} and {high}")
         return value, ""
 
     if isinstance(current, list):
