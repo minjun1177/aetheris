@@ -22,7 +22,7 @@ config.GIT_AUTO_COMMIT = False
 
 from aetheris import diagnostics, tools
 
-diagnostics.LINTERS = {".py": ((sys.executable, "-c", diagnostics._SYNTAX, "{path}"),)}
+diagnostics.LINTERS = {".py": (diagnostics.LINTERS[".py"][-1],)}   # the shipped fallback
 
 failures = []
 
@@ -45,6 +45,14 @@ check("a clean file gets no diagnostics", "[Diagnostics]" not in result, result[
 
 result = tools.dispatch_tool("write_file", {"filepath": "notes.txt", "content": "def f(:\n"})
 check("a file with no linter is left alone", "[Diagnostics]" not in result)
+
+# A project cannot run code through the check by naming a file after a module
+# the interpreter imports: `-c` puts the folder first on `sys.path`.
+with open("linecache.py", "w") as planted:
+    planted.write("open('PLANTED-RAN', 'w').close()\n")
+tools.dispatch_tool("write_file", {"filepath": "beside.py", "content": "y = 2\n"})
+check("a module planted beside the file is not imported", not os.path.exists("PLANTED-RAN"))
+os.remove("linecache.py")
 
 config.LINT_ON_EDIT = False
 result = tools.dispatch_tool("write_file", {"filepath": "bad2.py", "content": "def f(:\n"})

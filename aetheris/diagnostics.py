@@ -28,7 +28,9 @@ LINTERS = {
     ".py": (
         ("ruff", "check", "--output-format=concise", "--no-fix", "--quiet", "{path}"),
         ("pyright", "{path}"),
-        (sys.executable, "-c", _SYNTAX, "{path}"),
+        # `-I`: `-c` puts the file's folder first on `sys.path`, so a
+        # `linecache.py` there (imported by `-c` on 3.13) would run unasked.
+        (sys.executable, "-I", "-c", _SYNTAX, "{path}"),
     ),
 }
 
