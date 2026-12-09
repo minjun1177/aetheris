@@ -202,6 +202,20 @@ check("with what was typed as ARGUMENTS", text.endswith("ARGUMENTS: off"), text[
 check("and leaves a $1 in its text alone", "mv $1 $2" in text, text)
 text, _ = commands.expand("/tidy", reserved)
 check("nothing typed adds no ARGUMENTS line", "ARGUMENTS" not in text)
+for folder, name in (("spaced", "Mixed Case"), ("korean", "한글스킬"), ("helpish", "help")):
+    write(os.path.join(HOME, "skills", folder, "SKILL.md"),
+          f"---\nname: {name}\ndescription: d\n---\nBody.\n")
+skills.discover_skills(force=True)
+commands._cache["key"] = None
+found, problems = commands.discover(reserved)
+check("a skill name with spaces becomes a dashed command", "mixed-case" in found, str(sorted(found)))
+check("one that cannot be a command is said, with how to load it",
+      any("한글스킬" in p and "/skill 한글스킬" in p for p in problems), str(problems))
+check("as is one a built-in shadows", any("'help'" in p and "built-in" in p for p in problems),
+      str(problems))
+for folder in ("spaced", "korean", "helpish"):
+    shutil.rmtree(os.path.join(HOME, "skills", folder))
+skills.discover_skills(force=True)
 real_contributions = plugins.contributions
 plugin_skills = os.path.join(work, "plug", "skills")
 write(os.path.join(plugin_skills, "lazy", "SKILL.md"),

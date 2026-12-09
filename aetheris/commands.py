@@ -129,12 +129,21 @@ def _scan(reserved) -> tuple:
                            "path": path, "source": source}
     from aetheris import skills
     for skill in skills.list_skills():
-        name = skill["name"].lower()
+        name = "-".join(skill["name"].lower().split())      # "Mixed Case" is /mixed-case
         if not _NAME.match(name):
-            continue        # still reachable as /skill <name>
+            # Still reachable as /skill <name>; said, or it just looked broken.
+            problems.append(f"{skill['path']}: skill '{skill['name']}' has no slash command - "
+                            f"its name is not letters, digits, - and _. "
+                            f"/skill {skill['name']} loads it")
+            continue
         if skill["source"].startswith("plugin:"):
             name = f"{skill['source'][len('plugin:'):]}:{name}"     # /plugin:skill
-        if name in reserved or name in found:
+        if name in reserved:
+            problems.append(f"{skill['path']}: skill '{skill['name']}' has a built-in "
+                            f"command's name, so /{name} is the built-in. "
+                            f"/skill {skill['name']} loads it")
+            continue
+        if name in found:
             continue
         found[name] = {"name": name, "description": skill["description"],
                        "body": skills.render_skill(skill), "path": skill["path"],
