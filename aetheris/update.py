@@ -269,7 +269,10 @@ def run(ask, windows: bool = os.name == "nt", scripts_dir: str = "") -> None:
                   f"{S.WHITE}{' '.join(command)}{S.R}\n")
             return
     try:
-        finished = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        # Not in the project: `python -m pip` puts the working directory first
+        # on `sys.path`, so a cloned repository's `pip.py` would run instead.
+        finished = subprocess.run(command, capture_output=True, text=True, timeout=600,
+                                  cwd=paths.ensure_home())
     except (OSError, subprocess.TimeoutExpired) as error:
         put_back(moved)
         print(f"  {S.ERR}✗ It did not run: {error}{S.R}\n")

@@ -22,7 +22,7 @@ atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="update-home-")
 
-from aetheris import __version__, config, update   # noqa: E402
+from aetheris import __version__, config, paths, update   # noqa: E402
 
 failures = []
 
@@ -150,13 +150,16 @@ class Finished:
 
 
 try:
-    subprocess.run = lambda command, **k: ran.append(command) or Finished(0)
+    where = []
+    subprocess.run = lambda command, **k: ran.append(command) or where.append(k.get("cwd")) or Finished(0)
     said = said_by(update.run, lambda question: "n")
     check("it shows the command and asks first; no is no",
           ran == [] and "pip install --upgrade aetheris" in said and "Left as it is" in said,
           said)
     said = said_by(update.run, lambda question: "y")
     check("yes runs it", len(ran) == 1 and ran[0][-1] == "aetheris")
+    check("from the harness's home, where no project's pip.py can stand in for pip",
+          where == [paths.home()], str(where))
     check("and says it takes effect on the next start",
           "Installed 99.0.0" in said and "next time" in said, said)
     subprocess.run = lambda command, **k: Finished(1, "ERROR: no permission\n")
