@@ -39,6 +39,10 @@ def _not_public(address: str) -> str:
         return "a private network address"
     if ip.is_multicast or ip.is_unspecified or ip.is_reserved:
         return "an address that is not on the public internet"
+    # Not private, not public: 100.64.0.0/10 (CGNAT) is where a Tailscale
+    # tailnet's machines answer, and `is_private` says False for it.
+    if not ip.is_global:
+        return "an address that is not on the public internet"
     return ""
 
 

@@ -241,7 +241,8 @@ def resolving_to(address):
 
 for address, label in (("169.254.169.254", "cloud metadata"), ("10.0.0.5", "a private network"),
                        ("192.168.1.1", "a home router"), ("::1", "IPv6 loopback"),
-                       ("::ffff:127.0.0.1", "loopback dressed as IPv6")):
+                       ("::ffff:127.0.0.1", "loopback dressed as IPv6"),
+                       ("100.100.100.100", "a tailnet (CGNAT) address")):
     check(f"{label} is refused", netguard.refusal("http://example.test/", resolving_to(address)) != "")
 check("a public address is not", netguard.refusal("https://example.test/",
                                                   resolving_to("93.184.216.34")) == "")
