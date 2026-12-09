@@ -112,6 +112,22 @@ def _rewind(messages: list, arg: str, session_id):
         print(f"  {S.WARN}⚠ Nothing to take back. /rewind reaches the prompts sent "
               f"since this conversation was opened.{S.R}\n")
         return session_id
+    from aetheris import picker, tools
+    if not arg and have > 1 and tools._can_pick():
+        # Which prompt to go back to, from the list - not a count worked out by hand.
+        try:
+            with config.speaking(), tui.hearing_ctrl_c():
+                chosen = picker.browse(f"Go back to before which prompt? {have}",
+                                       [" ".join(p.split()) for p in rewind.prompts()],
+                                       enter="goes back to before it")
+        except KeyboardInterrupt:
+            chosen = None
+        except RuntimeError:
+            chosen = 0              # no list after all: the last one, as before
+        if chosen is None:
+            print(f"  {S.MUTED}/rewind: nothing taken back{S.R}\n")
+            return session_id
+        turns = chosen + 1
     if not 1 <= turns <= have:
         print(f"  {S.ERR}✗ /rewind can go back 1 to {have} "
               f"{'prompt' if have == 1 else 'prompts'} here.{S.R}\n")
