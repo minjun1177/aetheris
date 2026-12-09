@@ -73,6 +73,8 @@ check("the title is drawn", "/help" in shown, shown[:40])
 check("the first page is drawn", "line 1\n" in shown and "line 9" in shown and "line 10" not in shown)
 check("the footer says where it is", "lines 1-9 / 100" in shown, shown[-80:])
 check("and how to leave", "q/Esc close" in shown)
+narrow = text_of(picker.render_page(pressed(HUNDRED, 12), "/help", 30, 12))
+check("a narrow terminal still shows how to leave", "q/Esc close" in narrow, narrow[-40:])
 check("it is as tall as asked", shown.count("\n") == 11, shown.count("\n"))
 
 wide = "가" * 15                          # 30 cells

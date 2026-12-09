@@ -448,7 +448,8 @@ def render_page(p: Pager, title: str, width: int, height: int) -> list:
     p._keep_inside()
     shown = rows[p.top:p.top + p.page]
     end = p.top + len(shown)
-    keys = f"  lines {p.top + 1}-{end} / {len(rows)} · ↑↓ PgUp/PgDn Home/End · q/Esc close"
+    # How to get out comes first: a narrow terminal cuts the line from the end.
+    keys = f"  q/Esc close · lines {p.top + 1}-{end} / {len(rows)} · ↑↓ PgUp/PgDn Home/End"
     lines = ([[("class:accent bold", f"  {title}")]] + shown
              + [[]] * (p.page - len(shown)) + [[], [("class:muted", keys)]])
     out = []
