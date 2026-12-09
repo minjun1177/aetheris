@@ -203,6 +203,24 @@ config.VIM_MODE = False
 check("normal-mode ctrl+v is visual block, not a picture",
       bool(out) and out[0] in ("c", "bc"), repr(out))
 
+print("\n--- the message says the picture is attached ---")
+# A small model given only `@"path"` called `view_image` for a picture it already
+# had, every time; told in the text that the picture came with the message, it
+# answered from it.
+from aetheris import app, providers  # noqa: E402
+local = providers.current()
+line = promptkeys.expand_pastes(f"what is this {promptkeys.image_label(path)}")
+providers._ollama_capability_lists[(local.host, local.model)] = ["completion", "vision"]
+sent, pictures = app._attach_mentions(line)
+check("a model that sees gets the picture", pictures == [path], repr(pictures))
+check("and is told it came with the message, not to fetch it",
+      f"[Attached image: {path}" in sent and "view_image" in sent, repr(sent))
+check("the screen still shows the line as typed", app._as_typed(sent) == line, repr(sent))
+providers._ollama_capability_lists[(local.host, local.model)] = ["completion"]
+sent, pictures = app._attach_mentions(line)
+check("a model that cannot see is not told a picture came",
+      not pictures and "[Attached image" not in sent, repr(sent))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

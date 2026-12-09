@@ -630,6 +630,13 @@ def _attach_mentions(text: str) -> tuple[str, list]:
             print(f"  {S.WARN}⚠ @{path}: {detail}{S.R}")
     if pictures:
         pictures = _images_this_model_can_see(pictures)
+    # Said in words too: a small local model shown only `@"path"` (an Alt+V
+    # paste) called `view_image` for a picture it already had, and then read
+    # that tool's text result as having been shown nothing.
+    for path in pictures:
+        expanded += (f"\n\n[Attached image: {path} - it came with this message "
+                     "and is in front of you now. Look at it; do not call "
+                     "view_image for it.]")
     if notes:
         print()
     return expanded, pictures
