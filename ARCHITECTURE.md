@@ -1555,9 +1555,10 @@ be generated from the source the way the tool schemas are, but it can be held to
 it.
 
 `tests/fakes/` holds stand-ins that are not tests - CI runs every
-`tests/*.py`, and nothing below it. `tests/fakes/fake_ollama.py` also runs on its own
-(`python tests/fakes/fake_ollama.py --script scenario.json`) for driving the
-real TUI by hand, as `.claude/CLAUDE.md` describes.
+`tests/*.py`, and nothing below it. `tests/fakes/fake_ollama.py` also runs on
+its own for driving the real TUI by hand: `python tests/fakes/fake_ollama.py
+--port N --script scenario.json`, then a throwaway `AETHERIS_HOME` whose
+`settings.json` sets `OLLAMA_HOST` to it, and `AETHERIS_ACCEPT_TERMS=1`.
 
 `test_platform.py` runs the whole suite twice on Linux, the second time with
 `/proc` switched off - which is exactly the code Windows and macOS take.
