@@ -1138,8 +1138,17 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
 def _as_path(value, name: str = "filepath") -> tuple:
     """(path, complaint). The path as a string, or why it cannot be one."""
     if isinstance(value, str):
-        if value.strip():
-            return value.strip(), ""
+        value = value.strip()
+        # A model copies `@"path"` out of the message as it was mentioned. Taken
+        # off only when that finds the file: `@types/x` is a real path too.
+        if value.startswith("@") and not os.path.exists(value):
+            bare = value[1:]
+            if len(bare) > 1 and bare[0] == bare[-1] and bare[0] in "\"'":
+                bare = bare[1:-1]
+            if os.path.exists(bare):
+                value = bare
+        if value:
+            return value, ""
         # Empty, as when the model put the path under another key: refused
         # here, before an approval prompt asks about writing to no file.
         value = ""

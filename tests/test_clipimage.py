@@ -221,6 +221,26 @@ sent, pictures = app._attach_mentions(line)
 check("a model that cannot see is not told a picture came",
       not pictures and "[Attached image" not in sent, repr(sent))
 
+print("\n--- a path given in its mention form ---")
+# The model copies `@"path"` from the message into a tool call as it reads it.
+from aetheris import tools  # noqa: E402
+providers._ollama_capability_lists[(local.host, local.model)] = ["completion", "vision"]
+config.AUTO_ALLOW = True
+for given in (f"@{path}", f'@"{path}"', f"@'{path}'"):
+    check(f"view_image takes {given[:2]}...", "[Image attached:" in tools.handle_view_image(given),
+          tools.handle_view_image(given)[:120])
+images.forget_pending()
+here = os.getcwd()
+os.chdir(tmp)
+try:
+    os.makedirs("@types")
+    os.makedirs("types")
+    check("a path really spelt with @ is left alone", tools._as_path("@types")[0] == "@types")
+    check("a new file named with @ is not renamed",
+          tools._as_path("@new-notes.md")[0] == "@new-notes.md")
+finally:
+    os.chdir(here)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
