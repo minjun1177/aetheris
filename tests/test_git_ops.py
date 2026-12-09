@@ -216,6 +216,12 @@ check("/undo takes the move back whole",
 check("leaving the tree clean", git("status", "--porcelain", cwd=root).stdout.strip() == "",
       git("status", "--porcelain", cwd=root).stdout)
 check("and no empty folder the move made", not os.path.exists(os.path.join(root, "pkg")))
+outside = os.path.join(tempfile.mkdtemp(prefix="gitops-out-"), "old.py")
+tools.dispatch_tool("move_file", {"src": os.path.join(root, "old.py"), "dst": outside})
+ok, message = git_ops.undo_last()
+check("undoing a move out of the tree says the copy outside was left",
+      ok and read(root, "old.py") == "print('moved')\n" and "outside" in message
+      and os.path.exists(outside), message)
 
 write(root, "scratch.txt", "untracked\n")
 result = tools.dispatch_tool("move_file", {"src": os.path.join(root, "scratch.txt"),

@@ -603,6 +603,10 @@ def undo_last() -> tuple:
         detail.append(f"restored {', '.join(restored)}")
     if removed:
         detail.append(f"removed {', '.join(removed)}")
+    if subject.startswith(f"{MESSAGE_PREFIX}move_file)") and restored and not removed:
+        # Moved out of the tree: the copy outside is in no commit, and a path
+        # out of a commit message is not one to delete.
+        detail.append("the moved copy outside this repository was left where it is")
     return True, f"Undid '{subject}'" + (f" - {'; '.join(detail)}." if detail else ".")
 
 
