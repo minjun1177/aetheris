@@ -907,6 +907,14 @@ def _claude_rows(item) -> list:
     """What using one of Claude Code's skills or servers means, as approval rows."""
     rows = [("from", item.where)]
     rows.append(("runs" if item.kind == "mcp" else "about", item.about or "-"))
+    if item.kind == "mcp":
+        # Part of what is approved, so shown: an env or a header change is
+        # reason enough to be asked again. Secret-looking values are masked.
+        for key, label, joiner in (("env", "env", "="), ("headers", "headers", ": ")):
+            table = item.spec.get(key)
+            if isinstance(table, dict) and table:
+                rows.append((label, _masked("  ".join(f"{name}{joiner}{value}"
+                                                       for name, value in table.items()))))
     if item.kind == "skill":
         # What the model would follow, not only what it says about itself.
         rows.append(("instructions", " ".join(item.body.split()) or "-"))
@@ -950,7 +958,9 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")
         show(_trust_summary(kind, path))
     for item in borrowed:
-        labels.append(config.visible(f"{item.label} (new in Claude Code)"))
+        changed = claudesetup.asked_before(item)
+        labels.append(config.visible(f"{item.label} "
+                                     f"({'changed' if changed else 'new'} in Claude Code)"))
         notes.append("starts this command whenever Aetheris starts" if item.kind == "mcp"
                      else "lets the model load these instructions")
         print(f"\n  {S.BOLD}{labels[-1]}{S.R}")

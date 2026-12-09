@@ -45,11 +45,7 @@ class Item:
                                     .encode("utf-8")).hexdigest()[:16]
             scope = f"@{os.path.normcase(os.path.realpath(self.scope))}" if self.scope else ""
             return f"{PREFIXES['mcp']}{self.name}@{digest}{scope}"
-        try:
-            with open(self.where, "rb") as handle:
-                digest = hashlib.sha256(handle.read()).hexdigest()[:16]
-        except OSError:
-            digest = "unreadable"
+        digest = _skill_digest(self.where)
         return (f"{PREFIXES['skill']}{self.name}@{digest}@"
                 f"{os.path.normcase(os.path.realpath(self.where))}")
 
@@ -58,6 +54,54 @@ class Item:
         # A name comes from a folder or a file that may have arrived with a clone.
         return config.visible(f"Claude Code {'MCP server' if self.kind == 'mcp' else 'skill'} "
                               f"{self.name}")
+
+
+# A skill's folder is read whole up to here: past it, the rest only by name
+# and size, so a folder with a model checkpoint in it does not stall start-up.
+_SKILL_HASH_BYTES = 8 * 1024 * 1024
+
+
+def _skill_digest(skill_file: str) -> str:
+    """A hash of a skill: its SKILL.md and every file beside it.
+
+    The instructions tell the model to read or run the files that came with
+    them, so a helper script that changed is as much a new skill as changed
+    text - a `git pull` can swap either.
+    """
+    if os.path.basename(skill_file).upper() != "SKILL.MD":
+        folder_files = [skill_file]
+    else:
+        root = os.path.dirname(skill_file)
+        folder_files = []
+        for here, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d != ".git")
+            folder_files += [os.path.join(here, name) for name in sorted(files)]
+    digest, budget = hashlib.sha256(), _SKILL_HASH_BYTES
+    try:
+        for path in folder_files:
+            digest.update(os.path.relpath(path, os.path.dirname(skill_file)).encode("utf-8", "replace"))
+            size = os.path.getsize(path)
+            digest.update(str(size).encode())
+            if size <= budget:
+                with open(path, "rb") as handle:
+                    digest.update(handle.read())
+                budget -= size
+    except OSError:
+        return "unreadable"
+    return digest.hexdigest()[:16]
+
+
+# (kind, name) of the ones whose answer `forget_gone` dropped because they
+# changed - it runs before the checklist, which still wants to say "changed".
+_changed: set = set()
+
+
+def asked_before(item) -> bool:
+    """Whether an answer was kept for an earlier spec or text of this same item."""
+    if (item.kind, item.name) in _changed:
+        return True
+    prefix = f"{PREFIXES[item.kind]}{item.name}@"
+    return any(key.startswith(prefix) and key != item.key for key in trust.plugin_decisions())
 
 
 def claude_json() -> str:
@@ -158,8 +202,14 @@ def undecided() -> list[Item]:
                 own |= set(mcp_client._read_config(path))
             except Exception:
                 pass
+    # Likewise a skill one of Aetheris's own skill folders already has.
+    from aetheris import skills
+    own_skills = {skill["name"].lower() for source, directory in skills.skill_dirs()
+                  if not source.startswith("claude") and source in ("project", "user")
+                  for skill in skills.scan(source, directory)}
     return [item for item in items() if decision(item) is None
-            and not (item.kind == "mcp" and item.name in own)]
+            and not (item.kind == "mcp" and item.name in own)
+            and not (item.kind == "skill" and item.name.lower() in own_skills)]
 
 
 def remember(item: Item, trusted: bool) -> str:
@@ -213,6 +263,8 @@ def forget_gone() -> list[str]:
             if kind == "skill" and not rest.partition("@")[2].startswith(judged):
                 continue        # another project's: not here is not gone
             stale.append(key)
+            if (kind, name) in names:
+                _changed.add((kind, name))
             if (kind, name) not in names and answer is True:
                 gone.append(f"Claude Code {'MCP server' if kind == 'mcp' else 'skill'} {name}")
     if stale:

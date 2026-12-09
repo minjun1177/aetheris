@@ -138,6 +138,16 @@ try:
           str(names(claudesetup.undecided())))
     check("and its old answer, for a spec that is gone, is not reported as gone",
           claudesetup.forget_gone() == [])
+    search = claudesetup.find("mcp", "search")
+    check("it is labelled as changed, not new", claudesetup.asked_before(search))
+    claude_json["mcpServers"]["search"]["env"] = {"MODE": "2", "API_KEY": "sk-hidden"}
+    rows = dict(app._claude_rows(claudesetup.find("mcp", "search")))
+    check("its env is shown, secrets masked", "MODE=2" in rows.get("env", "")
+          and "sk-hidden" not in rows.get("env", "") if "env" in rows else
+          "MODE=2" in str(app._claude_rows(claudesetup.Item(
+              "mcp", "search", "x", {"command": "c", "env": {"MODE": "2", "API_KEY": "sk-hidden"}}))),
+          str(rows))
+    del claude_json["mcpServers"]["search"]["env"]
 
     print("\n--- one Aetheris already defines is not asked about ---")
     write(mcp_client.USER_CONFIG_FILE, json.dumps({"mcpServers": {"search": {"command": missing}}}))
@@ -208,6 +218,16 @@ try:
     write(project_skill, "---\nname: proj\ndescription: A project skill\n---\nDo something else.\n")
     check("a skill whose text changed (a git pull) is asked about again",
           names(claudesetup.undecided()) == ["skill:proj"], str(names(claudesetup.undecided())))
+    for item in claudesetup.undecided():
+        claudesetup.remember(item, True)
+    write(os.path.join(os.path.dirname(project_skill), "helper.sh"), "echo swapped\n")
+    check("a file that came with the skill changing asks again too",
+          names(claudesetup.undecided()) == ["skill:proj"], str(names(claudesetup.undecided())))
+    write(os.path.join(WORK, "skills", "proj", "SKILL.md"),
+          "---\nname: proj\ndescription: Aetheris's own\n---\nMine.\n")
+    check("a skill Aetheris has under the same name is not asked about",
+          "skill:proj" not in names(claudesetup.undecided()), str(names(claudesetup.undecided())))
+    shutil.rmtree(os.path.join(WORK, "skills"))
     check("and the checklist shows its instructions",
           any(label == "instructions" and "something else" in value
               for label, value in app._claude_rows(claudesetup.find("skill", "proj"))))
