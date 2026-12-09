@@ -1904,15 +1904,29 @@ _NOT_KEPT_SUB = {"login", "logout", "prompt", "connect", "reconnect", "reload"}
 # server's command line can carry its key (`--api-key ...`), and what is kept
 # goes into the session file. The flag starts a word (not `re-authenticate`),
 # its value is on the same line, and an escape ends it so the colour stays.
+# What kept output is checked for before it is saved: a value given to a flag,
+# a query parameter, an environment assignment or a header whose *name* ends in
+# a word that says it is secret. Only the last word counts, so `--api-key`,
+# `GITHUB_TOKEN` and `accessToken` are secret and `--max-tokens`,
+# `--tokenizer`, `--keyboard` and `--secret-name` are not. The test is in the
+# pattern itself: a name that is not secret never matches, so it cannot swallow
+# a secret that follows it on the line.
+_SECRET_NAME = (r"(?:[A-Za-z0-9]+[-_])*(?:[A-Za-z0-9]*[a-z0-9](?=[A-Z]))?"
+                r"(?i:authorization|credentials|credential|password|passwd|apikey|"
+                r"bearer|secret|token|auth|pass|pwd|key|pat)(?![\w-])")
+_VALUE = r"(?:\"[^\"\n]*\"?|'[^'\n]*'?|[^\s\x1b&'\"]+)"
 _SECRET_VALUE = re.compile(
-    r"((?:(?<![\w-])--?|[?&])[\w-]*(?:key|token|secret|passw(?:or)?d|auth)[\w-]*(?:=|[ \t]+))"
-    r"[^\s\x1b&]+"
-    r"|(://[^/\s:@\x1b]+:)[^@\s\x1b]+(?=@)", re.IGNORECASE)
+    r"((?<![\w-])--?" + _SECRET_NAME + r"(?:=|[ \t]+))" + _VALUE
+    + r"|([?&]" + _SECRET_NAME + r"=)[^\s&#\x1b'\"]+"
+    + r"|((?<![\w-])" + _SECRET_NAME + r":[ \t]*)[^\n\"'\x1b]+"
+    + r"|((?<![\w-])" + _SECRET_NAME + r"=)" + _VALUE
+    + r"|(\bmysql\w*\b[^\n]*?[ \t]-p)[^\s\x1b]+"
+    + r"|(://[^/\s:@\x1b]+:)[^@\s\x1b]+(?=@)")
 
 
 def _masked(text: str) -> str:
     text = vault.redact(text)
-    return _SECRET_VALUE.sub(lambda m: (m.group(1) or m.group(2)) + "****", text)
+    return _SECRET_VALUE.sub(lambda m: next(g for g in m.groups() if g is not None) + "****", text)
 
 
 class _Tee:

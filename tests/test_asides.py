@@ -142,6 +142,14 @@ check("a key on a command line, in a URL or as a password is masked before it is
 plain = app._masked("  re-authenticate the server\n  --api-key\n  next line\n")
 check("a word with a dash in it, or a flag at a line's end, masks nothing",
       plain == "  re-authenticate the server\n  --api-key\n  next line\n", repr(plain))
+leaky = app._masked('curl -H "X-Api-Key: K1" --token "two words K2" https://u:K3@h/ ; '
+                    "MY_API_KEY=K4 ./x --password K5 -H 'Authorization: Bearer K6' "
+                    "export GITHUB_TOKEN=K7 accessToken=K8 mysql -pK9\n")
+check("headers, env assignments, quoted values and mysql -p are masked too",
+      not any(f"K{n}" in leaky for n in range(1, 10)), repr(leaky))
+harmless = "--max-tokens 5 --tokenizer gpt2 --keyboard us --author bob --secret-name foo -p 8080\n"
+check("a flag that only contains a secret word is left alone",
+      app._masked(harmless) == harmless, repr(app._masked(harmless)))
 lost = app._Tee(io.StringIO(), None)
 lost.write("after it was taken off")
 check("a tee taken off keeps nothing more", lost._kept is None
