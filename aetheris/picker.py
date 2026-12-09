@@ -385,6 +385,130 @@ def browse(question: str, labels, descriptions=None, input=None, output=None) ->
     return None if state.cancelled else state.chosen[0]
 
 
+class Pager:
+    """Text taller than the terminal, to scroll through - moved by key names.
+
+    Keys: "up" "down" "pageup" "pagedown" "space" "home" "end", and "q"
+    "escape" "enter" to close. Knows nothing of terminals: `render_page` tells
+    it how wide a row and how tall a page is.
+    """
+
+    def __init__(self, text: str):
+        # What follows a `\r` was drawn over what preceded it - a spinner's
+        # frames - so only the last of them is the line.
+        self.text = "\n".join(line.rsplit("\r", 1)[-1]
+                              for line in text.rstrip().expandtabs().split("\n"))
+        self.top = 0
+        self.page = 1               # body rows in the last drawing
+        self.done = False
+        self._wrapped: tuple = (None, [])
+
+    def rows(self, width: int) -> list:
+        """The text as rows of fragments no wider than `width` cells."""
+        if self._wrapped[0] != width:
+            from prompt_toolkit.formatted_text import ANSI, split_lines, to_formatted_text
+            from prompt_toolkit.utils import get_cwidth
+            rows = []
+            for line in split_lines(to_formatted_text(ANSI(self.text))):
+                row, used = [], 0
+                for style, text, *_ in line:
+                    for ch in text:
+                        cells = get_cwidth(ch)
+                        if row and used + cells > width:
+                            rows.append(row)
+                            row, used = [], 0
+                        row.append((style, ch))
+                        used += cells
+                rows.append(row)
+            self._wrapped = (width, rows)
+        return self._wrapped[1]
+
+    def _keep_inside(self) -> None:
+        last = max(0, len(self._wrapped[1]) - self.page)
+        self.top = max(0, min(self.top, last))
+
+    def press(self, key: str) -> None:
+        if key in ("q", "escape", "enter"):
+            self.done = True
+            return
+        moves = {"up": -1, "down": 1, "pageup": -self.page, "pagedown": self.page,
+                 "space": self.page, "home": -len(self._wrapped[1]),
+                 "end": len(self._wrapped[1])}
+        if key in moves:
+            self.top += moves[key]
+            self._keep_inside()
+
+
+def render_page(p: Pager, title: str, width: int, height: int) -> list:
+    """The viewer as formatted text, exactly `height` rows: title, text, blank, keys."""
+    width, height = max(1, width), max(4, height)
+    rows = p.rows(width)
+    p.page = height - 3
+    p._keep_inside()
+    shown = rows[p.top:p.top + p.page]
+    end = p.top + len(shown)
+    keys = f"  lines {p.top + 1}-{end} / {len(rows)} · ↑↓ PgUp/PgDn Home/End · q/Esc close"
+    lines = ([[("class:accent bold", f"  {title}")]] + shown
+             + [[]] * (p.page - len(shown)) + [[], [("class:muted", keys)]])
+    out = []
+    for i, line in enumerate(lines):
+        if i:
+            out.append(("", "\n"))
+        out.extend(_clip(line, width))
+    return out
+
+
+def page(title: str, text: str, input=None, output=None) -> None:
+    """Show `text` in a full-screen viewer until it is closed.
+
+    The alternate screen: closing it puts back the screen as it was, so the
+    text never joins the scrollback. Raises RuntimeError when it could not be
+    shown, as `run` does.
+    """
+    try:
+        from prompt_toolkit.application import Application, get_app
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import Layout, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+        from prompt_toolkit.styles import Style
+    except ImportError as error:
+        raise RuntimeError(f"prompt_toolkit is not available: {error}") from error
+
+    state = Pager(text)
+    keys = KeyBindings()
+
+    def bind(spelling: str, name: str) -> None:
+        @keys.add(spelling)
+        def _(event):
+            state.press(name)
+            if state.done:
+                event.app.exit()
+
+    for spelling, name in (("up", "up"), ("down", "down"), ("pageup", "pageup"),
+                           ("pagedown", "pagedown"), ("space", "space"), ("home", "home"),
+                           ("end", "end"), ("q", "q"), ("escape", "escape"),
+                           ("enter", "enter"), ("c-c", "escape")):
+        bind(spelling, name)
+
+    def draw():
+        size = get_app().output.get_size()
+        return render_page(state, title, size.columns, size.rows)
+
+    try:
+        if output is None:
+            from aetheris import config, remote, screen
+            output = config.create_output(stdout=screen.beneath(remote.unmirrored_stdout()))
+    except Exception as error:
+        raise RuntimeError(f"no terminal to draw the viewer on: {error}") from error
+    app = Application(layout=Layout(Window(FormattedTextControl(draw), wrap_lines=False)),
+                      key_bindings=keys, style=Style.from_dict(STYLE),
+                      full_screen=True, input=input, output=output)
+    try:
+        app.run(in_thread=True)
+    except Exception as error:
+        raise RuntimeError(f"the viewer failed: {error}") from error
+
+
 def _drive(state: Picker, input=None, output=None) -> Picker:
     """Show `state` on the terminal until it is done; the same `state`, answered."""
     try:
