@@ -520,6 +520,22 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
     rows = search_sessions(query) if query else list_sessions()
     if query and len(rows) == 1:
         return rows[0][0]
+    from aetheris import picker, tools
+    if rows and tools._can_pick():
+        # Every one, with the arrows - not the newest 15 and a number to type.
+        try:
+            with config.speaking(), tui.hearing_ctrl_c():
+                chosen = picker.browse(
+                    f"Saved sessions{f' matching {query!r}' if query else ''}: {len(rows)}",
+                    [(title or "(untitled)") + ("  ◀ current" if sid == current else "")
+                     for sid, title, _ in rows],
+                    [f"{sid}  {meta}" for sid, _, meta in rows],
+                    enter=f"{verb.lower()}s it")
+            return "" if chosen is None else rows[chosen][0]
+        except KeyboardInterrupt:
+            return ""
+        except RuntimeError:
+            pass                # no list after all: the numbered one below
     while True:
         print(f"\n  {S.BOLD}{S.ACCENT}Saved Sessions{S.R}"
               + (f" {S.MUTED}matching '{query}'{S.R}" if query else ""))

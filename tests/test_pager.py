@@ -175,6 +175,51 @@ finally:
     tools._can_pick, tui.th, tui.tw, picker.page = real
 check("wrapped rows count, not just line breaks", len(paged) == 1)
 
+print("\n--- /sessions ---")
+from aetheris import connect          # noqa: E402
+
+TWENTY = [(f"id{i}", f"title {i}", f"meta {i}") for i in range(20)]
+
+
+def pick_session(browse_returns, can_pick=True, query="", asked=None):
+    seen = {}
+
+    def fake_browse(question, labels, descriptions=None, input=None, output=None, enter=""):
+        seen.update(question=question, labels=list(labels), enter=enter)
+        return browse_returns
+
+    def fake_ask(*args, **kwargs):
+        seen["asked"] = True
+        return asked or ""
+
+    real = (tools._can_pick, picker.browse, app.list_sessions, app.search_sessions, connect._ask)
+    tools._can_pick, picker.browse = (lambda: can_pick), fake_browse
+    app.list_sessions = lambda: TWENTY
+    app.search_sessions = lambda q: [r for r in TWENTY if q in r[1]]
+    connect._ask = fake_ask
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return app._pick_session("id3", query), seen
+    finally:
+        (tools._can_pick, picker.browse, app.list_sessions, app.search_sessions,
+         connect._ask) = real
+
+
+picked, seen = pick_session(17)
+check("every session is in the list, not just 15", len(seen.get("labels", [])) == 20,
+      len(seen.get("labels", [])))
+check("Enter opens the one under the cursor", picked == "id17", picked)
+check("the current one is marked", "current" in seen["labels"][3], seen["labels"][3])
+check("the keys say what Enter does", seen.get("enter") == "opens it", seen.get("enter"))
+picked, seen = pick_session(None)
+check("Esc stays", picked == "", picked)
+picked, seen = pick_session(0, query="title 1")
+check("words narrow the list first", len(seen["labels"]) == 11 and picked == "id1",
+      (len(seen["labels"]), picked))
+picked, seen = pick_session(0, can_pick=False, asked="2")
+check("with no terminal it asks for a number as before",
+      seen.get("asked") and "labels" not in seen and picked == "id1", (seen, picked))
+
 print()
 if failures:
     print(f"FAILED: {len(failures)}")

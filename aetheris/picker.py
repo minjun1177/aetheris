@@ -322,7 +322,7 @@ def render(p: Picker, width: int, height: int) -> list:
     elif not p.on_submit and p.questions[p.tab].get("multi"):
         keys += "Space/Enter toggle · → next"
     elif not p.on_submit and p.questions[p.tab].get("plain"):
-        keys += "PgUp/PgDn page · Enter shows one in full"
+        keys += f"PgUp/PgDn page · Enter {p.questions[p.tab].get('enter', 'shows one in full')}"
     else:
         keys += "Enter choose"
     if not p.on_submit and len(p.questions) > 1:
@@ -371,7 +371,8 @@ def checklist(question: str, labels, descriptions=None, confirm: str = "Approve"
     return None if state.cancelled else sorted(state.checked[0])
 
 
-def browse(question: str, labels, descriptions=None, input=None, output=None) -> int | None:
+def browse(question: str, labels, descriptions=None, input=None, output=None,
+           enter: str = "shows one in full") -> int | None:
     """A long list to move through: the row Enter was pressed on, or None on Esc.
 
     No Other row and no checkboxes - for looking, not answering. Raises
@@ -381,7 +382,7 @@ def browse(question: str, labels, descriptions=None, input=None, output=None) ->
     options = [{"label": label, "description": descriptions[i] if i < len(descriptions) else ""}
                for i, label in enumerate(labels)]
     state = _drive(Picker([{"question": question, "header": question, "options": options,
-                            "plain": True}]), input, output)
+                            "plain": True, "enter": enter}]), input, output)
     return None if state.cancelled else state.chosen[0]
 
 
