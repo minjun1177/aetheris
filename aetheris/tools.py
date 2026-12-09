@@ -382,6 +382,36 @@ def _would_erase_a_secret(filepath: str, text: str) -> list:
             if secrets.get(name) and secrets[name] in existing]
 
 
+def _keep_mixed_endings(filepath: str, text: str, newline: str, encoding: str):
+    """`text` with each unchanged line keeping the ending it had, for a file
+    that mixes CRLF and LF - else None, and one ending is used throughout.
+
+    The file is edited with its endings made `\n`, so writing it back with
+    one ending turned every line of a mixed file into a changed line.
+    """
+    try:
+        with open(filepath, "r", encoding=encoding, newline="") as f:
+            raw = f.read()
+    except (OSError, UnicodeDecodeError, LookupError):
+        return None
+    if "\r\n" not in raw or not re.search(r"(?<!\r)\n", raw):
+        return None
+    import difflib
+    old = raw.splitlines(keepends=True)
+    new = text.replace("\r\n", "\n").splitlines(keepends=True)
+    bare = lambda line: line.rstrip("\r\n")    # noqa: E731
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, [bare(x) for x in old], [bare(x) for x in new], autojunk=False).get_opcodes():
+        if tag == "equal":
+            for was, now in zip(old[i1:i2], new[j1:j2]):
+                ending = was[len(bare(was)):] or newline
+                out.append(bare(now) + (ending if now.endswith("\n") else ""))
+        else:
+            out += [bare(line) + (newline if line.endswith("\n") else "") for line in new[j1:j2]]
+    return "".join(out)
+
+
 def _write_file(filepath: str, text: str, newline: str = "\n",
                 encoding: str = "utf-8") -> str:
     """Replace a file with `text`, all at once or not at all. "" or the problem.
@@ -432,7 +462,10 @@ def _write_file(filepath: str, text: str, newline: str = "\n",
         # kept for the batch to write once all of its edits have.
         _batch[_batch_key(filepath)] = text
         return ""
-    if newline != "\n":
+    kept = _keep_mixed_endings(filepath, text, newline, encoding)
+    if kept is not None:
+        text = kept
+    elif newline != "\n":
         # A model that copied CRLF text sends `\r\n` itself; turned into
         # `\r\r\n` it would put a stray CR on every line.
         text = text.replace("\r\n", "\n").replace("\n", newline)

@@ -100,8 +100,14 @@ mostly_lf = os.path.join(folder, "run.sh")
 with open(mostly_lf, "wb") as handle:
     handle.write(b"#!/bin/sh\r\necho one\necho two\necho three\n")
 tools.handle_edit_file(mostly_lf, "echo two", "echo 2")
-check("one CRLF line does not turn an LF file into CRLF",
-      raw(mostly_lf) == b"#!/bin/sh\necho one\necho 2\necho three\n", repr(raw(mostly_lf)))
+check("one CRLF line does not turn an LF file into CRLF, and only the edited line changes",
+      raw(mostly_lf) == b"#!/bin/sh\r\necho one\necho 2\necho three\n", repr(raw(mostly_lf)))
+mixed = os.path.join(folder, "mixed.txt")
+with open(mixed, "wb") as handle:
+    handle.write(b"a\r\nb\r\nc\nd\r\n")
+tools.handle_edit_file(mixed, "b", "B\nnew")
+check("in a mixed file every untouched line keeps its own ending",
+      raw(mixed) == b"a\r\nB\r\nnew\r\nc\nd\r\n", repr(raw(mixed)))
 
 windows = os.path.join(folder, "win.txt")
 with open(windows, "wb") as handle:
