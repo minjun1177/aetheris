@@ -90,6 +90,9 @@ check("colours are kept, not printed as escapes",
       text_of(coloured[0]) == "red plain" and any("ansired" in f[0] for f in coloured[0]),
       coloured)
 
+check("a narrow key line drops whole entries, not half a word",
+      picker._fit_keys("  q/Esc close · lines 1-9 / 99 · ↑↓ PgUp/PgDn Home/End", 34)
+      == "  q/Esc close · lines 1-9 / 99")
 crlf = picker.Pager("CRLF a\r\nCRLF b\r\n").rows(80)
 check("a CRLF line is shown, not blanked", [text_of(r) for r in crlf] == ["CRLF a", "CRLF b"],
       [text_of(r) for r in crlf])

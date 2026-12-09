@@ -330,7 +330,7 @@ def render(p: Picker, width: int, height: int) -> list:
     if not p.on_submit and len(p.questions) > 1:
         keys += " · ←→ tabs"
     bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]
-    bottom.append([("class:muted", f"  {keys}")])
+    bottom.append([("class:muted", _fit_keys(f"  {keys}", width))])
     # A list taller than the terminal scrolls, keeping the cursor row and the
     # description under it on screen.
     room = max(2, height - len(top) - len(bottom))
@@ -392,6 +392,14 @@ def browse(question: str, labels, descriptions=None, input=None, output=None,
 # and the C0 controls a viewer cannot draw. Tab and newline are kept.
 _NOT_COLOUR = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-Za-ln-z@`]"
                          r"|\x1b[^\[\]]|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]")
+
+
+def _fit_keys(keys: str, width: int) -> str:
+    """A key line cut to `width` a whole entry at a time, not mid-word."""
+    from prompt_toolkit.utils import get_cwidth
+    while get_cwidth(keys) > width and " · " in keys:
+        keys = keys.rsplit(" · ", 1)[0]
+    return keys
 
 
 class Pager:
@@ -463,7 +471,7 @@ def render_page(p: Pager, title: str, width: int, height: int) -> list:
     # How to get out comes first: a narrow terminal cuts the line from the end.
     keys = f"  q/Esc close · lines {p.top + 1}-{end} / {len(rows)} · ↑↓ PgUp/PgDn Home/End"
     lines = ([[("class:accent bold", f"  {title}")]] + shown
-             + [[]] * (p.page - len(shown)) + [[], [("class:muted", keys)]])
+             + [[]] * (p.page - len(shown)) + [[], [("class:muted", _fit_keys(keys, width))]])
     out = []
     for i, line in enumerate(lines):
         if i:
