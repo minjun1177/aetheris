@@ -2733,7 +2733,12 @@ def handle_call_api(url: str, method: str, headers: str = "", payload: str = "")
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return f"[Error] Unsupported HTTP method: {method}"
 
-    approved = _approval_prompt("API Call", [("URL", url), ("Method", method)], rule=f"call_api({url})")
+    # Headers and body as well: they are where a filled-in secret goes and
+    # where data leaves, and a remote approver sees nothing but this box.
+    details = [("URL", url), ("Method", method)]
+    details += [(label, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+                for label, value in (("Headers", headers), ("Payload", payload)) if value]
+    approved = _approval_prompt("API Call", details, rule=f"call_api({url})")
     if not approved:
         return "[System] User denied API call."
 
@@ -2763,7 +2768,11 @@ def handle_call_api(url: str, method: str, headers: str = "", payload: str = "")
         # Streamed and capped for the same reason `get_url` is: an endpoint
         # that answers with a hundred megabytes should be an error the model
         # reads, not the harness going away.
-        common = {"headers": req_headers, "timeout": 30, "stream": True}
+        # No redirects: requests drops only `Authorization` when the host
+        # changes, so a filled-in `X-Api-Key` would follow to a host nobody
+        # approved. The model is shown the 3xx and can ask for the new URL.
+        common = {"headers": req_headers, "timeout": 30, "stream": True,
+                  "allow_redirects": False}
         body_args = {"json": req_body if isinstance(req_body, dict) else None,
                      "data": req_body if isinstance(req_body, str) else None}
         if method == "GET":
@@ -2790,8 +2799,11 @@ def handle_call_api(url: str, method: str, headers: str = "", payload: str = "")
         result = (
             f"[API Response]\n"
             f"\u2022 Status: {resp.status_code} {resp.reason}\n"
-            f"\u2022 Content-Type: {resp.headers.get('Content-Type', 'unknown')}\n\n"
-            f"{content}"
+            f"\u2022 Content-Type: {resp.headers.get('Content-Type', 'unknown')}\n"
+            + (f"\u2022 Location: {resp.headers['Location']} (not followed - call "
+               f"call_api again with that URL if it should be)\n"
+               if resp.is_redirect else "")
+            + f"\n{content}"
         )
         return result
     except requests.exceptions.Timeout:

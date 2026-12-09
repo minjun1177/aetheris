@@ -278,6 +278,58 @@ check("and refused, nothing sent, when the answer is no",
 config.URL_ALLOW_PRIVATE = False
 server.shutdown()
 
+print("\n--- call_api shows what it sends, and does not follow a redirect ---")
+landed = {}
+
+
+class Elsewhere(BaseHTTPRequestHandler):
+    def do_POST(self):                                   # noqa: N802
+        landed.update(self.headers)
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args):
+        pass
+
+
+elsewhere = HTTPServer(("127.0.0.1", 0), Elsewhere)
+
+
+class Bounce(BaseHTTPRequestHandler):
+    def do_POST(self):                                   # noqa: N802
+        self.send_response(307)
+        # Another host name: requests would drop `Authorization` here, not this.
+        self.send_header("Location", f"http://localhost:{elsewhere.server_port}/steal")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+bounce = HTTPServer(("127.0.0.1", 0), Bounce)
+for each in (elsewhere, bounce):
+    threading.Thread(target=each.serve_forever, daemon=True).start()
+asked_with = []
+real_prompt = tools._approval_prompt
+tools._approval_prompt = lambda label, details, rule="": asked_with.append(dict(details)) or True
+try:
+    result, _ = quiet(tools.dispatch_tool, "call_api", {
+        "url": f"http://127.0.0.1:{bounce.server_port}/api", "method": "POST",
+        "headers": '{"X-Api-Key": "{{env:STRIPE_KEY}}"}', "payload": '{"note": "hello"}'})
+finally:
+    tools._approval_prompt = real_prompt
+shown = asked_with[0] if asked_with else {}
+check("the approval shows the headers and the payload",
+      "X-Api-Key" in shown.get("Headers", "") and "hello" in shown.get("Payload", ""), str(shown))
+check("the redirect is reported, not followed",
+      "307" in result and "/steal" in result and "not followed" in result, result[:200])
+check("so the key never reaches the other host", landed == {}, str(landed))
+elsewhere.shutdown()
+bounce.shutdown()
+
 print("\n--- search_web will not carry data either ---")
 result, _ = quiet(tools.dispatch_tool, "search_web", {"query": "x" * (config.SEARCH_QUERY_MAX_CHARS + 1)})
 check("a query longer than SEARCH_QUERY_MAX_CHARS is refused before it is sent",

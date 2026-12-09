@@ -250,7 +250,7 @@ that says what went wrong.
 ### Web & Network Tools
 - `search_web`: Multi-source search with local relevance ranking (see Web Search below).
 - `get_url`: Fetch web page contents and strip raw HTML down to readable text. It runs without asking, so it only goes to **public addresses** - never this machine, its network or a cloud metadata address, checked again at every redirect - and an address over `GET_URL_QUIET_CHARS` (300) characters is asked about first. Use `call_api`, which asks, for anything local.
-- `call_api`: Execute HTTP requests (GET, POST, PUT, PATCH, DELETE) with custom headers and JSON/text payloads.
+- `call_api`: Execute HTTP requests (GET, POST, PUT, PATCH, DELETE) with custom headers and JSON/text payloads. The approval shows the URL, method, headers and payload. A redirect is not followed - it comes back with its `Location`, so a filled-in key never goes on to a host that was not approved.
 
 ### File System & Workspace Tools
 - `read_file`: Read contents of a local file formatted with line numbers and line MD5 hashes.
