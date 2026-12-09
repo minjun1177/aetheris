@@ -811,10 +811,31 @@ def _fmt_tool_call(name: str, arguments: dict):
             print(f"     {S.MUTED}cut to fit - Ctrl+O at the prompt shows it whole{S.R}")
 
 
-def _fmt_tool_result(name: str, result: str):
+# Lines of a `!` command's output shown under it - live, redrawn or loaded;
+# Ctrl+O shows the rest.
+SHELL_LINES = 5
+
+
+def _fmt_tool_result(name: str, result: str, max_lines: int | None = None):
+    """A tool's result under its call: cut to 600 characters, or to `max_lines` lines.
+
+    `max_lines` is for the person's own `!` command, whose output they asked
+    for and mostly glance at; Ctrl+O shows all of it either way.
+    """
     transcript.result(name, result)
     max_preview = 600
-    if len(result) > max_preview:
+    if max_lines is not None:
+        lines = result.rstrip("\n").split("\n")
+        hidden = len(lines) - max_lines
+        preview = "\n".join(lines[:max_lines])
+        # A few very long lines would flood the screen as surely as many short ones.
+        cut = len(preview) > max_lines * 400
+        preview = preview[:max_lines * 400]
+        footer = (f"{S.GRAY}… {hidden} more line{'s' if hidden != 1 else ''} · "
+                  f"Ctrl+O shows all of it{S.R}" if hidden > 0
+                  else f"{S.GRAY}… {len(result):,} chars total · Ctrl+O shows all of it{S.R}"
+                  if cut else "")
+    elif len(result) > max_preview:
         preview = result[:max_preview]
         footer = f"{S.GRAY}… {len(result):,} chars total · Ctrl+O shows all of it{S.R}"
     else:

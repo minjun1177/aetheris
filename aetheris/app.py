@@ -112,6 +112,22 @@ def _rewind(messages: list, arg: str, session_id):
         print(f"  {S.WARN}⚠ Nothing to take back. /rewind reaches the prompts sent "
               f"since this conversation was opened.{S.R}\n")
         return session_id
+    from aetheris import picker, tools
+    if not arg and have > 1 and tools._can_pick():
+        # Which prompt to go back to, from the list - not a count worked out by hand.
+        try:
+            with config.speaking(), tui.hearing_ctrl_c():
+                chosen = picker.browse(f"Go back to before which prompt? {have}",
+                                       [" ".join(p.split()) for p in rewind.prompts()],
+                                       enter="goes back to before it")
+        except KeyboardInterrupt:
+            chosen = None
+        except RuntimeError:
+            chosen = 0              # no list after all: the last one, as before
+        if chosen is None:
+            print(f"  {S.MUTED}/rewind: nothing taken back{S.R}\n")
+            return session_id
+        turns = chosen + 1
     if not 1 <= turns <= have:
         print(f"  {S.ERR}✗ /rewind can go back 1 to {have} "
               f"{'prompt' if have == 1 else 'prompts'} here.{S.R}\n")
@@ -469,7 +485,7 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                 if record:
                     transcript.shell(command, output)
                 with transcript.paused():
-                    _fmt_tool_result(command, output)
+                    _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
                 print()
                 continue
             if content.startswith(_NOT_TYPED):
@@ -520,6 +536,22 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
     rows = search_sessions(query) if query else list_sessions()
     if query and len(rows) == 1:
         return rows[0][0]
+    from aetheris import picker, tools
+    if rows and tools._can_pick():
+        # Every one, with the arrows - not the newest 15 and a number to type.
+        try:
+            with config.speaking(), tui.hearing_ctrl_c():
+                chosen = picker.browse(
+                    f"Saved sessions{f' matching {query!r}' if query else ''}: {len(rows)}",
+                    [(title or "(untitled)") + ("  ◀ current" if sid == current else "")
+                     for sid, title, _ in rows],
+                    [f"{sid}  {meta}" for sid, _, meta in rows],
+                    enter=f"{verb.lower()}s it")
+            return "" if chosen is None else rows[chosen][0]
+        except KeyboardInterrupt:
+            return ""
+        except RuntimeError:
+            pass                # no list after all: the numbered one below
     while True:
         print(f"\n  {S.BOLD}{S.ACCENT}Saved Sessions{S.R}"
               + (f" {S.MUTED}matching '{query}'{S.R}" if query else ""))
@@ -1391,11 +1423,31 @@ def _close_menu_when_unwanted(buffer) -> None:
     open over a line that no longer starts with `/` keeps the band under the
     prompt after the reason for it has been deleted.
     """
+    global _menu_wanted, _band_rows
     try:
-        if buffer.complete_state is not None and not config.COMPLETE_WHILE_TYPING():
+        wanted = bool(config.COMPLETE_WHILE_TYPING())
+        if buffer.complete_state is not None and not wanted:
             buffer.cancel_completion()
+        if (_menu_wanted and not wanted and _menu_freed is not None
+                and not transcript.expanded):
+            from prompt_toolkit.application import get_app
+            if promptkeys.pushed(get_app()):
+                # The menu scrolled the screen up and its rows stay, blank:
+                # `_typed_or_remote` closes the prompt, and `_draw_again` puts
+                # back the rows as they are now - before the prompt's own line
+                # joins them.
+                _band_rows = screen.snapshot()
+                _menu_freed.set()
+        _menu_wanted = wanted
     except Exception:
         pass          # a menu is a convenience; it never stops typing
+
+
+# Whether the line asked for the completion menu at the last keystroke, and
+# what is set when the menu, closing, left a band of blank rows behind.
+_menu_wanted = False
+_menu_freed: asyncio.Event | None = None
+_band_rows: list | None = None          # the screen's rows when it was set
 
 
 def _report_usage(messages: list[dict]) -> None:
@@ -1891,6 +1943,68 @@ def _kept_output(cmd: str):
             tee._kept = None        # if it could not be found, at least it keeps nothing
 
 
+# Reports that open in the viewer (`picker.page`) when taller than the
+# terminal. Not the three whose long listing is already a list to browse.
+_PAGED_COMMANDS = (_KEPT_COMMANDS | {"/system"}) - {"/skills", "/mcp", "/plugin", "/plugins"}
+
+
+@contextlib.contextmanager
+def _paged_output(cmd: str):
+    """Hold what a report command prints; taller than the terminal, show it in the viewer.
+
+    Printed, a long `/help all` or `/diff` scrolled its top off the screen.
+    Shown in the viewer, the screen is left as it was plus one line saying
+    so. One that fits, or with no terminal to draw on, is printed as before.
+    """
+    from aetheris import picker, tools
+    words = cmd.split()
+    if (not words or words[0] not in _PAGED_COMMANDS
+            or (len(words) > 1 and words[1] in _NOT_KEPT_SUB) or not tools._can_pick()):
+        yield
+        return
+    held = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(held):
+            yield
+    except BaseException:
+        sys.stdout.write(held.getvalue())       # what it printed before failing
+        raise
+    text = held.getvalue()
+    rows = len(picker.Pager(text).rows(tui.tw())) if text.strip() else 0
+    if rows < tui.th() - 2:
+        sys.stdout.write(text)
+        return
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            picker.page(words[0], text)
+    except (RuntimeError, KeyboardInterrupt):
+        sys.stdout.write(text)
+        return
+    if remote.running():
+        remote.publish(text)                    # the phone has no viewer; it gets the text
+    print(f"  {S.MUTED}{words[0]}: {rows} lines - closed{S.R}\n")
+
+
+def _draw_again(messages: list[dict]) -> None:
+    """After the prompt closed for `RESIZED`: the screen, as it should be now.
+
+    A terminal of a new size is drawn again for it (`_redraw`). One that only
+    has a completion menu's blank rows under the prompt gets back the rows it
+    showed, exactly - what `/mode` or an error printed included, which a
+    redraw from the conversation would lose.
+    """
+    global _band_rows
+    rows, _band_rows = _band_rows, None
+    if rows is None or _size_changed():
+        _redraw(messages)
+        return
+    mirrored, sys.stdout = sys.stdout, remote.unmirrored_stdout()
+    try:
+        screen.restore(rows, screen.beneath(sys.stdout))
+    finally:
+        sys.stdout = mirrored
+
+
 def _redraw(messages: list[dict]) -> None:
     """The screen again from the top, laid out for the size it is now.
 
@@ -2324,8 +2438,9 @@ async def _typed_or_remote(session_pt, message) -> str:
     A terminal resized under the prompt closes it too, keeping the line, and
     `RESIZED` sends the main loop off to draw the screen again at the new size.
     """
-    global _kept_typing
+    global _kept_typing, _menu_freed, _menu_wanted
     kept, _kept_typing = _kept_typing + tui.take_typed_ahead(), ""
+    _menu_freed, _menu_wanted = asyncio.Event(), False
     typed = asyncio.ensure_future(_prompt(session_pt, message, kept))
     called = (asyncio.ensure_future(_attacca_call()) if _attacca_listening()
               else None)
@@ -2333,7 +2448,9 @@ async def _typed_or_remote(session_pt, message) -> str:
            else None)
     waiting = asyncio.ensure_future(_remote_line()) if remote.running() else None
     resized = asyncio.ensure_future(_resized())
-    contestants = {typed, resized} | {c for c in (waiting, called, web) if c is not None}
+    # A menu that left blank rows behind is answered as a resize is: drawn again.
+    freed = asyncio.ensure_future(_menu_freed.wait())
+    contestants = {typed, resized, freed} | {c for c in (waiting, called, web) if c is not None}
     try:
         done, _ = await asyncio.wait(contestants, return_when=asyncio.FIRST_COMPLETED)
     except asyncio.CancelledError:
@@ -2344,7 +2461,7 @@ async def _typed_or_remote(session_pt, message) -> str:
         await asyncio.gather(*contestants, return_exceptions=True)
         raise
     if typed in done:
-        for other in (waiting, called, web, resized):
+        for other in (waiting, called, web, resized, freed):
             if other is not None:
                 other.cancel()
         if waiting is not None:
@@ -2363,7 +2480,7 @@ async def _typed_or_remote(session_pt, message) -> str:
             waiting.cancel()
         heard = web is not None and web in done
         rung = called is not None and called in done
-        for other in (called, web, resized):
+        for other in (called, web, resized, freed):
             if other is not None:
                 other.cancel()
         if rung and not heard:
@@ -2388,7 +2505,7 @@ async def _typed_or_remote(session_pt, message) -> str:
         await _set_aside(session_pt, typed)
         return RESIZED
 
-    for other in (called, web, resized):
+    for other in (called, web, resized, freed):
         if other is not None:
             other.cancel()
     typed.cancel()
@@ -4585,7 +4702,7 @@ async def main(resume_id: str = "") -> None:
             continue
 
         if user_input is RESIZED:
-            _redraw(messages)
+            _draw_again(messages)
             continue
 
         if not user_input:
@@ -4609,7 +4726,7 @@ async def main(resume_id: str = "") -> None:
                 _stoppable = False
             transcript.shell(command, output)
             with transcript.paused():
-                _fmt_tool_result(command, output)
+                _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
             print()
             if await _settle_caught(pressed_at):
                 _shut_down()
@@ -4657,7 +4774,7 @@ async def main(resume_id: str = "") -> None:
         chat.mcp_servers = mcp_servers_in_prompt
         typed = user_input
         before = (chat.messages, len(chat.messages))
-        with _kept_output(cmd) as printed:
+        with _kept_output(cmd) as printed, _paged_output(cmd):
             outcome = await _slash_command(chat, user_input, cmd)
         messages, current_session_id = chat.messages, chat.session_id
         mcp_servers_in_prompt = chat.mcp_servers

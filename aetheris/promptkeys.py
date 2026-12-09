@@ -178,6 +178,22 @@ def watch(app) -> None:
     app.key_processor.after_key_press += keyed
 
 
+def pushed(app) -> bool:
+    """Whether `app` has drawn itself taller than the room there was under the cursor.
+
+    prompt_toolkit takes the rows below the cursor when a prompt opens and
+    never gives back a row it has drawn on. A completion menu opened on a full
+    screen scrolls the terminal up to fit; closed, its rows stay, blank.
+    """
+    try:
+        renderer = app.renderer
+        room = renderer._min_available_height
+        height = renderer._last_screen.height if renderer._last_screen else 0
+    except Exception:
+        return False
+    return room > 0 and height > room
+
+
 def rows_known(app):
     """The rows above `app`'s prompt, or None while that is not known."""
     return _prompts.get(app, {}).get("above")

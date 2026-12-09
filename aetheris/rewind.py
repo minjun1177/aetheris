@@ -47,6 +47,11 @@ def available() -> int:
     return len(_points)
 
 
+def prompts() -> list:
+    """The prompts that can be taken back, newest first - `rewind(i + 1)` for the i-th."""
+    return [point["prompt"] for point in reversed(_points)]
+
+
 def rewind(messages: list, turns: int = 1) -> dict | None:
     """Put `messages` back as they were before the last `turns` prompts.
 

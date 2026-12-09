@@ -184,6 +184,74 @@ check("and so does opening a saved session",
       "rewind.forget()" in inspect.getsource(app._adopt_session))
 
 
+print("\n--- /rewind with no number is a list of the prompts ---")
+import contextlib                     # noqa: E402
+import io                             # noqa: E402
+from aetheris import picker, tools    # noqa: E402
+
+
+def three_turns():
+    rewind.forget()
+    history = [say("system", "s")]
+    for prompt in ("first", "second", "third"):
+        rewind.mark(history, prompt)
+        history += [say("user", prompt), say("assistant", prompt.upper())]
+    return history
+
+
+three_turns()
+check("prompts() is newest first", rewind.prompts() == ["third", "second", "first"],
+      rewind.prompts())
+
+
+def rewound(arg, browse_returns, can_pick=True):
+    history = three_turns()
+    seen = {}
+
+    def fake_browse(question, labels, descriptions=None, input=None, output=None, enter=""):
+        seen.update(labels=list(labels), enter=enter)
+        return browse_returns
+
+    real = (tools._can_pick, picker.browse)
+    tools._can_pick, picker.browse = (lambda: can_pick), fake_browse
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            app._rewind(history, arg, None)
+    finally:
+        tools._can_pick, picker.browse = real
+        app._kept_typing = ""
+    return [m["content"] for m in history if m["role"] == "user"], seen
+
+
+left, seen = rewound("", 1)
+check("the list is the prompts, newest first", seen.get("labels") == ["third", "second", "first"],
+      seen.get("labels"))
+check("Enter on the second goes back to before it", left == ["first"], left)
+check("the keys say what Enter does", "back" in seen.get("enter", ""), seen.get("enter"))
+left, seen = rewound("", None)
+check("Esc takes nothing back", left == ["first", "second", "third"], left)
+left, seen = rewound("2", 0)
+check("/rewind 2 still takes two back without a list", "labels" not in seen and left == ["first"],
+      (seen, left))
+left, seen = rewound("", 0, can_pick=False)
+check("with no terminal /rewind takes back one, as before",
+      "labels" not in seen and left == ["first", "second"], (seen, left))
+rewind.forget()
+history = [say("system", "s")]
+rewind.mark(history, "only")
+history += [say("user", "only")]
+real = (tools._can_pick, picker.browse)
+tools._can_pick, picker.browse = (lambda: True), (lambda *a, **k: failures.append("listed one"))
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        app._rewind(history, "", None)
+finally:
+    tools._can_pick, picker.browse = real
+    app._kept_typing = ""
+check("one prompt to take back needs no list", [m["role"] for m in history] == ["system"],
+      history)
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

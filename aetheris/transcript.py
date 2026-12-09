@@ -332,7 +332,7 @@ def _draw(kind: str, name: str, body, full: bool) -> None:
                         print(f"  {S.MUTED}│{S.R}    {row}")
     elif kind == "shell" and not full:
         print(f"\n  {S.MUTED}${S.R} {S.WHITE}{name}{S.R}")
-        tui._fmt_tool_result(name, body)
+        tui._fmt_tool_result(name, body, max_lines=tui.SHELL_LINES)
     elif kind == "result" and not full:
         tui._fmt_tool_result(name, body)
     else:
