@@ -77,9 +77,15 @@ def _compose_system_prompt(summary: str = "") -> str:
     # `channel.prompt_section()` are per-conversation pieces, so they are added
     # here rather than inside `systemprompt()` - and they land ahead of the
     # summary, which must stay last for `_extract_summary`.
+    appended = f"\n\n{APPENDED_PROMPT.strip()}" if APPENDED_PROMPT.strip() else ""
     return (base + memory_prompt_section() + channel.prompt_section()
             + notes.notes_prompt_section() + subagent.models_prompt_section()
-            + summary)
+            + appended + summary)
+
+
+# `--append-system-prompt`: the person's own words at the end of the prompt,
+# ahead of a summary, which must stay last for `_extract_summary`.
+APPENDED_PROMPT = ""
 
 
 def _extract_summary(system_content: str) -> str:
@@ -5143,6 +5149,32 @@ def _use_utf8_output() -> None:
             pass          # not a real stream, or an encoding it will not take
 
 
+def _rule_list(given: list) -> list:
+    """Rules as typed after a flag: one per argument, or several split by commas
+    outside brackets - `"Bash(git log *),Read"` - as Claude Code takes them."""
+    rules = []
+    for chunk in given:
+        depth, start = 0, 0
+        for at, char in enumerate(chunk + ","):
+            depth += {"(": 1, ")": -1}.get(char, 0)
+            if char == "," and depth <= 0:
+                if chunk[start:at].strip():
+                    rules.append(chunk[start:at].strip())
+                start = at + 1
+    return rules
+
+
+def _apply_run_flags(args: argparse.Namespace) -> None:
+    """The flags that hold for this run only: nothing of them is saved."""
+    global APPENDED_PROMPT
+    if args.allowed:
+        permissions.hold("allow", args.allowed, "--allowedTools")
+    if args.disallowed:
+        permissions.hold("deny", args.disallowed, "--disallowedTools")
+        permissions.remove(args.disallowed)
+    APPENDED_PROMPT = args.append_prompt or ""
+
+
 def _parse_args(argv: list) -> argparse.Namespace:
     """Answer `--help` and `--version`, and take the session to pick up from.
 
@@ -5189,11 +5221,35 @@ def _parse_args(argv: list) -> argparse.Namespace:
     headless.add_argument("--verbose", dest="verbose", action="store_true",
                           help="with -p: draw the turn on stderr as it runs - the "
                                "thinking, the tool calls, the token counts")
+    headless.add_argument("--model", dest="model", metavar="MODEL",
+                          help="with -p: run on this model, or provider:model, for this "
+                               "run only - nothing saved changes")
+    headless.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
+                          help="with -p: stop after N requests to the model")
+    rules = parser.add_argument_group("for this run only, -p or not")
+    rules.add_argument("--allowedTools", "--allowed-tools", dest="allowed", nargs="+",
+                       default=[], metavar="RULE",
+                       help="permission rules that run without asking, e.g. "
+                            "\"Bash(git log *)\" Read")
+    rules.add_argument("--disallowedTools", "--disallowed-tools", dest="disallowed",
+                       nargs="+", default=[], metavar="RULE",
+                       help="deny rules; a bare tool name also takes the tool out of the "
+                            "model's sight, e.g. Edit \"Bash(rm *)\"")
+    rules.add_argument("--append-system-prompt", dest="append_prompt", default="",
+                       metavar="TEXT", help="text added to the end of the system prompt")
     args = parser.parse_args(argv)
     if args.prompt is None and (args.json_out or args.auto_allow or args.verbose
-                                or args.output_format):
-        parser.error("--json, --output-format, --auto-allow and --verbose only mean "
-                     "something with -p")
+                                or args.output_format or args.model
+                                or args.max_turns is not None):
+        parser.error("--json, --output-format, --auto-allow, --verbose, --model and "
+                     "--max-turns only mean something with -p")
+    if args.max_turns is not None and args.max_turns < 1:
+        parser.error("--max-turns takes a number of 1 or more")
+    args.allowed, args.disallowed = _rule_list(args.allowed), _rule_list(args.disallowed)
+    for rule in args.allowed + args.disallowed:
+        problem = permissions.rule_problem(rule)
+        if problem:
+            parser.error(f"the rule {rule!r} cannot be used: {problem}")
     if args.json_out and args.output_format not in (None, "json"):
         parser.error("--json is --output-format json; give one or the other")
     if args.output_format == "json":
@@ -5236,7 +5292,7 @@ def _headless_prompt(given: str, stdin=None) -> str:
     return "\n\n".join(part.strip("\n") for part in (given, piped) if part.strip())
 
 
-async def run_headless(prompt: str, resume_id: str = "") -> dict:
+async def run_headless(prompt: str, resume_id: str = "", model: str = "") -> dict:
     """Answer one prompt as a turn of its own. Returns what `--json` prints.
 
     The same turn the prompt box runs - context management, deepthink when it
@@ -5247,6 +5303,13 @@ async def run_headless(prompt: str, resume_id: str = "") -> dict:
     providers.apply_startup()
     _settle_trust(ask=False)
     _report_mcp_problems(_connect_mcp_servers())
+    if model:
+        # `--model`: bound to this run's context, as a sub-agent's provider is,
+        # so nothing saved moves.
+        try:
+            providers.BOUND.set(providers.for_agent(model))
+        except (ValueError, KeyError) as refused:
+            raise RuntimeError(f"--model {model}: {refused}") from None
     provider = providers.current()
     if provider.drives_turns:
         raise RuntimeError(f"{provider.label} runs its own agent loop; -p needs a "
@@ -5323,6 +5386,7 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
         return 2
     if args.auto_allow:
         config.AUTO_ALLOW = True
+    llm_client.MAX_REQUESTS = args.max_turns or 0
     out = sys.stdout
     streaming = getattr(args, "output_format", None) == "stream-json"
     if streaming:
@@ -5340,11 +5404,13 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
         # only waiting for the answer - see `config.HeadlessOutput`.
         with contextlib.redirect_stdout(
                 config.HeadlessOutput(sys.stderr, verbose=args.verbose)):
-            report = asyncio.run(run_headless(prompt, resume_id))
+            report = asyncio.run(run_headless(prompt, resume_id, args.model or ""))
     except (KeyboardInterrupt, asyncio.CancelledError):
         error, status = "interrupted", 130
     except Exception as e:
         error, status = str(e) or type(e).__name__, 1
+    if not error and llm_client.stopped_at_limit:
+        error, status = f"stopped at --max-turns {args.max_turns}", 1
     if streaming:
         events.listen(None)
         report = report or {"text": "", "tool_calls": [], "tokens": {}, "seconds": 0}
@@ -5354,10 +5420,11 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
         report = report or {"text": "", "tool_calls": [], "tokens": {}, "seconds": 0}
         report["error"] = error
         print(json.dumps(report, ensure_ascii=False, default=str), file=out)
-    elif error:
-        print(f"aetheris: {error}", file=sys.stderr)
     else:
-        print(report.get("text", ""), file=out)
+        if report.get("text"):
+            print(report["text"], file=out)
+        if error:
+            print(f"aetheris: {error}", file=sys.stderr)
     out.flush()
     return status
 
@@ -5414,6 +5481,7 @@ def cli() -> None:
     # matches several, is a mistake in the command that was typed, and the place
     # to answer it is before a screen has been cleared and servers started.
     resume_id = _session_to_resume(args)
+    _apply_run_flags(args)
     if args.prompt is not None:
         raise SystemExit(_headless(args, resume_id))
     try:

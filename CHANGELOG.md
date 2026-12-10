@@ -55,6 +55,11 @@ own, and out to a package of its own only when someone needs it there.
   messages instead of `<tool_call>` text; the history itself is unchanged.
   Anthropic and Gemini keep the text, since a call sent back there must carry
   signed reasoning the history does not keep.
+- **Claude Code's run flags.** `--model`, `--max-turns`, `--allowedTools`,
+  `--disallowedTools` and `--append-system-prompt`, for one run, with nothing
+  saved. A bare disallowed tool name is taken out of the model's sight.
+- **Hook matchers follow Claude Code's rule.** Names alone are an exact list
+  split on `|` or `,`; anything else is a regular expression matched anywhere.
 - **A sub-agent's model is its own.** One on another model used to switch the
   session's provider and model for as long as it ran; it now runs on an
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a

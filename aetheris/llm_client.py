@@ -140,7 +140,10 @@ def native_tools(exclude: tuple = ()) -> list:
     calling the prompt no longer lists either, so a tool missing from here is a
     tool the model cannot see at all.
     """
-    return toolspec.native_schema(exclude=exclude) + mcp_client.native_tool_schemas()
+    from aetheris import permissions
+    return [schema for schema in
+            toolspec.native_schema(exclude=exclude) + mcp_client.native_tool_schemas()
+            if not permissions.removed(schema["name"])]
 
 
 def native_enabled() -> bool:
@@ -1198,7 +1201,16 @@ def _side_by_side(parsed: list, picked: list) -> dict:
     return results
 
 
+# `aetheris -p --max-turns N`: requests one turn may make, 0 for no ceiling.
+# Set when the ceiling ends a turn, so the caller can say so.
+MAX_REQUESTS = 0
+stopped_at_limit = False
+
+
 async def chat_turn(messages: list[dict]) -> str:
+    global stopped_at_limit
+    stopped_at_limit = False
+    requests = 0
     call_count = 0
     parse_failures = 0
     empty_replies = 0
@@ -1279,6 +1291,10 @@ async def chat_turn(messages: list[dict]) -> str:
                 # "[Tool Result for 'read_file']: ..." as the answer.
                 return _last_said(messages) or "Tool usage stopped."
                 
+        if MAX_REQUESTS and requests >= MAX_REQUESTS:
+            stopped_at_limit = True
+            return _last_said(messages) or f"[Stopped after {MAX_REQUESTS} turns.]"
+        requests += 1
         native_calls: list = []
         use_native = native_enabled()
         # The checklist's open items ride on what is sent, not on what is kept.

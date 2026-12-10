@@ -165,6 +165,21 @@ def release(label: str = "") -> list:
     return dropped
 
 
+# Bare tool names `--disallowedTools` named: the model is not shown these at
+# all, as in Claude Code. A held deny rule refuses them besides, so a tool the
+# model reaches for anyway - an MCP tool listed by name - still does not run.
+_removed: list = []
+
+
+def remove(rules) -> None:
+    """Take the tools these bare rules name out of the model's tool list."""
+    _removed.extend(rule for rule in rules if "(" not in rule)
+
+
+def removed(tool: str) -> bool:
+    return any(matches(rule, tool, "") for rule in _removed)
+
+
 def held(label: str = "") -> list:
     """The rules being held, as (verdict, rule, label)."""
     return [(verdict, rule, source)

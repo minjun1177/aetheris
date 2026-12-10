@@ -25,6 +25,12 @@ def _first_in(directory: str) -> str:
     return ""
 
 
+def _removed() -> tuple:
+    """The built-in tools `--disallowedTools` took out of sight."""
+    from aetheris import permissions
+    return tuple(tool.name for tool in toolspec.TOOLS if permissions.removed(tool.name))
+
+
 def context_files() -> list:
     """(scope, path) for every instructions file that applies here, broadest first.
 
@@ -318,7 +324,7 @@ def systemprompt() -> str:
     # the model two descriptions of the same tool to reconcile.
     catalogue = ("The tools you can use are supplied with this request. Use the "
                  "names and parameters exactly as they are given there."
-                 if native else "### AVAILABLE TOOLS:\n" + toolspec.prompt_schema())
+                 if native else "### AVAILABLE TOOLS:\n" + toolspec.prompt_schema(exclude=_removed()))
     base_prompt = """\
 You are a capable AI assistant working in the user's terminal on **""" + CURRENT_OS + """**.
 You have file, shell, web and memory tools. Use them to get the user's work done -

@@ -140,6 +140,20 @@ is.
    `-c` and `--resume` combine with `-p` too. Exit status 1 is a failure, 2 a
    usage error.
 
+   Claude Code's run flags work the same way, for this run only - nothing of
+   them is saved:
+
+   | Flag | Does |
+   | :--- | :--- |
+   | `--model MODEL` | Answers on this model, or `provider:model`. With `-p` only |
+   | `--max-turns N` | Stops after N requests to the model: what it last said is the answer, `error` says why, exit status 1. With `-p` only |
+   | `--allowedTools RULE...` | Permission rules that run without asking - `"Bash(git log *)" Read`, or one argument split by commas |
+   | `--disallowedTools RULE...` | Deny rules. A bare tool name also takes the tool out of the model's sight; a scoped one (`"Bash(rm *)"`) refuses only what matches |
+   | `--append-system-prompt TEXT` | Added to the end of the system prompt |
+
+   The rules show in `/perms` while they hold. `--allowed-tools` and
+   `--disallowed-tools` are the same flags.
+
 ### Running the tests
 
 No framework - each file is a script that prints `[ok]` / `[FAIL]` and exits

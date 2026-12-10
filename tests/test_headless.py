@@ -344,6 +344,97 @@ from aetheris import events   # noqa: E402
 check("and nothing is listening afterwards", not events.listening())
 
 
+print("\n--- Claude Code's run flags ---")
+from aetheris import llm_client, permissions, systemprompt   # noqa: E402
+
+flags = app._parse_args(["-p", "x", "--allowedTools", "Bash(git log *),Read", "Edit",
+                         "--disallowed-tools", "Bash(rm *)", "write_file",
+                         "--max-turns", "2", "--model", "other-m",
+                         "--append-system-prompt", "Answer in French."])
+check("rules are one per argument, or split by commas outside brackets",
+      flags.allowed == ["Bash(git log *)", "Read", "Edit"]
+      and flags.disallowed == ["Bash(rm *)", "write_file"], str(flags.allowed))
+check("--max-turns and --model are read", flags.max_turns == 2 and flags.model == "other-m")
+for bad, why in ((["--model", "x"], "only mean"), (["-p", "x", "--max-turns", "0"], "1 or more"),
+                 (["--allowedTools", "write_file()"], "cannot be used")):
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(said):
+            app._parse_args(bad)
+        refused = False
+    except SystemExit:
+        refused = why in said.getvalue()
+    check(f"refused: {' '.join(bad)}", refused, said.getvalue()[-160:])
+
+app._apply_run_flags(flags)
+try:
+    check("an allowed rule runs without asking",
+          permissions.decide("run_cmd", {"command": "git log -3"})[0] == "allow")
+    check("a disallowed one is refused",
+          permissions.decide("run_cmd", {"command": "rm -rf x"})[0] == "deny")
+    native = [schema["name"] for schema in llm_client.native_tools()]
+    check("a bare disallowed name is out of the model's sight, a scoped one is not",
+          "write_file" not in native and "run_cmd" in native and "read_file" in native)
+    listed = systemprompt.toolspec.prompt_schema(exclude=systemprompt._removed())
+    check("in the text protocol's listing too",
+          '"name": "write_file"' not in listed and '"name": "run_cmd"' in listed)
+    check("the appended text closes the system prompt, ahead of a summary",
+          app._compose_system_prompt("\n\n<SUMMARY>s</SUMMARY>").endswith(
+              "Answer in French.\n\n<SUMMARY>s</SUMMARY>"))
+finally:
+    permissions.release("--allowedTools")
+    permissions.release("--disallowedTools")
+    permissions._removed.clear()
+    app.APPENDED_PROMPT = ""
+
+loop = '<tool_call>{"name": "list_dir", "arguments": {"dirpath": "."}}</tool_call>'
+saved_active = providers._active
+seen_models = []
+
+
+class Looping(Scripted):
+    async def stream(self, messages, max_tokens=None, tools=None):
+        seen_models.append(providers.current().model)
+        async for chunk in super().stream(messages, max_tokens, tools):
+            yield chunk
+
+
+providers._active = Looping([f"step {n}.\n" + loop for n in range(5)])
+captured, errors = io.StringIO(), io.StringIO()
+os.chdir(here)
+try:
+    sys.stdout = captured
+    with contextlib.redirect_stderr(errors):
+        status = app._headless(app._parse_args(["-p", "go", "--max-turns", "2", "--json"]), "")
+finally:
+    sys.stdout = real_out
+    providers._active = saved_active
+    llm_client.MAX_REQUESTS = 0
+    os.chdir(was_in)
+report = json.loads(captured.getvalue() or "{}")
+check("--max-turns stops the turn after that many requests",
+      report.get("tokens", {}).get("requests") == 2 and status == 1
+      and "--max-turns 2" in report.get("error", ""), str(report)[:200])
+check("with what the model last said as the answer", report.get("text") == "step 1.",
+      report.get("text"))
+
+providers._active = Scripted(["fine."])
+real_for_agent = providers.for_agent
+providers.for_agent = lambda spec: Scripted(["on " + spec + "."])
+captured = io.StringIO()
+try:
+    sys.stdout = captured
+    with contextlib.redirect_stderr(io.StringIO()):
+        status = app._headless(app._parse_args(["-p", "hi", "--model", "other-m"]), "")
+    after = providers.current().model
+finally:
+    sys.stdout = real_out
+    providers.for_agent = real_for_agent
+    providers._active = saved_active
+check("--model answers on that model", captured.getvalue().strip() == "on other-m.",
+      captured.getvalue())
+check("and leaves the session's own provider as it was", after == "scripted-1", after)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
