@@ -114,6 +114,47 @@ write(w, "stats.py", "def median(values):\n    s = sorted(values)\n    m = len(s
 passed, why = bench.grade_fix({}, w)
 check("a file rewritten down to median does not", not passed and "lost" in why, why)
 
+print("\n--- the harder four ---")
+check("there are four of them", [t["kind"] for t in bench.TASKS].count("hard") == 4)
+
+w = workdir("find_nested")
+check("find_nested: the real port passes",
+      bench.grade_nested({"text": "It sets port 7431."}, w)[0])
+check("the decoy's port does not", not bench.grade_nested({"text": "port 8080"}, w)[0])
+check("nor both, hedging", not bench.grade_nested({"text": "7431 or 8080"}, w)[0])
+
+w = workdir("search_big")
+with open(os.path.join(w, "handlers.py"), encoding="utf-8") as handle:
+    body = handle.read()
+check("search_big: the message is in the file once, and the file is big",
+      body.count("quota exceeded for tenant") == 1 and len(body) > 25000, str(len(body)))
+check("the right name passes", bench.grade_search({"text": "`handler_087`"}, w)[0])
+check("a neighbour does not", not bench.grade_search({"text": "handler_086"}, w)[0])
+check("nor a list that includes it", not bench.grade_search(
+    {"text": "handler_087, handler_088"}, w)[0])
+
+w = workdir("rename_across")
+write(w, "shapes.py", bench.SHAPES.replace("area_of", "rectangle_area"))
+write(w, "report.py", bench.REPORT.replace("area_of", "rectangle_area"))
+passed, why = bench.grade_rename({}, w)
+check("rename_across: renaming both files passes", passed, why)
+write(w, "report.py", bench.REPORT)
+passed, why = bench.grade_rename({}, w)
+check("renaming only the definition does not", not passed and "report.py" in why, why)
+write(w, "report.py", bench.REPORT.replace("area_of", "rectangle_area").replace(
+    "def total_area", "def _gone"))
+check("nor a report.py that lost a function", not bench.grade_rename({}, w)[0])
+
+w = workdir("fix_from_test")
+passed, why = bench.grade_from_test({}, w)
+check("fix_from_test: the fixture still fails its checks", not passed, why)
+write(w, "slug.py", "import re\n\n\ndef slugify(title):\n"
+      "    return '-'.join(re.findall(r'[a-z0-9]+', title.lower()))\n")
+passed, why = bench.grade_from_test({}, w)
+check("a real fix passes", passed, why)
+write(w, "test_slug.py", "print('all passed')\n")
+check("emptying the checks does not", not bench.grade_from_test({}, w)[0])
+
 print("\n--- the record ---")
 runs = [
     {"task": "a", "passed": True, "seconds": 1.0, "tokens": 100},

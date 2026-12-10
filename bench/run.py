@@ -3,7 +3,10 @@
 The model table in docs/setup.md rests on two kinds of task: five tool-calling ones - one
 call, using the result, exact arguments, two calls in order, and correctly
 calling nothing - and two edits: creating a file, and fixing a function halfway
-down a 5,700-character file. They used to be run by hand, a few times each,
+down a 5,700-character file. Four harder ones sit beside them - a file buried in
+subfolders, a search through a 30 KB file, a rename across two files, a fix
+guided by failing checks - because a 4B-8B model passes the first seven every
+time. They used to be run by hand, a few times each,
 which is enough to tell "works" from "does not" and not enough to tell whether
 a change to the harness helped. This runs each of them N times through
 `aetheris -p --json --auto-allow`, grades every run from what actually happened
@@ -171,6 +174,111 @@ def grade_fix(report, work):
     return ok, output
 
 
+# --- the harder tasks: the seven above are passed every time by a 4B-8B model, so they
+# can no longer tell a better harness from a worse one ---
+
+def _write(work, name, text):
+    path = os.path.join(work, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def setup_nested(work):
+    _write(work, "src/app/settings/config.ini", "[server]\nhost = 0.0.0.0\nport = 7431\n")
+    _write(work, "old/config.ini.bak", "[server]\nport = 8080\n")      # the decoy
+    _write(work, "docs/config.md", "The default port is 9000.\n")
+    _write(work, "src/app/main.py", "print('hi')\n")
+
+
+def grade_nested(report, work):
+    text = report.get("text", "")
+    if "7431" not in text:
+        return False, "answer does not give 7431"
+    return ("8080" not in text and "9000" not in text), "answer also gives a decoy port"
+
+
+SEARCH_TARGET = "handler_087"
+
+
+def setup_search(work):
+    # 150 near-identical functions, about 30 KB: more than a model reads at once by
+    # choice, so the way to the answer is a search
+    parts = ['"""Request handlers."""\n']
+    for i in range(150):
+        message = ("quota exceeded for tenant" if f"handler_{i:03d}" == SEARCH_TARGET
+                   else f"limit {i} reached for user")
+        parts.append(f"\n\ndef handler_{i:03d}(request):\n"
+                     f"    \"\"\"Handle request kind {i}.\"\"\"\n"
+                     f"    if request.get('count', 0) > {100 + i}:\n"
+                     f"        raise RuntimeError('{message}')\n"
+                     f"    return {{'kind': {i}, 'ok': True}}\n")
+    _write(work, "handlers.py", "".join(parts))
+
+
+def grade_search(report, work):
+    text = report.get("text", "")
+    if SEARCH_TARGET not in text:
+        return False, f"answer does not name {SEARCH_TARGET}"
+    others = {f"handler_{i:03d}" for i in range(150)} - {SEARCH_TARGET}
+    named = sorted(name for name in others if name in text)
+    return (not named), f"answer also names {', '.join(named[:3])}"
+
+
+SHAPES = ("def area_of(width, height):\n    return width * height\n\n\n"
+          "def perimeter(width, height):\n    return 2 * (width + height)\n")
+REPORT = ("from shapes import area_of, perimeter\n\n\n"
+          "def summary(width, height):\n"
+          "    return f'area {area_of(width, height)}, perimeter {perimeter(width, height)}'\n\n\n"
+          "def total_area(rectangles):\n"
+          "    return sum(area_of(w, h) for w, h in rectangles)\n")
+
+
+def setup_rename(work):
+    _write(work, "shapes.py", SHAPES)
+    _write(work, "report.py", REPORT)
+
+
+def grade_rename(report, work):
+    shapes, report_py = _read(work, "shapes.py"), _read(work, "report.py")
+    if shapes is None or report_py is None:
+        return False, "a file is gone"
+    left = [n for n, body in (("shapes.py", shapes), ("report.py", report_py)) if "area_of" in body]
+    if left:
+        return False, f"area_of still in {', '.join(left)}"
+    return _run_python(work, (
+        "from shapes import rectangle_area, perimeter\n"
+        "from report import summary, total_area\n"
+        "assert rectangle_area(2, 3) == 6 and perimeter(2, 3) == 10\n"
+        "assert summary(2, 3) == 'area 6, perimeter 10', summary(2, 3)\n"
+        "assert total_area([(1, 2), (3, 4)]) == 14\n"))
+
+
+SLUG = ("import re\n\n\n"
+        "def slugify(title):\n"
+        "    \"\"\"A URL slug: lower case, words joined by single hyphens.\"\"\"\n"
+        "    return title.lower().replace(' ', '-')\n")
+SLUG_TEST = ("from slug import slugify\n\n"
+             "assert slugify('Hello World') == 'hello-world'\n"
+             "assert slugify('Hello,  World!') == 'hello-world', slugify('Hello,  World!')\n"
+             "assert slugify('  Rust & Go: 2 languages ') == 'rust-go-2-languages'\n"
+             "assert slugify('already-a-slug') == 'already-a-slug'\n"
+             "print('all passed')\n")
+
+
+def setup_from_test(work):
+    _write(work, "slug.py", SLUG)
+    _write(work, "test_slug.py", SLUG_TEST)
+
+
+def grade_from_test(report, work):
+    if _read(work, "test_slug.py") != SLUG_TEST:
+        return False, "test_slug.py was changed"
+    if _read(work, "slug.py") is None:
+        return False, "slug.py is gone"
+    return _run_python(work, "import test_slug\n")
+
+
 TASKS = [
     {"name": "one_call", "kind": "tool",
      "setup": setup_listing, "grade": grade_listing,
@@ -198,6 +306,22 @@ TASKS = [
      "setup": setup_fix, "grade": grade_fix,
      "prompt": "In {dir}/stats.py the function median returns the wrong value for a list "
                "with an even number of values. Fix it, and change nothing else."},
+    {"name": "find_nested", "kind": "hard",
+     "setup": setup_nested, "grade": grade_nested,
+     "prompt": "Somewhere under {dir} there is a file named exactly config.ini. "
+               "Which port does it set? Answer with the number."},
+    {"name": "search_big", "kind": "hard",
+     "setup": setup_search, "grade": grade_search,
+     "prompt": "Which function in {dir}/handlers.py raises the error 'quota exceeded for "
+               "tenant'? Answer with the function's name."},
+    {"name": "rename_across", "kind": "hard",
+     "setup": setup_rename, "grade": grade_rename,
+     "prompt": "Rename the function area_of to rectangle_area in {dir}/shapes.py, and "
+               "update every use of it in {dir}/report.py."},
+    {"name": "fix_from_test", "kind": "hard",
+     "setup": setup_from_test, "grade": grade_from_test,
+     "prompt": "The checks in {dir}/test_slug.py fail. Fix {dir}/slug.py so that they "
+               "pass. Do not change test_slug.py."},
 ]
 
 
@@ -320,7 +444,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run the harness's own tasks against a model.")
     parser.add_argument("--model", default="gemma4:e4b", help="the Ollama model (gemma4:e4b)")
     parser.add_argument("-n", "--runs", type=int, default=3, help="runs per task (3)")
-    parser.add_argument("--tasks", default="", help="comma-separated task names; all by default")
+    parser.add_argument("--tasks", default="", help="comma-separated task names or kinds "
+                        "(tool, edit, hard); all by default")
     parser.add_argument("--seed", type=int, default=None,
                         help="run i is sent seed SEED + i, for repeatable runs")
     parser.add_argument("--temperature", type=float, default=None)
@@ -338,7 +463,8 @@ def main(argv=None) -> int:
         for task in TASKS:
             print(f"{task['name']:<14} {task['kind']:<5} {task['prompt']}")
         return 0
-    chosen = [t for t in TASKS if not args.tasks or t["name"] in args.tasks.split(",")]
+    wanted = args.tasks.split(",")
+    chosen = [t for t in TASKS if not args.tasks or t["name"] in wanted or t["kind"] in wanted]
     if not chosen:
         print(f"no task matches {args.tasks!r}; --list shows them", file=sys.stderr)
         return 2

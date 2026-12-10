@@ -78,6 +78,10 @@ own, and out to a package of its own only when someone needs it there.
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a
   question nobody answered and the pictures waiting to be shown are kept per
   agent rather than per process, so one agent's state cannot leak into another.
+- **Four harder benchmark tasks.** `bench/run.py` adds a file buried in
+  subfolders, a search through a 30 KB file, a rename across two files and a
+  fix guided by failing checks (`--tasks hard`), since gemma4:e4b passes the
+  first seven every time.
 
 ---
 

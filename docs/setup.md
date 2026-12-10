@@ -178,12 +178,15 @@ for t in tests/*.py; do python "$t" || echo "FAILED: $t"; done
 ### Measuring a model
 
 `bench/run.py` runs the tasks the table above was measured on - five tool
-calls and two edits - through `aetheris -p --json --auto-allow`, N times each,
+calls and two edits, plus four harder ones (finding a nested file, searching a
+30 KB file, a rename across two files, a fix guided by failing checks) - through
+`aetheris -p --json --auto-allow`, N times each,
 grades every run from the files on disk and the tool calls made, and saves the
 result as JSON under `bench/results/`:
 
 ```bash
-python bench/run.py --model gemma4:e4b -n 5 --seed 1     # 7 tasks x 5 runs
+python bench/run.py --model gemma4:e4b -n 5 --seed 1     # 11 tasks x 5 runs
+python bench/run.py --tasks hard -n 5                     # only one kind: tool, edit or hard
 python bench/run.py --list                                # what the tasks are
 python bench/run.py -n 5 --seed 1 --compare bench/results/<earlier>.json
 ```
