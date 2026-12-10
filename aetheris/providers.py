@@ -141,16 +141,24 @@ def split_system(messages: list) -> tuple:
     return system, rest
 
 
+def _plain(message: dict) -> bool:
+    """A message of text, not one of `tool_turns`' call or result messages."""
+    return message.get("role") != "tool" and "tool_calls" not in message
+
+
 def merge_runs(messages: list) -> list:
     """Collapse consecutive same-role messages into one.
 
     The harness appends every tool result as its own user message, so a turn
-    routinely ends up with several in a row. Some APIs reject that.
+    routinely ends up with several in a row. Some APIs reject that. A call or
+    a result in the provider's own shape (`tool_turns`) is kept as it is.
     """
     merged = []
     for message in messages:
         content = message.get("content", "")
-        if merged and merged[-1]["role"] == message.get("role"):
+        if not _plain(message):
+            merged.append(dict(message))
+        elif merged and merged[-1]["role"] == message.get("role") and _plain(merged[-1]):
             merged[-1]["content"] += "\n\n" + content
         else:
             merged.append({"role": message.get("role", "user"), "content": content})
@@ -200,7 +208,9 @@ def merge_runs_with_images(messages: list) -> list:
     for message in messages:
         content = message.get("content", "")
         pictures = carried_images(message)
-        if merged and merged[-1]["role"] == message.get("role"):
+        if not _plain(message):
+            merged.append(dict(message))
+        elif merged and merged[-1]["role"] == message.get("role") and _plain(merged[-1]):
             merged[-1]["content"] += "\n\n" + content
             merged[-1]["images"] = merged[-1].get("images", []) + pictures
         else:
@@ -248,14 +258,105 @@ def merge_runs_with_images(messages: list) -> list:
 _CACHE_BREAKPOINT = {"type": "ephemeral"}       # the 5-minute TTL; a read refreshes it
 
 
-def _openai_messages(messages: list) -> list:
+# ---------------------------------------------------------------------------
+# tool calls in the provider's own shape
+# ---------------------------------------------------------------------------
+#
+# The history keeps a call as `<tool_call>` text and its result as a user
+# message (ARCHITECTURE §3), so one conversation replays on any provider. A
+# model with a real tool interface was trained on its own shape, though, so
+# where that shape needs nothing the history does not hold it is rebuilt on
+# the way out: OpenAI's `tool_calls` and `tool` messages, Ollama's the same
+# with `tool_name`. Not for Anthropic or Gemini: a tool call sent back there
+# must carry the signed reasoning it came with (thinking blocks, thought
+# signatures) or the request is refused, and the history does not keep that.
+
+_CALL_BLOCK = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_RESULT_HEAD = re.compile(r"\[Tool Result for '([^']*)'\]:\n?")
+
+
+def _calls_in(text: str):
+    """(what was said, [(name, arguments)]) for a reply whose every call is
+    plain JSON, else None - a raw `<content>` block or a broken call stays text."""
+    calls = []
+    for body in _CALL_BLOCK.findall(text):
+        try:
+            parsed = json.loads(body)
+        except ValueError:
+            return None
+        if (not isinstance(parsed, dict) or not isinstance(parsed.get("name"), str)
+                or not isinstance(parsed.get("arguments") or {}, dict)):
+            return None
+        calls.append((parsed["name"], parsed.get("arguments") or {}))
+    if not calls or text.count("<tool_call>") != len(calls):
+        return None
+    return _CALL_BLOCK.sub("", text).strip(), calls
+
+
+def tool_turns(messages: list, style: str) -> list:
+    """`messages` with each call and its results in `style` ("openai", "ollama").
+
+    A reply's calls are paired with the result messages after it, in order and
+    by name. An exchange that does not pair - a turn stopped between calls, a
+    result carrying a picture - is left as the text it was. Anything else said
+    among the results (a nudge, a note) follows them as a user message. Ids are
+    the position, so a request repeats its prefix byte for byte for the cache.
+    """
+    out, index = [], 0
+    while index < len(messages):
+        message = messages[index]
+        parsed = (_calls_in(message["content"]) if message.get("role") == "assistant"
+                  and isinstance(message.get("content"), str) else None)
+        if parsed is None:
+            out.append(message)
+            index += 1
+            continue
+        said, calls = parsed
+        results, notes, after = [], [], index + 1
+        while after < len(messages) and messages[after].get("role") == "user":
+            follow = messages[after]
+            head = _RESULT_HEAD.match(follow.get("content") or "")
+            if head and len(results) < len(calls) and not carried_images(follow):
+                results.append((head.group(1), follow["content"][head.end():]))
+            else:
+                notes.append(follow)
+            after += 1
+        if len(results) != len(calls) or any(got[0] != call[0]
+                                             for got, call in zip(results, calls)):
+            out.append(message)
+            index += 1
+            continue
+        if style == "openai":
+            ids = [f"call_{index}_{k}" for k in range(len(calls))]
+            out.append({"role": "assistant", "content": said or None, "tool_calls": [
+                {"id": ids[k], "type": "function",
+                 "function": {"name": name, "arguments": json.dumps(arguments,
+                                                                    ensure_ascii=False)}}
+                for k, (name, arguments) in enumerate(calls)]})
+            out += [{"role": "tool", "tool_call_id": ids[k], "content": text}
+                    for k, (_name, text) in enumerate(results)]
+        else:
+            out.append({"role": "assistant", "content": said, "tool_calls": [
+                {"function": {"name": name, "arguments": arguments}}
+                for name, arguments in calls]})
+            out += [{"role": "tool", "tool_name": name, "content": text}
+                    for name, text in results]
+        out += notes
+        index = after
+    return out
+
+
+def _openai_messages(messages: list, structured: bool = False) -> list:
     """OpenAI's messages, with any images as content parts beside the text.
 
     A message with no image keeps its plain string content. OpenAI accepts the
     part list everywhere, but sending one for every message would change the
     shape of every request this harness has ever made for no reason - and the
     OpenAI-compatible servers behind `base_url` are not all as forgiving.
+    `structured`, when tools go with the request: calls as `tool_turns`.
     """
+    if structured:
+        messages = tool_turns(messages, "openai")
     if not has_images(messages):
         return merge_runs(messages)
     out = []
@@ -1092,7 +1193,8 @@ class OllamaProvider(Provider):
 
     async def stream(self, messages: list, max_tokens: int | None = None,
                      tools: list | None = None):
-        request = ollama_request(self.model, _ollama_messages(messages), max_tokens)
+        request = ollama_request(self.model, _ollama_messages(
+            tool_turns(messages, "ollama") if tools else messages), max_tokens)
         if tools:
             request["tools"] = self.encode_tools(tools)
         think = self.think_value(max_tokens)
@@ -1297,7 +1399,7 @@ class OpenAIProvider(Provider):
                tools: list | None = None):
         payload = {
             "model": self.model,
-            "messages": _openai_messages(messages),
+            "messages": _openai_messages(messages, structured=bool(tools)),
             "stream": True,
             "stream_options": {"include_usage": True},
             "max_completion_tokens": token_budget(max_tokens),

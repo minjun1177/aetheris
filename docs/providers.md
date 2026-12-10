@@ -280,11 +280,18 @@ shell's variables, and it says so rather than appearing to have done something.
 
 Two protocols, chosen by who is answering:
 
-| | Tools are | Tool calls come back as |
-| :--- | :--- | :--- |
-| **Anthropic, OpenAI, Gemini** | sent with the request | the API's own tool-call events |
-| **Ollama, model supports tools** | sent with the request | Ollama's own tool-call events |
-| **Ollama, model does not** | listed in the system prompt | `<tool_call>` text, repaired if malformed |
+| | Tools are | Tool calls come back as | Earlier calls are sent back as |
+| :--- | :--- | :--- | :--- |
+| **OpenAI** | sent with the request | the API's own tool-call events | `tool_calls` and `tool` messages |
+| **Anthropic, Gemini** | sent with the request | the API's own tool-call events | text |
+| **Ollama, model supports tools** | sent with the request | Ollama's own tool-call events | `tool_calls` and `tool` messages |
+| **Ollama, model does not** | listed in the system prompt | `<tool_call>` text, repaired if malformed | text |
+
+**Important:** the history keeps every call as text, so a conversation moves
+between providers. Where the API's own shape needs nothing more, the calls
+are rebuilt into it on the way out. Anthropic and Gemini are not: a call sent
+back to either must carry the signed reasoning it came with - current Claude
+models always think - and without it the request is refused.
 
 For Ollama this is decided **per model, not per provider**: whether a model can
 call a tool depends on the template it was built with, and Ollama says so

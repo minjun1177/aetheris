@@ -129,6 +129,15 @@ check("a call that arrives in message.tool_calls runs",
       str(report)[:300])
 check("and the turn ends on the answer", status == 0 and report.get("text") == "Written.",
       str(report)[:200])
+second = fake.chats[1].get("messages", []) if len(fake.chats) > 1 else []
+asked = [m for m in second if m.get("role") == "assistant" and m.get("tool_calls")]
+answered = [m for m in second if m.get("role") == "tool"]
+check("the call goes back as Ollama's own tool_calls, not as <tool_call> text",
+      asked and asked[-1]["tool_calls"][0]["function"]["name"] == "write_file"
+      and "<tool_call>" not in json.dumps(second), json.dumps(asked)[:200])
+check("and its result as a tool message naming the tool",
+      len(answered) == 1 and answered[0].get("tool_name") == "write_file"
+      and "[Tool Result" not in answered[0].get("content", ""), json.dumps(answered)[:200])
 
 print("\n--- a busy server is waited out ---")
 with FakeOllama([("HELLO", ["After a retry."])]) as fake:

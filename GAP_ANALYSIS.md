@@ -61,6 +61,6 @@ keyless multi-source web search.
 ## Priority
 
 1. [x] Sub-agents in parallel (several in one reply) and in the background (`background`); read-only local tools stay sequential - they are fast, and their approvals and spinner are not thread-safe
-2. [ ] Keep structured tool history for native providers
+2. [x] Structured tool history for native providers - OpenAI and Ollama only, rebuilt on the way out. Anthropic and Gemini stay text: a tool call sent back there must carry signed reasoning (thinking blocks, which current Claude models always produce; Gemini 3 thought signatures) or the request is refused with 400, and the history does not keep it
 3. [x] `/rewind` that restores files together with the conversation (asked after the turns are chosen)
 4. [x] Deliver what is typed during a turn to that turn (Enter queues it; read before the next step, or sent as the next prompt)

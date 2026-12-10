@@ -375,6 +375,53 @@ check("a saved session would re-parse it",
       llm_client.parse_tool_calls(assistant[0], quiet=True)[0][0] == "write_file"
       if assistant else False)
 
+print("\n--- calls go back in the provider's own shape where that is safe ---")
+CALL = '<tool_call>\n{"name": "read_file", "arguments": {"filepath": "a.py"}}\n</tool_call>'
+CALL2 = '<tool_call>\n{"name": "list_dir", "arguments": {}}\n</tool_call>'
+convo = [{"role": "system", "content": "sys"},
+         {"role": "user", "content": "look"},
+         {"role": "assistant", "content": "Reading.\n" + CALL + "\n" + CALL2},
+         {"role": "user", "content": "[Tool Result for 'read_file']:\n1:abc|x = 1"},
+         {"role": "user", "content": "[System] a note between"},
+         {"role": "user", "content": "[Tool Result for 'list_dir']:\na.py"},
+         {"role": "assistant", "content": "Done."}]
+shaped = providers._openai_messages(convo, structured=True)
+roles = [m["role"] for m in shaped]
+check("OpenAI: the reply's calls become tool_calls, each answered by a tool message",
+      roles == ["system", "user", "assistant", "tool", "tool", "user", "assistant"], str(roles))
+ask = shaped[2]
+check("with the words beside them kept, and the arguments as a JSON string",
+      ask["content"] == "Reading." and ask["tool_calls"][0]["function"]["arguments"]
+      == '{"filepath": "a.py"}' and ask["tool_calls"][1]["function"]["name"] == "list_dir",
+      json.dumps(ask)[:200])
+check("results are paired by id, without the [Tool Result] header",
+      [m["tool_call_id"] for m in shaped[3:5]] == [c["id"] for c in ask["tool_calls"]]
+      and shaped[3]["content"] == "1:abc|x = 1", json.dumps(shaped[3:5])[:200])
+check("and what was said among them follows as the person's side",
+      shaped[5] == {"role": "user", "content": "[System] a note between"}, str(shaped[5]))
+check("the ids do not change between requests, so the cached prefix holds",
+      providers._openai_messages(convo, structured=True) == shaped)
+check("without tools in the request it is the text it always was",
+      providers._openai_messages(convo) == providers.merge_runs(convo))
+ollama = providers.tool_turns(convo, "ollama")
+check("Ollama: the same, with arguments as an object and the tool named on its result",
+      ollama[2]["tool_calls"][0] == {"function": {"name": "read_file",
+                                                  "arguments": {"filepath": "a.py"}}}
+      and ollama[3] == {"role": "tool", "tool_name": "read_file", "content": "1:abc|x = 1"},
+      json.dumps(ollama[2:4])[:200])
+stopped = convo[:4] + [{"role": "user", "content": "go on"}]
+check("an exchange that does not pair - a turn stopped between calls - stays text",
+      providers.tool_turns(stopped, "openai") == stopped)
+pictured = [dict(m) for m in convo]
+pictured[3]["images"] = ["/tmp/shot.png"]
+check("and so does one whose result carries a picture",
+      providers.tool_turns(pictured, "openai")[2] == pictured[2])
+raw = [{"role": "assistant", "content": '<tool_call>\n{"name": "write_file", "arguments": '
+        '{"filepath": "a"}}\n<content>\nx\n</content>\n</tool_call>'},
+       {"role": "user", "content": "[Tool Result for 'write_file']:\nok"}]
+check("as does a text-protocol call with a raw <content> block",
+      providers.tool_turns(raw, "openai") == raw)
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 print()

@@ -50,6 +50,11 @@ own, and out to a package of its own only when someone needs it there.
   and sent with Enter is queued and handed to the model before its next
   step in the same turn; if the turn ends first, it is sent as the next
   prompt. Enter used to only put the line back in the box.
+- **Tool calls go back to OpenAI and Ollama in their own shape.** With native
+  tools, earlier calls and results are sent as `tool_calls` and `tool`
+  messages instead of `<tool_call>` text; the history itself is unchanged.
+  Anthropic and Gemini keep the text, since a call sent back there must carry
+  signed reasoning the history does not keep.
 - **A sub-agent's model is its own.** One on another model used to switch the
   session's provider and model for as long as it ran; it now runs on an
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a

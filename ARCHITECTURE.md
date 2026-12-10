@@ -84,7 +84,11 @@ flat list of `{"role", "content"}` and nothing else, whatever the provider.
 **A native tool call is written back into the history as `<tool_call>` text**
 (`llm_client._render_call`). So a session recorded against Anthropic replays
 against Ollama, the summariser and token estimator only ever see one format, and
-`session.py` needs no notion of tool calls at all.
+`session.py` needs no notion of tool calls at all. On the way out, a request
+that carries tools to OpenAI or Ollama gets each paired call and result back in
+the API's own shape (`providers.tool_turns`); Anthropic and Gemini stay text,
+because a call sent back there must carry signed reasoning the history does not
+keep.
 
 ---
 
