@@ -155,6 +155,43 @@ check("a real fix passes", passed, why)
 write(w, "test_slug.py", "print('all passed')\n")
 check("emptying the checks does not", not bench.grade_from_test({}, w)[0])
 
+print("\n--- the polyglot runner, on an exercise made here ---")
+spec = importlib.util.spec_from_file_location("bench_polyglot",
+                                              os.path.join(ROOT, "bench", "polyglot.py"))
+polyglot = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(polyglot)
+repo = tempfile.mkdtemp(prefix="polyglot-repo-")
+exercise = os.path.join(repo, "python", "exercises", "practice", "double")
+for name, text in {
+        ".meta/config.json": json.dumps({"files": {"solution": ["double.py"],
+                                                   "test": ["double_test.py"],
+                                                   "example": [".meta/example.py"]}}),
+        ".meta/example.py": "def double(n):\n    return 2 * n\n",
+        ".docs/instructions.md": "Return twice the number.\n",
+        "double.py": "def double(n):\n    pass\n",
+        "double_test.py": "import unittest\nfrom double import double\n\n\n"
+                          "class T(unittest.TestCase):\n    def test_it(self):\n"
+                          "        self.assertEqual(double(4), 8)\n"}.items():
+    os.makedirs(os.path.dirname(os.path.join(exercise, name)), exist_ok=True)
+    write(exercise, name, text)
+ex = polyglot.load(exercise)
+check("the prompt is the instructions and Aider's own addendum, naming the file",
+      ex["prompt"].startswith("Return twice the number.")
+      and "modify the supplied files: double.py" in ex["prompt"]
+      and "double_test" not in ex["prompt"], ex["prompt"])
+w = tempfile.mkdtemp(prefix="polyglot-work-")
+shutil.copy(os.path.join(exercise, "double.py"), w)
+failed = polyglot.run_tests(ex, w)
+check("the stub fails, and the output says where", "double(4)" in failed or "8" in failed, failed)
+check("the tests are taken away again after they ran",
+      sorted(os.listdir(w)) == ["double.py"], str(os.listdir(w)))
+shutil.copy(os.path.join(exercise, ".meta", "example.py"), os.path.join(w, "double.py"))
+check("the reference passes", polyglot.run_tests(ex, w) == "")
+check("pass_rate_2 counts a second-try pass, pass_rate_1 does not",
+      polyglot.pass_rates([{"tests_outcomes": [True]}, {"tests_outcomes": [False, True]},
+                           {"tests_outcomes": [False, False]}], 2) == [33.3, 66.7])
+check("--check finds the made-up exercise right", polyglot.check(repo) == 0)
+
 print("\n--- the record ---")
 runs = [
     {"task": "a", "passed": True, "seconds": 1.0, "tokens": 100},

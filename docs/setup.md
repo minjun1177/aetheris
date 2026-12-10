@@ -195,6 +195,21 @@ Each run gets an empty working directory and a throwaway harness home, so runs
 cannot see each other. With `--seed S`, run i is sent seed S + i: repeatable,
 and still N different samples.
 
+Those tasks are this project's own, graded by this project. For a number that
+means something elsewhere, `bench/polyglot.py` runs the 34 Python exercises of
+Aider's polyglot benchmark (from Exercism) with Aider's prompts and its two
+tries, and reports `pass_rate_1` and `pass_rate_2`. It is comparable from model
+to model here, not with the Aider leaderboard, which covers six languages:
+
+```bash
+# 1. Fetch the exercises - they are not shipped with this project
+git clone --depth 1 https://github.com/Aider-AI/polyglot-benchmark
+# 2. Check the grader: every reference solution passes, every stub fails
+python bench/polyglot.py --repo polyglot-benchmark --check
+# 3. Run a model
+python bench/polyglot.py --repo polyglot-benchmark --model gemma4:e4b
+```
+
 `tests/test_platform.py` is the one worth running on any new machine, and
 especially on Windows: it checks what that machine can tell you about a command
 waiting for input. `tests/test_vm.py` starts and kills real Python processes,
