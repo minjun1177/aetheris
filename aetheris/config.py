@@ -394,6 +394,9 @@ VIM_MODE = False
 STATUS_LINE_COMMAND = ""
 # Read Claude Code's own settings where Aetheris has an equivalent.
 CLAUDE_COMPAT = True
+# Read CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md as instructions files.
+# Off, a project's Claude Code notes stay Claude Code's alone.
+READ_CLAUDE_MD = True
 RETURN_ALL_FILE_CONTENT = True
 # Whether a `!command` and what it printed are given to the model. On, both
 # join the conversation, so the next question can be about them; off, the

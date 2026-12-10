@@ -26,8 +26,15 @@ IMPORT_DEPTH = 4                    # `@path` inside an import, as far as Claude
 # add a total if a project's imports start crowding a small context window.
 
 
+def _claude_md(filename: str) -> bool:
+    return os.path.basename(filename).startswith("CLAUDE.")
+
+
 def _first_in(directory: str) -> str:
+    from aetheris import config
     for filename in CONTEXT_FILES:
+        if not config.READ_CLAUDE_MD and _claude_md(filename):
+            continue
         path = os.path.join(directory, filename)
         if os.path.isfile(path):
             return path
@@ -85,7 +92,8 @@ def context_files() -> list:
         if path and path != own:
             found.append(("project", path))
         local = os.path.join(directory, LOCAL_FILE)
-        if os.path.isfile(local):
+        from aetheris import config
+        if config.READ_CLAUDE_MD and os.path.isfile(local):
             found.append(("project", local))
     return found
 

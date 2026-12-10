@@ -108,6 +108,12 @@ write(os.path.join(os.path.dirname(cc), "escape.md"), "ESCAPED")
 text = systemprompt.load_context_file()
 check(".claude/CLAUDE.md is read where there is no CLAUDE.md", "DOTCLAUDE RULE" in text, text[:200])
 check("and CLAUDE.local.md beside it", "LOCAL RULE" in text)
+from aetheris import config   # noqa: E402
+config.READ_CLAUDE_MD = False
+off = systemprompt.load_context_file()
+config.READ_CLAUDE_MD = True
+check("READ_CLAUDE_MD off reads neither", "DOTCLAUDE RULE" not in off and "LOCAL RULE" not in off,
+      off[:120])
 check("an @import is followed, relative to its file, and its own import too",
       "STYLE RULE" in text and "DEEPER RULE" in text and text.count("STYLE RULE") == 1, text)
 check("not inside backticks or a fenced block, nor an email address",

@@ -61,7 +61,8 @@ own, and out to a package of its own only when someone needs it there.
 - **Claude Code's instructions files.** The copy of the instructions file
   under `.claude/`, the personal local one beside it, and `@path` imports are
   read as Claude Code reads them - imports from inside the project only, for
-  a project's file. See `docs/configuration.md`.
+  a project's file. `/set READ_CLAUDE_MD off` leaves Claude Code's files to
+  Claude Code. See `docs/configuration.md`.
 - **A long command output is kept whole.** The model is still shown the
   newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
   `read_file` the start instead of running the command again.
