@@ -154,6 +154,15 @@ check("at most 200, and it says how many there were",
       len([l for l in found.splitlines() if l.startswith("gen/")]) == 200
       and "230 files" in found, found.splitlines()[0])
 
+print("\n--- read_file on a missing file names the same name elsewhere ---")
+missed = tools.handle_read_file(os.path.join(root, "src", "conftest.py"))
+check("a guessed path is pointed at where the name really is",
+      "Cannot read file" in missed and "src/deep/er/conftest.py" in missed
+      and "find_files" in missed, missed)
+missed = tools.handle_read_file(os.path.join(root, "nowhere.cfg"))
+check("and a name that is nowhere gets no hint", "Cannot read file" in missed
+      and "find_files" not in missed, missed)
+
 print("\n--- a symlink out of the project is not searched ---")
 outside = tempfile.mkdtemp(prefix="search-outside-")
 write(outside, "secret.txt", "OUTSIDE-SECRET-LINE\n")

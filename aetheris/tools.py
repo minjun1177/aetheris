@@ -1304,6 +1304,26 @@ def _as_text(value) -> str:
     return str(value)
 
 
+def _same_name_hint(filepath: str) -> str:
+    """Where in the project a file of this name is, for a path that was guessed.
+
+    A small model asked for "a config.ini somewhere under here" reads
+    `here/config.ini`, is told only "No such file", and answers that there is
+    none: gemma4:e4b did so 5 times in 5 (bench `find_nested`).
+    """
+    name = os.path.basename(filepath)
+    try:
+        found = [n.replace(os.sep, "/") for n in _workspace_files(os.getcwd())
+                 if os.path.basename(n) == name]
+    except Exception:
+        return ""
+    if not found:
+        return ""
+    more = f" (and {len(found) - 5} more - find_files lists them)" if len(found) > 5 else ""
+    return (f"\n[Hint] A file named {name} is in the project at: "
+            f"{', '.join(found[:5])}{more}. find_files finds files by name.")
+
+
 def handle_read_file(filepath: str, start_line=0, end_line=0, limit=0) -> str:
     filepath, complaint = _as_path(filepath)
     if complaint:
@@ -1330,6 +1350,8 @@ def handle_read_file(filepath: str, start_line=0, end_line=0, limit=0) -> str:
         end = max(1, start) + count - 1
     try:
         content, encoding = _read_text(filepath)
+    except FileNotFoundError as e:
+        return f"[Error] Cannot read file: {e}" + _same_name_hint(filepath)
     except Exception as e:
         return f"[Error] Cannot read file: {e}"
     lines = content.split("\n")

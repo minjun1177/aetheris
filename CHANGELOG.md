@@ -78,6 +78,10 @@ own, and out to a package of its own only when someone needs it there.
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a
   question nobody answered and the pictures waiting to be shown are kept per
   agent rather than per process, so one agent's state cannot leak into another.
+- **A guessed path is pointed at the real one.** `read_file` on a file that
+  does not exist names the project's files of the same name. gemma4:e4b, sent
+  looking for a `config.ini` three folders down, read `./config.ini` and gave
+  up 5 times in 5; told where it was, it found it 5 times in 5.
 - **Four harder benchmark tasks.** `bench/run.py` adds a file buried in
   subfolders, a search through a 30 KB file, a rename across two files and a
   fix guided by failing checks (`--tasks hard`), since gemma4:e4b passes the
