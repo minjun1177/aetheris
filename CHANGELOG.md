@@ -46,6 +46,10 @@ own, and out to a package of its own only when someone needs it there.
   changed files, it lists them and asks; `y` undoes their AI commits and
   snapshots newest first through `/undo`'s own checks, stopping at a file
   changed since or a commit that is not theirs.
+- **Saying something while the model works.** A line typed during a reply
+  and sent with Enter is queued and handed to the model before its next
+  step in the same turn; if the turn ends first, it is sent as the next
+  prompt. Enter used to only put the line back in the box.
 - **A sub-agent's model is its own.** One on another model used to switch the
   session's provider and model for as long as it ran; it now runs on an
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a

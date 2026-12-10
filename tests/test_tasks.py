@@ -311,6 +311,46 @@ check("the third request carries the job's ending", len(told) == 1 and "\nfinish
       str(told))
 check("and it is not handed out again", background.take_finished() == [])
 
+print("\n--- a line sent while the turn runs reaches that turn ---")
+from aetheris import tui   # noqa: E402
+
+
+class Typing(Scripted):
+    """The person types a line and presses Enter while the first reply streams."""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        if not self.seen:
+            tui._typed("use the other file\r", lambda: None)
+        async for chunk in super().stream(messages, max_tokens, tools):
+            yield chunk
+
+
+tui.take_steered()
+typing = Typing([call({"command": py("print('one')")}), "Switched."])
+saved_active, providers._active = providers._active, typing
+history = [{"role": "system", "content": "sys"}, {"role": "user", "content": "do it"}]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        asyncio.run(llm_client.chat_turn(history))
+finally:
+    providers._active = saved_active
+second = typing.seen[1] if len(typing.seen) > 1 else []
+check("the next request ends with what was typed, as the person's message",
+      second and second[-1] == {"role": "user", "content": "use the other file"},
+      str(second[-1:]))
+check("and it is not sent again", tui.take_steered() == [])
+
+tui.steered[:] = ["and then the docs"]
+idle = FakeSession("")
+fired, shown = quietly(app._maybe_task_turn, idle)
+check("one the turn ended before reading is sent as the next prompt",
+      fired and idle.app.result == "and then the docs", str(idle.app.result))
+check("saying so", "typed while it worked" in shown, shown)
+tui.steered[:] = ["wait"]
+check("never over a half-typed line", not quietly(app._maybe_task_turn, FakeSession("half"))[0]
+      and tui.steered == ["wait"])
+tui.take_steered()
+
 print("\n--- a command that ends at once keeps what it printed, every time ---")
 lost = []
 for n in range(25):

@@ -1785,10 +1785,16 @@ async def _watch_channel(session_pt=None) -> None:
 def _due_line() -> str:
     """The line a task would type into the prompt now, or "".
 
-    A background command that has ended comes first - something the model
-    started is waiting on its answer - then a `/loop` or `/schedule` prompt
-    that has fallen due. Each is handed out once: taking it moves it on.
+    What the person sent while the last turn ran comes first - they pressed
+    Enter on it, and the turn ended before it could be read. Then a
+    background command that has ended - something the model started is
+    waiting on its answer - then a `/loop` or `/schedule` prompt that has
+    fallen due. Each is handed out once: taking it moves it on.
     """
+    queued = tui.take_steered()
+    if queued:
+        _print_above(f"  {S.INFO}◆ sending what you typed while it worked{S.R}")
+        return "\n".join(queued)
     if config.BACKGROUND_WAKE:
         ended = background.take_finished()
         if ended:

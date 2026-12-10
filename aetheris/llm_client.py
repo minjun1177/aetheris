@@ -1245,6 +1245,11 @@ async def chat_turn(messages: list[dict]) -> str:
                 messages.append({"role": "user", "content": background.note(ended)})
                 print(f"  {S.MUTED}↪ background job {', '.join(j.id for j in ended)} "
                       f"ended; passed it to the model{S.R}")
+            # What the person typed and sent while the turn ran: theirs to say
+            # mid-job, so it goes in now rather than after the job it was about.
+            for line in tui.take_steered():
+                messages.append({"role": "user", "content": line})
+                print(f"  {S.MUTED}↪ passed your message to the model{S.R}")
         first_request = False
         # Text a console mangled cannot be encoded, so one bad character would
         # fail this request and every later one. Repair it before it is sent.

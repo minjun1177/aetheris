@@ -980,6 +980,16 @@ def _show_settings(only: str = "") -> None:
 # with it, as it did when the terminal held it.
 typed_ahead = ""
 
+# Lines typed and sent with Enter while a turn ran: the turn hands them to the
+# model before its next request (`llm_client.chat_turn`), or, if it ends
+# first, they are sent as the next prompt (`app._due_line`).
+steered: list = []
+
+
+def take_steered() -> list:
+    lines, steered[:] = list(steered), []
+    return lines
+
 # Esc stops a turn the way Ctrl+C does - but only where Ctrl+C would (`app`
 # says where), and the stopped turn says so rather than how to quit.
 can_stop = lambda: False      # noqa: E731 - replaced by `app`
@@ -1005,9 +1015,16 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
             on_ctrl_o()
         elif char in ("\x7f", "\x08"):
             typed_ahead = typed_ahead[:-1]
+        elif char in ("\r", "\n"):
+            if typed_ahead.strip():
+                steered.append(typed_ahead.strip())
+                shown = " ".join(typed_ahead.split())
+                sys.stdout.write("\r\033[K")
+                print(f"  {S.USER_CLR}↪ queued:{S.R} {S.WHITE}{shown[:100]}{S.R} "
+                      f"{S.MUTED}- the model reads it before its next step{S.R}")
+            typed_ahead = ""
         elif char >= " " or char == "\t":
             typed_ahead += char
-        # Enter included: what was typed is put back, not sent unseen.
     if escape and on_escape is not None:
         on_escape()
 

@@ -3,6 +3,7 @@ that a refused request is being retried, and Ctrl+O shows or hides the
 thinking there and then, with everything else typed kept for the prompt."""
 import asyncio
 import atexit
+import contextlib
 import io
 import os
 import re
@@ -153,10 +154,20 @@ config.SHOW_THINKING = False
 
 tui.typed_ahead = ""
 toggles = []
-tui._typed("ab\x7fc\x0f한글\x1b[A\r", lambda: toggles.append(1))
+tui._typed("ab\x7fc\x0f한글\x1b[A", lambda: toggles.append(1))
 check("Ctrl+O is acted on, the rest is kept", toggles == [1] and tui.typed_ahead == "ac한글",
       repr(tui.typed_ahead))
 check("and handed to the next prompt once", tui.take_typed_ahead() == "ac한글" and tui.typed_ahead == "")
+tui.take_steered()
+shown = io.StringIO()
+with contextlib.redirect_stdout(shown):
+    tui._typed("look at b.py too\r", lambda: None)
+    tui._typed("   \r", lambda: None)
+check("Enter queues the line for the turn, and says so",
+      tui.steered == ["look at b.py too"] and tui.typed_ahead == ""
+      and "queued" in shown.getvalue(), repr(tui.steered))
+check("a blank Enter queues nothing, and the queue is handed out once",
+      tui.take_steered() == ["look at b.py too"] and tui.take_steered() == [])
 check("no terminal, nothing watched", callable(tui.watch_keys(lambda: None)))
 
 print("\n--- Esc stops the reply, where Ctrl+C would ---")
