@@ -14,13 +14,15 @@ is wrong by the end of it. A marker on the message itself would be sent to the
 provider with it. So the list is copied as it stood just before each prompt was
 added - one shallow copy per turn, the last `KEEP` of them, for this run only.
 
-Files are not touched. `/undo` takes AI commits back one at a time and refuses
-what it did not make; a rewind that reverted files as well would need that
-same care for several at once. It says which commits the dropped turns left
-behind instead.
+Files are not touched here. What the dropped turns changed - AI commits since
+the point's HEAD, checkpoints since its time - is handed back, and `/rewind`
+offers to take it back too, one change at a time through `/undo`'s own path,
+so a file somebody changed since is refused rather than overwritten.
 """
 
-from aetheris import config, git_ops
+import time
+
+from aetheris import checkpoint, config, git_ops
 
 KEEP = 20
 
@@ -33,6 +35,7 @@ def mark(messages: list, prompt: str) -> None:
         "messages": [dict(m) for m in messages],
         "prompt": prompt,
         "head": git_ops.head(),
+        "ns": time.time_ns(),
         "todos": [dict(t) for t in config.TODOS],
     })
     del _points[:-KEEP]
@@ -66,5 +69,6 @@ def rewind(messages: list, turns: int = 1) -> dict | None:
     del _points[-turns:]
     messages[:] = point["messages"]
     config.TODOS[:] = point["todos"]
-    return {"prompt": point["prompt"],
-            "commits": git_ops.ai_commits_since(point["head"])}
+    return {"prompt": point["prompt"], "head": point["head"], "ns": point["ns"],
+            "commits": git_ops.ai_commits_since(point["head"]),
+            "checkpoints": checkpoint.taken_since(point["ns"])}

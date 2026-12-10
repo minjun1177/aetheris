@@ -173,6 +173,92 @@ check("the AI commit is named, with /undo", "ai(edit_file)" in said and "/undo" 
 check("and a commit the person made is not", "my own" not in said, said)
 check("no commits since is an empty list, not an error",
       git_ops.ai_commits_since("") == [])
+check("with no answer the files are not taken back", "Took back 0" not in said
+      and "/undo takes back the newest" in said, said)
+
+print("\n--- the files go back too, when asked ---")
+from aetheris import checkpoint, config, tools, tui  # noqa: E402
+
+
+def answered(reply, fn):
+    real = tui.ask_the_driver
+    tui.ask_the_driver = lambda *a, **k: reply
+    try:
+        return fn()
+    finally:
+        tui.ask_the_driver = real
+
+
+def read(path):
+    with open(path) as handle:
+        return handle.read()
+
+
+def write_by_tool(path, text):
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return tools.dispatch_tool("write_file", {"filepath": path, "content": text})
+
+
+config.AUTO_ALLOW = True
+repo = tempfile.mkdtemp(prefix="rewind-files-")
+os.chdir(repo)
+try:
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
+                              text=True).stdout
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    with open("a.txt", "w") as handle:
+        handle.write("a\n")
+    git("add", "a.txt")
+    git("commit", "-q", "-m", "start")
+    git_ops._repo_root_cache.clear()
+    start = git("rev-parse", "--short", "HEAD").strip()
+    messages = [say("system", "s")]
+    rewind.mark(messages, "two changes")
+    write_by_tool("a.txt", "changed\n")
+    write_by_tool("new.txt", "new\n")
+    messages += [say("user", "two changes"), say("assistant", "done")]
+    _, said = answered("y", lambda: run("", messages))
+    check("both AI commits are taken back", "Took back 2 of 2" in said, said)
+    check("and the files are as they were", read("a.txt") == "a\n"
+          and not os.path.exists("new.txt"), str(os.listdir(".")))
+    check("and HEAD is where the turn began",
+          git("rev-parse", "--short", "HEAD").strip() == start)
+
+    rewind.mark(messages, "edit then I edit")
+    write_by_tool("a.txt", "ai\n")
+    with open("a.txt", "w") as handle:
+        handle.write("mine since\n")
+    messages += [say("user", "edit then I edit"), say("assistant", "done")]
+    _, said = answered("y", lambda: run("", messages))
+    check("a file changed since is refused, not overwritten",
+          read("a.txt") == "mine since\n" and "Took back 0 of 1" in said
+          and "changed" in said, said)
+finally:
+    os.chdir(cwd)
+
+plain = tempfile.mkdtemp(prefix="rewind-plain-")
+os.chdir(plain)
+try:
+    git_ops._repo_root_cache.clear()
+    with open("b.txt", "w") as handle:
+        handle.write("before\n")
+    messages = [say("system", "s")]
+    write_by_tool("b.txt", "older change\n")
+    rewind.mark(messages, "outside git")
+    write_by_tool("b.txt", "after\n")
+    messages += [say("user", "outside git"), say("assistant", "done")]
+    _, said = answered("y", lambda: run("", messages))
+    check("outside git the snapshot is put back", read("b.txt") == "older change\n"
+          and "Took back 1 of 1" in said, said)
+    check("and a change from before the point is left alone", checkpoint.available() == 1)
+finally:
+    os.chdir(cwd)
+    config.AUTO_ALLOW = False
 
 print("\n--- the loop marks every prompt and forgets on a new conversation ---")
 source = inspect.getsource(app.main)

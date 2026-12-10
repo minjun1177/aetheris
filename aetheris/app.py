@@ -137,13 +137,62 @@ def _rewind(messages: list, arg: str, session_id):
     _kept_typing = taken["prompt"]
     print(f"  {S.OK}✓ Took back {turns} {'turn' if turns == 1 else 'turns'}.{S.R} "
           f"{S.MUTED}The prompt is back in the box, to edit or send again.{S.R}")
-    if taken["commits"]:
+    changes = len(taken["commits"]) + taken["checkpoints"]
+    if changes:
         print(f"  {S.WARN}⚠ The files are as those turns left them:{S.R}")
         for commit in taken["commits"]:
             print(f"  {S.MUTED}│ {commit['sha']}  {commit['subject']}{S.R}")
-        print(f"  {S.MUTED}╰─ /undo takes back the newest, one at a time{S.R}")
+        if taken["checkpoints"]:
+            print(f"  {S.MUTED}│ {taken['checkpoints']} change(s) git did not commit{S.R}")
+        try:
+            answer = tui.ask_the_driver(
+                "Take back the file changes too?",
+                [("changes", str(changes))],
+                [("y", "Yes, files too"), ("n", "No, only the conversation")],
+                f"  {S.WARN}Take back the file changes too? {S.MUTED}[{S.OK}y{S.MUTED}/"
+                f"{S.ERR}n{S.MUTED}]{S.R} {S.WARN}›{S.R} ")
+        except KeyboardInterrupt:
+            answer = "n"
+        if (answer or "n").strip().lower() == "y":
+            undone, problem = _take_back_files(taken["head"], taken["ns"])
+            print(f"  {S.OK if not problem else S.WARN}{'✓' if not problem else '⚠'} "
+                  f"Took back {undone} of {changes} file "
+                  f"{'change' if changes == 1 else 'changes'}.{S.R}")
+            if problem:
+                print(f"  {S.MUTED}│ {problem}{S.R}")
+                print(f"  {S.MUTED}╰─ /undo takes back the newest of the rest, one at a time{S.R}")
+        else:
+            print(f"  {S.MUTED}╰─ /undo takes back the newest, one at a time{S.R}")
     print()
     return session_id
+
+
+def _take_back_files(head: str, ns: int) -> tuple:
+    """Undo what was changed since a rewind point: (how many, why it stopped or "").
+
+    Newest first, through `/undo`'s own path - an AI commit made since `head`,
+    or a checkpoint taken since `ns` - so each refusal `/undo` makes (a file
+    changed since, a commit that is not ours) stops it here too, with the
+    rest left in place rather than overwritten.
+    """
+    ours = {commit["sha"] for commit in git_ops.ai_commits_since(head)}
+    undone = 0
+    for _ in range(len(ours) + checkpoint.taken_since(ns)):
+        if _undo_from_checkpoint():
+            if not checkpoint.taken_since(ns):
+                break
+            ok, message = checkpoint.undo_last()
+        else:
+            if git_ops.last_ai_commit()[0] not in ours:
+                if ours & {c["sha"] for c in git_ops.ai_commits_since(head)}:
+                    return undone, ("A commit that is not from those turns is on top of "
+                                    "theirs, so the rest are left as they are.")
+                break
+            ok, message = git_ops.undo_last()
+        if not ok:
+            return undone, message
+        undone += 1
+    return undone, ""
 
 
 _CODE_BLOCK = re.compile(r"^```[^\n`]*\n(.*?)\n?^```", re.M | re.S)

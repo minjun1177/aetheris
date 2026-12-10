@@ -42,6 +42,10 @@ own, and out to a package of its own only when someone needs it there.
   at once, the report when it ends, through the same `b1` jobs, `/tasks`,
   `read_background` and `end_process` as a background command. It cannot ask
   anything, so a call that needs approval is refused to it.
+- **`/rewind` can take the files back too.** When the turns it takes back
+  changed files, it lists them and asks; `y` undoes their AI commits and
+  snapshots newest first through `/undo`'s own checks, stopping at a file
+  changed since or a commit that is not theirs.
 - **A sub-agent's model is its own.** One on another model used to switch the
   session's provider and model for as long as it ran; it now runs on an
   instance of its own. The sub-agent depth, the per-call "allowed" flag, a

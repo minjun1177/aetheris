@@ -62,5 +62,5 @@ keyless multi-source web search.
 
 1. [x] Sub-agents in parallel (several in one reply) and in the background (`background`); read-only local tools stay sequential - they are fast, and their approvals and spinner are not thread-safe
 2. [ ] Keep structured tool history for native providers
-3. [ ] `/rewind` that restores files together with the conversation
+3. [x] `/rewind` that restores files together with the conversation (asked after the turns are chosen)
 4. [ ] Deliver what is typed during a turn to that turn

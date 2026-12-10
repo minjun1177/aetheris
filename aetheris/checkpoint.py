@@ -128,6 +128,12 @@ def available() -> int:
     return len(_entries(mine=True))
 
 
+def taken_since(ns: int) -> int:
+    """How many of this session's checkpoints were taken at or after `ns`."""
+    return sum(1 for entry in _entries(mine=True)
+               if int(os.path.basename(entry).split("-")[0]) >= ns)
+
+
 def newest_head() -> str | None:
     """The commit this session's newest checkpoint was taken on.
 
