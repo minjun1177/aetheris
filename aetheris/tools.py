@@ -1,9 +1,11 @@
+import contextlib
 import os
 import sys
 import re
 import fnmatch
 import json
 import subprocess
+import threading
 import time
 import shutil
 import hashlib
@@ -3235,7 +3237,7 @@ def handle_read_mcp_resource(uri: str, server_name: str = "") -> str:
 
 
 def handle_spawn_agent(task: str, context: str = "", model: str = "",
-                       isolation: str = "", agent: str = "") -> str:
+                       isolation: str = "", agent: str = "", background="") -> str:
     """Delegate a self-contained job to a fresh agent. See subagent.py.
 
     Approval is asked for here rather than left to the sub-agent's own tool
@@ -3256,10 +3258,13 @@ def handle_spawn_agent(task: str, context: str = "", model: str = "",
         details.append(("isolation", str(isolation).strip()))
     if str(agent or "").strip():
         details.append(("agent", str(agent).strip()))
+    in_background = _truthy(background)
+    if in_background:
+        details.append(("runs", "in the background - it cannot ask you anything"))
     if not _approval_prompt("Hire Sub-agent", details, rule="spawn_agent"):
         return ("[System] The user declined to start a sub-agent. Do this part of "
                 "the work yourself.")
-    return subagent.run(task, context, model, isolation, agent)
+    return subagent.run(task, context, model, isolation, agent, in_background)
 
 
 # ---------------------------------------------------------------------------
@@ -3849,6 +3854,9 @@ def _guard_refusal(function_name: str, arguments: dict) -> str | None:
     return None
 
 
+_CHANGING = threading.RLock()
+
+
 def dispatch_tool(function_name: str, arguments: dict) -> str | None:
     """Run one tool call, and note it in `call_log` when somebody is keeping one."""
     started = time.time()
@@ -3960,57 +3968,65 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
     # so `/undo` can put back the person's uncommitted work rather than the
     # last commit (git_ops.remember_before).
     targets = _target_paths(function_name, arguments)
-    head_before = None
-    if targets and git_ops.enabled() and git_ops.repo_root():
-        git_ops.remember_before(targets)
-        head_before = git_ops.head()
-    # A copy for `/undo` in git mode too: a write git does not commit - an
-    # untracked file deleted, an ignored one edited, no user.name set - had no
-    # way back at all. Dropped again once a commit can take the write back.
-    snapshot = checkpoint.save(targets, function_name)
-    try:
-        # The handler is the only thing that sees a real secret. `arguments` is
-        # what was displayed, is what goes on being displayed, and is what the
-        # conversation keeps - so the expansion lives in a copy and dies with
-        # this call. See vault.py.
-        from aetheris import tui
-        tui.unanswered = False
-        with toolspin.running(function_name, arguments):
-            result = _run_tool(function_name, vault.fill_in(function_name, arguments))
-        if tui.unanswered and isinstance(result, str) and result.startswith("[System] User denied"):
-            # Nobody said no: there was nobody to ask. Said as such, so the
-            # model does not report a refusal the person never made.
-            result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: this is a "
-                      "non-interactive run with no one to approve it, and nothing allows it "
-                      "(--auto-allow or an allow rule in .permissions.json would). Do not "
-                      "retry it; say what it would have done.")
-    except KeyboardInterrupt:
-        # The person stopping a tool is not a tool that went wrong. It belongs
-        # to the turn loop, which knows how to end.
-        _settle_snapshot(snapshot, head_before)
-        raise
-    except Exception as error:
-        # A handler that raises used to escape all the way to `app.cli`, where
-        # the whole turn ended on one line of red with no tool result at all -
-        # so the model was never told, and the conversation lost the thread of
-        # what it had been doing. The same reasoning as the unknown-tool case
-        # below: hand the model the failure and let it correct itself.
-        #
-        # A malformed argument is what actually reaches this. Small models send
-        # `{"filepath": {"path": "x"}}` and `{"content": ["a", "b"]}` often
-        # enough that the handlers coerce what they can, and this is the floor
-        # under everything they cannot.
-        result = (f"[Error] '{function_name}' raised {type(error).__name__}: {error}. "
-                  "Nothing was completed. Check the arguments against the tool's "
-                  "parameters and call it again.")
-    finally:
-        config.POLICY_AUTO_ALLOW = False
-    try:
-        return _after_tool(function_name, arguments, result, pre.context)
-    finally:
-        # After the post_tool hooks: a formatter's rewrite is part of what the
-        # call left, and /undo would otherwise refuse it as someone else's edit.
-        _settle_snapshot(snapshot, head_before)
+    # One change at a time: sub-agents working side by side, or one in the
+    # background, would otherwise interleave their commits and snapshots,
+    # and `/undo` reads those as one history. Reads do not wait.
+    with (_CHANGING if targets else contextlib.nullcontext()):
+        head_before = None
+        if targets and git_ops.enabled() and git_ops.repo_root():
+            git_ops.remember_before(targets)
+            head_before = git_ops.head()
+        # A copy for `/undo` in git mode too: a write git does not commit - an
+        # untracked file deleted, an ignored one edited, no user.name set - had no
+        # way back at all. Dropped again once a commit can take the write back.
+        snapshot = checkpoint.save(targets, function_name)
+        try:
+            # The handler is the only thing that sees a real secret. `arguments` is
+            # what was displayed, is what goes on being displayed, and is what the
+            # conversation keeps - so the expansion lives in a copy and dies with
+            # this call. See vault.py.
+            from aetheris import tui
+            tui.UNANSWERED.set(False)
+            with toolspin.running(function_name, arguments):
+                result = _run_tool(function_name, vault.fill_in(function_name, arguments))
+            if tui.UNANSWERED.get() and isinstance(result, str) and result.startswith("[System] User denied"):
+                # Nobody said no: there was nobody to ask. Said as such, so the
+                # model does not report a refusal the person never made.
+                result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: "
+                          + ("this sub-agent runs in the background, where nobody can be asked, "
+                             "and nothing allows it (an allow rule in .permissions.json or auto "
+                             "mode would). Do not retry it; say in your report what it would "
+                             "have done." if config.UNATTENDED else
+                             "this is a non-interactive run with no one to approve it, and nothing "
+                             "allows it (--auto-allow or an allow rule in .permissions.json would). "
+                             "Do not retry it; say what it would have done."))
+        except KeyboardInterrupt:
+            # The person stopping a tool is not a tool that went wrong. It belongs
+            # to the turn loop, which knows how to end.
+            _settle_snapshot(snapshot, head_before)
+            raise
+        except Exception as error:
+            # A handler that raises used to escape all the way to `app.cli`, where
+            # the whole turn ended on one line of red with no tool result at all -
+            # so the model was never told, and the conversation lost the thread of
+            # what it had been doing. The same reasoning as the unknown-tool case
+            # below: hand the model the failure and let it correct itself.
+            #
+            # A malformed argument is what actually reaches this. Small models send
+            # `{"filepath": {"path": "x"}}` and `{"content": ["a", "b"]}` often
+            # enough that the handlers coerce what they can, and this is the floor
+            # under everything they cannot.
+            result = (f"[Error] '{function_name}' raised {type(error).__name__}: {error}. "
+                      "Nothing was completed. Check the arguments against the tool's "
+                      "parameters and call it again.")
+        finally:
+            config.POLICY_AUTO_ALLOW = False
+        try:
+            return _after_tool(function_name, arguments, result, pre.context)
+        finally:
+            # After the post_tool hooks: a formatter's rewrite is part of what the
+            # call left, and /undo would otherwise refuse it as someone else's edit.
+            _settle_snapshot(snapshot, head_before)
 
 
 def _settle_snapshot(snapshot: str, head_before) -> None:

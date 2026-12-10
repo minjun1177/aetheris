@@ -196,6 +196,132 @@ check("spawn_agent dispatches to the sub-agent", routed.strip() == "Nothing to d
 check("spawn_agent is in the registry", toolspec.get("spawn_agent") is not None)
 check("and has a handler", "spawn_agent" in tools._handlers())
 
+print("\n--- a sub-agent's model is its own ---")
+saved_state, saved_active = providers._state, providers._active
+main = providers.OllamaProvider({"model": "main-m"})
+providers._active = main
+try:
+    own = providers.for_agent("other-m")
+    check("it runs on the model it was given", own.model == "other-m", own.model)
+    check("and the session's provider and model do not move",
+          providers.current() is main and main.model == "main-m"
+          and main.settings == {"model": "main-m"})
+    check("no model means the session's own provider", providers.for_agent("") is main)
+finally:
+    providers._state, providers._active = saved_state, saved_active
+
+
+import asyncio
+import threading
+from aetheris import background, llm_client
+
+
+class Together(providers.Provider):
+    """The main loop hires two sub-agents in one reply; each sub-agent waits for
+    the other to have started before it answers, so a run one after the other
+    breaks the barrier instead of passing."""
+    name = "together"
+    label = "Together"
+    needs_key = False
+
+    def __init__(self):
+        super().__init__({"model": "together-1"})
+        self.barrier = threading.Barrier(2, timeout=5)
+        self.main_turns = 0
+        self.depths = []
+
+    def ready(self):
+        return ""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        if "You are a sub-agent" in messages[0]["content"]:
+            self.depths.append(config.SUBAGENT_DEPTH)
+            task = messages[1]["content"].split("### YOUR TASK\n")[1].split("\n")[0]
+            try:
+                await asyncio.to_thread(self.barrier.wait)
+                reply = f"report {task}: together"
+            except threading.BrokenBarrierError:
+                reply = f"report {task}: one after the other"
+        else:
+            self.main_turns += 1
+            reply = ('<tool_call>{"name": "spawn_agent", "arguments": {"task": "A"}}</tool_call>\n'
+                     '<tool_call>{"name": "spawn_agent", "arguments": {"task": "B"}}</tool_call>'
+                     if self.main_turns == 1 else "both reported.")
+        yield {"text": reply}
+        yield {"done": True, "prompt_tokens": 1, "completion_tokens": 1,
+               "total_seconds": 0.0, "eval_seconds": 0.0}
+
+
+print("\n--- sub-agents hired in one reply work at the same time ---")
+saved_state, saved_active = providers._state, providers._active
+both = Together()
+providers._active = both
+config.NATIVE_TOOLS = False
+history = [{"role": "system", "content": "main"}, {"role": "user", "content": "go"}]
+quiet, real = io.StringIO(), sys.stdout
+sys.stdout = quiet
+try:
+    answer = asyncio.run(llm_client.chat_turn(history))
+finally:
+    sys.stdout = real
+    providers._state, providers._active = saved_state, saved_active
+results = [m["content"] for m in history if m["content"].startswith("[Tool Result for 'spawn_agent']")]
+check("both ran at once", len(results) == 2 and all("together" in r for r in results), str(results)[:160])
+check("and their reports come back in the order they were asked for",
+      "report A" in results[0] and "report B" in results[1], str(results)[:160])
+check("each ran as a sub-agent", both.depths == [1, 1], str(both.depths))
+check("the turn goes on to its answer", answer.strip() == "both reported.", repr(answer))
+check("and the main loop is back at depth 0, unquiet",
+      config.SUBAGENT_DEPTH == 0 and not config.SUBAGENT_QUIET)
+
+
+class Background(Scripted):
+    """A sub-agent that tries a command, then reports what came back."""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        self.seen.append([dict(m) for m in messages])
+        self.during = (config.SUBAGENT_DEPTH, config.UNATTENDED, providers.current() is self)
+        if len(self.seen) == 1:
+            reply = '<tool_call>{"name": "run_cmd", "arguments": {"command": "echo hi"}}</tool_call>'
+        else:
+            reply = "background report."
+        yield {"text": reply}
+        yield {"done": True, "prompt_tokens": 1, "completion_tokens": 1,
+               "total_seconds": 0.0, "eval_seconds": 0.0}
+
+
+print("\n--- a sub-agent in the background ---")
+saved_state, saved_active = providers._state, providers._active
+bg = Background([])
+providers._active = bg
+config.AUTO_ALLOW = False
+quiet, real = io.StringIO(), sys.stdout
+sys.stdout = quiet
+try:
+    started = subagent.run("look around", background=True)
+    job_id = re.search(r"job (b\d+)", started).group(1)
+    job = background.get(job_id)
+    check("it returns at once with a job id", job is not None and "background as job" in started,
+          started[:90])
+    check("the conversation stays itself meanwhile",
+          config.SUBAGENT_DEPTH == 0 and not config.UNATTENDED)
+    job.wait(10)
+    ended = background.take_finished()
+finally:
+    sys.stdout = real
+    config.AUTO_ALLOW = True
+    providers._state, providers._active = saved_state, saved_active
+check("it ends with its report, handed out once", [j.id for j in ended] == [job_id]
+      and "background report." in background.note(ended), background.note(ended)[:120])
+check("it ran as an unattended sub-agent on its own provider", bg.during == (1, True, True),
+      str(bg.during))
+refused = [m["content"] for m in bg.seen[1] if "[Tool Result for 'run_cmd']" in m["content"]]
+check("and a call that needs approval was refused, saying why",
+      refused and "nobody can be asked" in refused[0], str(refused)[:160])
+check("nothing it did was drawn", "echo hi" not in quiet.getvalue(), quiet.getvalue()[-200:])
+check("a worktree job is not sent to the background",
+      "cannot run in the background" in subagent.run("x", isolation="worktree", background=True))
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:

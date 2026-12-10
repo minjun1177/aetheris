@@ -32,6 +32,24 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
+## Unreleased
+
+- **Sub-agents side by side.** Two or more `spawn_agent` calls in one reply
+  run at the same time and report back in the order they were asked for. Their
+  streams are not drawn; approval questions reach you one at a time, and their
+  file changes take turns so `/undo` still reads one history.
+- **Sub-agents in the background.** `spawn_agent` takes `background`: a job id
+  at once, the report when it ends, through the same `b1` jobs, `/tasks`,
+  `read_background` and `end_process` as a background command. It cannot ask
+  anything, so a call that needs approval is refused to it.
+- **A sub-agent's model is its own.** One on another model used to switch the
+  session's provider and model for as long as it ran; it now runs on an
+  instance of its own. The sub-agent depth, the per-call "allowed" flag, a
+  question nobody answered and the pictures waiting to be shown are kept per
+  agent rather than per process, so one agent's state cannot leak into another.
+
+---
+
 ## 1.4.0 - 2026-12-06
 
 - **Claude Code's hooks run here.** A `"hooks"` object in

@@ -34,6 +34,7 @@ sending it would fail further away from the person who could fix it.
 import base64
 import io
 import os
+import threading
 
 from aetheris import config
 
@@ -208,21 +209,25 @@ def describe(path: str) -> str:
 # attaches it to the tool-result message it is about to append - the same
 # arrangement `verify` uses for a check it wants run after the turn.
 
-_pending: list = []
+# Per thread: two sub-agents looking at pictures at once must each get their own
+# on their own next result, not one of them both.
+_pending: dict = {}
+
+
+def _mine() -> list:
+    return _pending.setdefault(threading.get_ident(), [])
 
 
 def want(path: str) -> None:
     """Ask for `path` to ride along on the next tool result."""
-    if path not in _pending:
-        _pending.append(path)
+    if path not in _mine():
+        _mine().append(path)
 
 
 def take_pending() -> list:
     """Every path asked for since the last call, and forget them."""
-    taken = list(_pending)
-    _pending.clear()
-    return taken
+    return _pending.pop(threading.get_ident(), [])
 
 
 def forget_pending() -> None:
-    _pending.clear()
+    _pending.pop(threading.get_ident(), None)

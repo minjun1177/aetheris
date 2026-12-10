@@ -138,6 +138,50 @@ class Job:
     def wait(self, timeout: float = None) -> bool:
         return self._done.wait(timeout)
 
+    def kill(self) -> None:
+        shell_session.kill_process_tree(self.session.process)
+
+
+class AgentJob(Job):
+    """A sub-agent working while the conversation goes on (`spawn_agent` with
+    `background`). The same face as a command's job - an id, a state, an end
+    the model is told about - so `/tasks`, `read_background` and `end_process`
+    serve both. Its output is its report, once it has one.
+    """
+
+    def __init__(self, label: str):
+        self.id = f"b{next(_counter)}"
+        self.command = label
+        self.started = time.time()
+        self.ended_at = 0.0
+        self.code = None
+        self.stopped = False
+        self.reported = False
+        self._text = ""
+        self._dropped = 0
+        self._read_to = 0
+        self._done = threading.Event()
+        self.cancel = threading.Event()     # the sub-agent stops at its next turn
+
+    def finish(self, report: str, failed: bool = False) -> None:
+        with _lock:
+            self._text = report
+        self.code = 1 if failed else 0
+        self.ended_at = time.time()
+        self._done.set()
+
+    def kill(self) -> None:
+        self.cancel.set()
+
+
+def adopt(job: "Job") -> "Job":
+    """Track a job started elsewhere. Raises RuntimeError when full."""
+    limit = max(1, int(_cfg("BACKGROUND_MAX_JOBS")))
+    if len(running()) >= limit:
+        raise RuntimeError(f"{limit} background jobs are already running")
+    _jobs[job.id] = job
+    return job
+
 
 def _took(seconds: float) -> str:
     seconds = int(seconds)
@@ -189,7 +233,7 @@ def stop(job_id: str) -> "Job | None":
     if job.running:
         job.stopped = True
         job.reported = True         # stopped on purpose: nothing to be told about
-        shell_session.kill_process_tree(job.session.process)
+        job.kill()
         job.wait(5)
     return job
 
@@ -232,7 +276,7 @@ def shutdown() -> None:
     for job in list(_jobs.values()):
         if job.running:
             job.stopped = True
-            shell_session.kill_process_tree(job.session.process)
+            job.kill()
 
 
 atexit.register(shutdown)

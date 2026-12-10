@@ -1,9 +1,11 @@
 import contextlib
+import contextvars
 import os
 import re
 import sys
 import subprocess
 import textwrap
+import threading
 from aetheris import config
 from aetheris.config import S, tw, th, _hr
 from aetheris.session import load_memory, list_sessions
@@ -793,10 +795,17 @@ _DIFFED_KEYS = {"content", "old_content", "new_content", "edits"}
 
 # Set when a question got no answer because input is closed (`-p`, a pipe):
 # the tool's "User denied" is then nobody's decision, and the model is told so.
-unanswered = False
+# Per context, so a background sub-agent's refusal is not read as the main loop's.
+UNANSWERED = contextvars.ContextVar("aetheris_unanswered", default=False)
+
+# One question on the screen at a time: sub-agents working side by side each
+# ask from their own thread, and two `input()`s at once would split the answer.
+_ASKING = threading.RLock()
 
 
 def _fmt_tool_call(name: str, arguments: dict):
+    if config.SUBAGENT_QUIET:        # one of several at once: its calls are its own
+        return
     transcript.call(name, arguments)
     print()
     print(f"  {S.INFO}▸{S.R} {S.BOLD}{name}{S.R}")
@@ -841,6 +850,8 @@ def _fmt_tool_result(name: str, result: str, max_lines: int | None = None):
     `max_lines` is for the person's own `!` command, whose output they asked
     for and mostly glance at; Ctrl+O shows all of it either way.
     """
+    if config.SUBAGENT_QUIET:
+        return
     transcript.result(name, result)
     max_preview = 600
     if max_lines is not None:
@@ -1460,8 +1471,7 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
                     ".permissions.json lets it through."
                     if isinstance(sys.stdout, config.HeadlessOutput) else "")
             print(f"  {S.WARN}⚠ No answer - input is closed, so that is a no.{hint}{S.R}")
-            global unanswered
-            unanswered = True
+            UNANSWERED.set(True)
             return None
         # `input` writes its prompt and the terminal echoes the answer, neither
         # through `sys.stdout`: the row they left is told to `screen` by hand.
@@ -1478,7 +1488,12 @@ def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: st
     # A permission rule already said yes, or /automode is on.
     if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
         return True
-    with config.speaking():          # under -p the box is all that is shown
+    if config.UNATTENDED:
+        # A background sub-agent: the prompt box belongs to the conversation,
+        # so there is nobody to ask, and that is a no.
+        UNANSWERED.set(True)
+        return False
+    with _ASKING, config.speaking():     # under -p the box is all that is shown
         return _ask_approval(action_label, details, rule, **extra)
 
 

@@ -18,7 +18,7 @@ project directory - that is a place people commit from.
 """
 
 import asyncio
-import contextlib
+import contextvars
 import json
 import os
 import re
@@ -1553,6 +1553,8 @@ PROVIDERS = {p.name: p for p in
 
 _state: dict = {}
 _active: Provider | None = None
+# A sub-agent's provider, for its context only (`for_agent`, `current`).
+BOUND = contextvars.ContextVar("aetheris_provider", default=None)
 
 
 def load_state(force: bool = False) -> dict:
@@ -1679,36 +1681,6 @@ def child_environment() -> dict:
     return environment
 
 
-@contextlib.contextmanager
-def using_model(model: str):
-    """Run a block against a different model on the current provider.
-
-    Both places a model can be named have to move together: the provider's own
-    saved setting, which wins, and `config.MODEL`, which the display and the
-    session file read. Restoring is in a `finally` because a sub-agent that
-    raises must not leave the assistant talking to the wrong model.
-    """
-    from aetheris import config
-    provider = current()
-    settings = settings_for(provider.name)
-    had = "model" in settings
-    previous_setting = settings.get("model")
-    previous_config = config.MODEL
-    try:
-        if model:
-            settings["model"] = model
-            config.MODEL = model
-        yield current()
-    finally:
-        if model:
-            if had:
-                settings["model"] = previous_setting
-            else:
-                settings.pop("model", None)
-            config.MODEL = previous_config
-            _active_cache_clear()
-
-
 def split_model(spec: str) -> tuple:
     """("anthropic", "claude-haiku-5-5") for "anthropic:claude-haiku-5-5".
 
@@ -1723,24 +1695,25 @@ def split_model(spec: str) -> tuple:
     return "", spec
 
 
-@contextlib.contextmanager
-def using_agent_model(spec: str):
-    """`using_model`, for a spec that may name another provider: `spawn_agent`'s `model`.
+def for_agent(spec: str) -> "Provider":
+    """The provider a sub-agent runs on, for `spawn_agent`'s `model`.
 
-    Another provider is built from a copy of its saved settings with the model
-    put in, so nothing saved changes, and checked with `ready()` before
-    anything is sent - a missing key is a sentence for the hiring model, not a
+    Its own instance, bound to the sub-agent's context with `BOUND`, so nothing
+    the conversation uses moves: a sub-agent on another model, running beside
+    others or in the background, used to swap the session's provider and model
+    for as long as it ran. Another provider is built from a copy of its saved
+    settings with the model put in, and checked with `ready()` before anything
+    is sent - a missing key is a sentence for the hiring model, not a
     sub-agent that dies on its first request. A provider that runs its own
     agent loop (Attacca) cannot be one: there is no local loop to run.
     Raises ValueError with the reason.
     """
-    from aetheris import config
-    global _active
     name, model = split_model(spec)
-    if not name or name == current().name:
-        with using_model(model) as provider:
-            yield provider
-        return
+    base = current()
+    if not name or name == base.name:
+        if not model or model == base.model:
+            return base
+        return type(base)({**base.settings, "model": model})
     factory = PROVIDERS[name]
     if factory.drives_turns:
         raise ValueError(f"{factory.label} runs its own agent loop, so a sub-agent "
@@ -1749,12 +1722,7 @@ def using_agent_model(spec: str):
     problem = provider.ready()
     if problem:
         raise ValueError(f"{factory.label} cannot run the sub-agent: {problem}")
-    previous, previous_model = _active, config.MODEL
-    _active, config.MODEL = provider, model
-    try:
-        yield provider
-    finally:
-        _active, config.MODEL = previous, previous_model
+    return provider
 
 
 def _active_cache_clear() -> None:
@@ -1801,8 +1769,13 @@ def forget_key(name: str) -> tuple:
 
 
 def current() -> Provider:
-    """The provider in use. Falls back to Ollama, which needs no account."""
+    """The provider in use. Falls back to Ollama, which needs no account.
+
+    A sub-agent's own provider (`for_agent`) when this context is one."""
     global _active
+    bound = BOUND.get()
+    if bound is not None:
+        return bound
     if _active is None:
         _active = build(load_state().get("active", "ollama")) or OllamaProvider({})
     return _active

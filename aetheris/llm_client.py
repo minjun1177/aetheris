@@ -8,7 +8,9 @@ import sys
 import re
 import json
 import asyncio
+import contextvars
 import itertools
+import threading
 import time
 import random
 from aetheris import config
@@ -157,6 +159,8 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     `calls_out` as the same `(name, arguments)` pairs. Everything downstream -
     dispatch, display, history, session files - sees no difference.
     """
+    if config.SUBAGENT_QUIET:
+        return await _collect_reply(messages, tools, calls_out)
 
     # What the spinner says: thinking, until a tool call starts to arrive and
     # it can say which (`toolspin.partial_call`), or a retry is waited out.
@@ -548,6 +552,36 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
                     turns[-1] if turns else None)
         
     return full_text
+
+
+async def _collect_reply(messages: list[dict], tools: list | None,
+                         calls_out: list | None) -> str:
+    """`stream_reply` with nothing drawn and nothing put in the transcript.
+
+    For a sub-agent working beside others or in the background: several
+    streams on one screen are none of them readable, and the session's record
+    is the conversation's, not theirs. What it cost still counts in `/usage`.
+    """
+    def open_reply():
+        return (providers.current().stream(messages, tools=tools) if tools
+                else providers.current().stream(messages))
+
+    text, prompt_tokens, completion_tokens, cached = "", 0, 0, 0
+    async for chunk in providers.stream_with_retry(open_reply, lambda *_: None):
+        text += chunk.get("text", "") or ""
+        call = chunk.get("tool_call")
+        if call is not None and calls_out is not None:
+            calls_out.append(call)
+        if chunk.get("done"):
+            prompt_tokens = chunk.get("prompt_tokens", 0)
+            completion_tokens = chunk.get("completion_tokens", 0)
+            cached = chunk.get("cached_tokens", 0) or 0
+    if prompt_tokens or completion_tokens:
+        config.token_history.append({"prompt": prompt_tokens,
+                                     "completion": completion_tokens,
+                                     "cached": cached, "turn": config.turn_index})
+    context.observe_usage(messages, prompt_tokens)
+    return text
 
 
 _CLOSERS = {"{": "}", "[": "]"}
@@ -1112,6 +1146,58 @@ async def side_question(messages: list[dict], question: str,
     return re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", text, flags=re.DOTALL).strip()
 
 
+def _hired_together(parsed: list) -> list:
+    """Indexes of the reply's `spawn_agent` calls that may run at the same time.
+
+    Two or more, or none. One in its own worktree moves the process's working
+    directory, so it runs alone, in turn; one sent to the background already
+    returns at once.
+    """
+    picked = [i for i, (name, arguments) in enumerate(parsed)
+              if name == "spawn_agent" and isinstance(arguments, dict)
+              and NATIVE_ERROR not in arguments
+              and str(arguments.get("isolation") or "").strip().lower() != "worktree"
+              and not _tools._truthy(arguments.get("background"))]
+    return picked if len(picked) > 1 else []
+
+
+def _side_by_side(parsed: list, picked: list) -> dict:
+    """Run the sub-agents at `picked` at once, and wait for all of them.
+
+    Each in its own thread and context, quiet: their streams would be one
+    unreadable screen, so the sidebar says who is working and each result is
+    shown in order when all are in. Approval questions still reach the person,
+    one at a time (`tui._ASKING`), and file changes take turns
+    (`tools._CHANGING`). Ctrl+C asks every one to stop at its next turn.
+    """
+    for index in picked:
+        _fmt_tool_call(*parsed[index])
+    print(f"  {S.PURPLE}◆ {len(picked)} sub-agents working at the same time{S.R}")
+    results: dict = {}
+    stop = threading.Event()
+
+    def one(index):
+        config.SUBAGENT_QUIET = True
+        from aetheris import subagent
+        subagent.CANCEL.set(stop)
+        try:
+            results[index] = dispatch_tool(*parsed[index])
+        except BaseException as error:      # a thread has nobody to raise to
+            results[index] = f"[Error] The sub-agent stopped: {error}"
+
+    threads = [threading.Thread(target=contextvars.copy_context().run, args=(one, index),
+                                name="subagent-together", daemon=True) for index in picked]
+    for thread in threads:
+        thread.start()
+    try:
+        for thread in threads:
+            thread.join()
+    except KeyboardInterrupt:
+        stop.set()
+        raise
+    return results
+
+
 async def chat_turn(messages: list[dict]) -> str:
     call_count = 0
     parse_failures = 0
@@ -1270,7 +1356,9 @@ async def chat_turn(messages: list[dict]) -> str:
         parse_failures = 0
 
         stop_after_tools = False
-        for function_name, arguments in parsed:
+        together = _hired_together(parsed)
+        ahead = _side_by_side(parsed, together) if together else {}
+        for index, (function_name, arguments) in enumerate(parsed):
             if NATIVE_ERROR in arguments:
                 tool_result = (f"[Error] Your call to '{function_name}' could not be "
                                f"read: {arguments[NATIVE_ERROR]}. Nothing was run. "
@@ -1280,8 +1368,11 @@ async def chat_turn(messages: list[dict]) -> str:
                                  f"[Tool Result for '{function_name}']:\n{tool_result}"})
                 call_count += 1
                 continue
-            tool_result = guard.screen(function_name, arguments)
-            if tool_result is not None:
+            tool_result = None if index in ahead else guard.screen(function_name, arguments)
+            if index in ahead:
+                # Already run, beside the reply's other sub-agents.
+                tool_result = guard.note(function_name, arguments, ahead[index])
+            elif tool_result is not None:
                 _fmt_tool_call(function_name, arguments)
                 print(f"  {S.MUTED}✗ not run: the same call a {MAX_SAME_CALL + 1}th "
                       f"time, with nothing written since{S.R}")

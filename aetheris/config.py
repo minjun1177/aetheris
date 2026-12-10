@@ -4,12 +4,15 @@
 # them missing stopped the whole program from starting - `config` is the base of
 # the import graph (ARCHITECTURE 5.2). A machine with no `bs4` could not open a
 # chat window, let alone search.
+import contextvars
 import json
 import math
 import os
 import platform
 import re
 import shutil
+import sys
+import types
 import unicodedata
 
 from aetheris import atomic
@@ -498,7 +501,6 @@ ADDED_DIRS: list = []
 
 SUBAGENT_MAX_TURNS = 12
 SUBAGENT_MAX_DEPTH = 1
-SUBAGENT_DEPTH = 0              # how deep we currently are; not a user setting
 # The models `spawn_agent` may be pointed at, named in the system prompt so the
 # assistant can choose one for the job: "provider:model" reaches another
 # provider ("ollama:qwen3:4b", "anthropic:claude-haiku-5-5"), a bare name is a
@@ -545,7 +547,6 @@ KEYRING_ENABLED = True
 # Rules live in .permissions.json / ~/.aetheris/permissions.json. Empty rules
 # behave exactly as before: the approval prompt decides.
 PERMISSIONS_ENABLED = True
-POLICY_AUTO_ALLOW = False       # set per call by dispatch_tool; not a user setting
 
 # --- the agent channel -------------------------------------------------------
 # Several harnesses run in one project at once, and without this none of them
@@ -1101,6 +1102,7 @@ _NOT_A_SETTING = frozenset({
     "MODEL", "SESSION_TITLE", "CUSTOM_PERSONA",
     # Live state that happens to be spelled in capitals.
     "LOADED_SKILLS", "TODOS", "POLICY_AUTO_ALLOW", "DEEPTHINK_READONLY", "SUBAGENT_DEPTH",
+    "SUBAGENT_QUIET", "UNATTENDED",
     "TDD_LOCK", "LOADED_MCP_SERVERS", "ATTACCA_SESSION", "ATTACCA_CURSOR",
     "ATTACCA_JOB", "ADDED_DIRS",
     # Where the person's own files live. `AETHERIS_HOME` moves all of them
@@ -1329,3 +1331,33 @@ def load_saved_settings() -> list:
 _DEFAULTS = settable()
 SETTINGS_PROBLEMS: list = []
 SETTINGS_APPLIED = load_saved_settings()
+
+
+# --- per-agent state -----------------------------------------------------------
+# Live state that belongs to the agent doing the work, not to the process. Two
+# sub-agents run at once, or one in the background while the conversation goes
+# on, and each needs its own: a depth of 1 read by the main loop would make it
+# act as a sub-agent, and an allow rule's "yes" set by one thread would let
+# another thread's call through unasked. A context variable per name, read and
+# written as an attribute of this module like everything else; a thread
+# started with `contextvars.copy_context().run` begins with its parent's values.
+_PER_AGENT = {
+    "SUBAGENT_DEPTH": 0,          # how deep we currently are
+    "POLICY_AUTO_ALLOW": False,   # set per call by dispatch_tool
+    "SUBAGENT_QUIET": False,      # a sub-agent beside others: its stream is not drawn
+    "UNATTENDED": False,          # nobody can be asked: an approval is a refusal
+}
+
+
+def _per_agent(name: str, default) -> property:
+    var = contextvars.ContextVar(f"aetheris_{name.lower()}", default=default)
+    return property(lambda _module: var.get(), lambda _module, value: var.set(value))
+
+
+class _Config(types.ModuleType):
+    pass
+
+
+for _name, _default in _PER_AGENT.items():
+    setattr(_Config, _name, _per_agent(_name, _default))
+sys.modules[__name__].__class__ = _Config

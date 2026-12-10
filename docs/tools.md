@@ -373,11 +373,30 @@ Allow it permanently with an `allow` rule for `spawn_agent`.
 **Which model.** The hiring model chooses, with `model`. A bare name is a model of
 the provider in use (`qwen3:8b`); `provider:model` runs the job on another
 provider for its length (`anthropic:claude-haiku-5-5`, `ollama:qwen3:4b`) without
-changing anything saved. A provider that cannot be used - no key, no model - is
+changing anything saved, or the model the conversation itself is on. A provider that cannot be used - no key, no model - is
 refused before the first request, and the model is told why. List the models it
 may pick from in `SUBAGENT_MODELS` (`/set SUBAGENT_MODELS ollama:qwen3:4b,anthropic:claude-haiku-5-5`)
 and they are named in the system prompt, with when to choose a small one and when
 a strong one.
+
+**Several at once.** Two or more `spawn_agent` calls in one reply run at the same
+time, each in its own thread, and their reports come back in the order they were
+asked for. Their streams are not drawn - several on one screen would be none of
+them readable - so the sidebar says who is working, and each result is shown when
+all are in. Approval questions still reach you, one at a time, and their file
+changes take turns, so their commits and `/undo` stay one history. Ctrl+C asks
+every one of them to stop at its next turn. One with `isolation="worktree"` runs
+on its own, after the others, because it moves the working directory.
+
+**In the background.** With `background` true it returns at once with a job id -
+`b1`, like a background command - and the conversation carries on. The model is
+told when it ends, with its report: mid-turn, at the start of the next one, or at
+an idle prompt by a turn of its own (`BACKGROUND_WAKE`). `read_background` says
+whether it is done, `end_process` and `/tasks stop` stop it at its next turn,
+and it counts toward `BACKGROUND_MAX_JOBS`. Nobody can be asked anything from the
+background, so a call of its own that needs approval is refused to it - an allow
+rule or auto mode lets it through - and nothing it does is drawn. It cannot have
+a worktree of its own, and a worktree job is not started while one is working.
 
 **A worktree of its own.** With `isolation="worktree"` the sub-agent works in a
 git worktree: a new branch `aetheris/agent-<time>` from the last commit, checked

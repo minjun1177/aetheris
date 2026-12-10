@@ -224,7 +224,9 @@ check("an unknown agent name is an error naming the choices",
 
 seen_model = []
 real = subagent._run_off_thread
-subagent._run_off_thread = lambda task, context, depth, model, *rest: (seen_model.append(model), "ok")[1]
+subagent._run_off_thread = lambda task, context, depth, provider, *rest: (
+    seen_model.append((provider.name, provider.model)), "ok")[1]
+current = (providers.current().name, providers.current().model)
 try:
     write(os.path.join(U_AET, "pinned.md"), agent_file("pinned", model="ollama:qwen3:4b"))
     write(os.path.join(U_AET, "inh.md"), agent_file("inh", model="inherit"))
@@ -235,15 +237,17 @@ try:
         subagent.run("t")
 finally:
     subagent._run_off_thread = real
-check("the agent's model is used", seen_model[0] == "ollama:qwen3:4b", str(seen_model))
-check("an explicit model wins", seen_model[1] == "ollama:other")
-check("inherit means the current model", seen_model[2] in ("", here))
-check("no agent, no change", seen_model[3] == "")
+check("the agent's model is used", seen_model[0] == ("ollama", "qwen3:4b"), str(seen_model))
+check("an explicit model wins", seen_model[1] == ("ollama", "other"))
+check("inherit means the current model", seen_model[2] == current)
+check("no agent, no change", seen_model[3] == current)
+check("and the session's own model never moved",
+      (providers.current().name, providers.current().model) == current)
 
 print("\n--- the tool handler and /agents defined ---")
 seen_agent = []
 real_run = subagent.run
-subagent.run = lambda task, context="", model="", isolation="", agent="": seen_agent.append(agent) or "ok"
+subagent.run = lambda task, context="", model="", isolation="", agent="", background=False: seen_agent.append(agent) or "ok"
 try:
     with contextlib.redirect_stdout(io.StringIO()):
         tools.handle_spawn_agent("t", agent="ro")

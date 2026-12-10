@@ -145,6 +145,10 @@ to *all* tools belongs here and nowhere else.
    a different harness in this project is in the middle of changing (§8).
 5. **Permission rules** — `deny` returns without reaching the handler; `allow`
    sets `config.POLICY_AUTO_ALLOW` so the handler's approval prompt passes.
+   That flag, `SUBAGENT_DEPTH`, `SUBAGENT_QUIET` and `UNATTENDED` are context
+   variables (`config._PER_AGENT`), so sub-agents running side by side or in
+   the background each read their own; a call that writes files holds
+   `tools._CHANGING` from its snapshot to its commit.
    Then the person's `pre_tool` hooks (`hooks.py`): one that exits non-zero
    refuses the call with `[System]` before any approval prompt is drawn.
 6. **Run** — `_run_tool` looks the name up in `toolspec`, binds the arguments
@@ -681,7 +685,7 @@ app.py            the loop, slash commands, session lifecycle
 | `deepthink.py` | Stage list, stage instructions, stage gating, when the chain repeats | Tool logic |
 | `subagent.py` | The sub-agent's own loop and prompt, the model it runs on, the `SUBAGENT_MODELS` block | A second protocol |
 | `worktree.py` | Making the worktree and branch an isolated sub-agent works in, and putting it away: the branch kept only when something is on it | Running the sub-agent - `subagent.run` moves the working directory there and back |
-| `background.py` | Jobs `run_cmd` started with `background`: draining their output, their state, and the queue of ended ones the model has yet to hear about (`take_finished`) | When the model hears it - `chat_turn` mid-turn, `app` at the prompt |
+| `background.py` | Jobs `run_cmd` and `spawn_agent` started with `background` (`Job`, `AgentJob`): draining their output, their state, and the queue of ended ones the model has yet to hear about (`take_finished`) | When the model hears it - `chat_turn` mid-turn, `app` at the prompt |
 | `scheduler.py` | The `/loop` and `/schedule` tasks: reading an interval or a time, what is due, and moving a loop on. Stdlib only, importing nothing local | Typing the line - `app._maybe_task_turn` does, only into an empty prompt |
 | `git_ops.py` | Commit, undo, diff. Never raises | Anything not about git |
 | `verify.py` | Which check a project declares, running it, and the wording of a failure | When to run it or how many times - that is `chat_turn` |

@@ -26,6 +26,7 @@ delegated precisely so they would not have to watch it.
 """
 
 import asyncio
+import contextvars
 import os
 import threading
 import time
@@ -128,8 +129,13 @@ def brief(task: str, context: str = "") -> str:
 # the loop
 # ---------------------------------------------------------------------------
 
+# Set by whoever starts sub-agents it may have to stop - `llm_client` for the
+# ones hired side by side - and read when one is started in this context.
+CANCEL = contextvars.ContextVar("aetheris_subagent_cancel", default=None)
+
+
 async def _work(task: str, context: str, depth: int, persona: str = "",
-                allowed: list | None = None) -> str:
+                allowed: list | None = None, cancel=None) -> str:
     # Imported here because `tools` imports this module to reach `run`, and at
     # module level that would close a circle.
     from aetheris.llm_client import (stream_reply, parse_tool_calls, strip_thinking,
@@ -154,6 +160,9 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
         schemas = [s for s in schemas if s["name"] in allowed]
 
     for turn in range(budget):
+        if cancel is not None and cancel.is_set():
+            return ((last.strip() + "\n\n") if last.strip() else "") + \
+                "[The sub-agent was stopped before it finished.]"
         calls: list = []
         reply = await stream_reply(messages, tools=schemas,
                                    calls_out=calls if use_native else None)
@@ -232,7 +241,41 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
     return strip_thinking(reply).strip() or last.strip() or "[No report.]"
 
 
-def _run_off_thread(task: str, context: str, depth: int, model: str,
+def _in_own_context(depth: int, provider, cancel, persona: str, allowed,
+                    task: str, context: str, background: bool = False):
+    """The worker: a sub-agent's loop in a context of its own.
+
+    Copied from the caller's, then given its depth and its provider, so two
+    sub-agents - or one in the background and the conversation itself - each
+    read their own (`config._PER_AGENT`, `providers.BOUND`). One in the
+    background has nobody to ask and nothing on screen: its approvals are
+    refusals, and only its report comes back.
+    """
+    outcome = {}
+
+    def worker():
+        config.SUBAGENT_DEPTH = depth
+        config.POLICY_AUTO_ALLOW = False
+        if background:
+            config.SUBAGENT_QUIET = True
+            config.UNATTENDED = True
+        providers.BOUND.set(provider)
+        try:
+            outcome["value"] = asyncio.run(_work(task, context, depth, persona,
+                                                 allowed, cancel))
+        except BaseException as error:      # reported, never raised into the loop
+            outcome["error"] = error
+
+    return contextvars.copy_context(), worker, outcome
+
+
+def _report(outcome: dict) -> str:
+    if "error" in outcome:
+        return f"[Error] The sub-agent stopped: {outcome['error']}"
+    return outcome.get("value", "[Error] The sub-agent returned nothing.")
+
+
+def _run_off_thread(task: str, context: str, depth: int, provider,
                     persona: str = "", allowed: list | None = None) -> str:
     """Run the sub-agent's loop on its own thread, and wait for it here.
 
@@ -241,43 +284,57 @@ def _run_off_thread(task: str, context: str, depth: int, model: str,
     is already running. A private thread gets a private loop, and blocking this
     thread until it finishes is what every other tool does anyway.
     """
-    outcome = {}
-
-    def worker():
-        try:
-            # `using_agent_model`: a "provider:model" spec reaches another
-            # provider for the length of this job, and one that cannot be used
-            # is refused before the first request rather than on it.
-            with providers.using_agent_model(model):
-                outcome["value"] = asyncio.run(_work(task, context, depth, persona, allowed))
-        except ValueError as refused:
-            outcome["refused"] = str(refused)
-        except BaseException as error:      # reported, never raised into the loop
-            outcome["error"] = error
-
-    thread = threading.Thread(target=worker, name="subagent", daemon=True)
+    ctx, worker, outcome = _in_own_context(depth, provider, CANCEL.get(), persona,
+                                           allowed, task, context)
+    thread = threading.Thread(target=ctx.run, args=(worker,), name="subagent", daemon=True)
     thread.start()
     thread.join()
+    return _report(outcome)
 
-    if "refused" in outcome:
-        return (f"[Error] The sub-agent was not started: {outcome['refused']}. "
-                "Pick another model, or leave 'model' out to use this one.")
-    if "error" in outcome:
-        return f"[Error] The sub-agent stopped: {outcome['error']}"
-    return outcome.get("value", "[Error] The sub-agent returned nothing.")
+
+def _start_in_background(task: str, context: str, depth: int, provider, label: str,
+                         persona: str = "", allowed: list | None = None) -> str:
+    """`spawn_agent` with `background`: started, and handed back as a job id."""
+    from aetheris import background
+    job = background.AgentJob(f"sub-agent: {task.splitlines()[0][:60]}")
+    try:
+        background.adopt(job)
+    except RuntimeError as full:
+        return (f"[Error] Not started: {full}. Stop one with end_process, or run "
+                "this sub-agent without background.")
+    ctx, work, outcome = _in_own_context(depth, provider, job.cancel, persona,
+                                         allowed, task, context, background=True)
+    working = {"model": label, "task": task.splitlines()[0], "since": time.monotonic()}
+
+    def worker():
+        sidebar.RUNNING.append(working)
+        try:
+            work()
+        finally:
+            sidebar.RUNNING.remove(working)
+            job.finish(_report(outcome), failed="error" in outcome)
+
+    threading.Thread(target=ctx.run, args=(worker,), name=f"subagent-{job.id}",
+                     daemon=True).start()
+    return (f"[Success] The sub-agent is working in the background as job {job.id}. "
+            f"You will be told when it ends, with its report. Meanwhile read_background "
+            f"with job '{job.id}' says whether it is done, and end_process with session "
+            f"'{job.id}' stops it. It cannot ask the user anything, so a call that needs "
+            f"approval is refused to it. Carry on with other work.")
 
 
 ISOLATIONS = ("", "none", "worktree")
 
 
 def run(task: str, context: str = "", model: str = "", isolation: str = "",
-        agent: str = "") -> str:
+        agent: str = "", background: bool = False) -> str:
     """The `spawn_agent` tool. Returns the sub-agent's report as the tool result.
 
     `isolation="worktree"` runs it in a git worktree of its own (`worktree.py`):
     the working directory is moved there for the length of the job - the
     assistant's own loop is blocked on this call, so nothing else is working in
-    it meanwhile - and moved back however the job ends.
+    it meanwhile - and moved back however the job ends. `background` returns
+    a job id at once instead (`_start_in_background`).
     """
     task = (task or "").strip()
     if not task:
@@ -305,6 +362,31 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
         return (f"[System] Sub-agents may not hire sub-agents (depth limit {limit}). "
                 "Do this part of the work yourself.")
 
+    try:
+        provider = providers.for_agent(model)
+    except ValueError as refused:
+        return (f"[Error] The sub-agent was not started: {refused}. "
+                "Pick another model, or leave 'model' out to use this one.")
+    label = model or provider.model
+
+    if isolation == "worktree":
+        # The working directory is the process's, and a worktree job moves it:
+        # anything else working meanwhile would find itself in the worktree.
+        from aetheris import background as jobs
+        if background:
+            return ("[Error] A sub-agent in its own worktree cannot run in the "
+                    "background yet. Leave out one of the two.")
+        busy = [j.id for j in jobs.running() if isinstance(j, jobs.AgentJob)]
+        if busy:
+            return (f"[Error] Not started: background sub-agent {', '.join(busy)} is "
+                    "working in this directory, and a worktree job would move it. "
+                    "Wait for it to end, or leave 'isolation' out.")
+
+    if background:
+        _banner("hired", label, task, "", note="in the background")
+        return _start_in_background(task, context, depth + 1, provider, label,
+                                    persona, allowed)
+
     tree = None
     if isolation == "worktree":
         from aetheris import worktree
@@ -315,10 +397,8 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
         context = "\n\n".join(part for part in (worktree.note_for_brief(tree),
                                                    context.strip()) if part)
 
-    label = model or providers.current().model
     _banner("hired", label, task, tree.path if tree else "")
 
-    config.SUBAGENT_DEPTH = depth + 1
     here = os.getcwd()
     left = ""
     try:
@@ -327,12 +407,11 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
         working = {"model": label, "task": task.splitlines()[0], "since": time.monotonic()}
         sidebar.RUNNING.append(working)
         try:
-            report = _run_off_thread(task, context, depth + 1, model, persona, allowed)
+            report = _run_off_thread(task, context, depth + 1, provider, persona, allowed)
         finally:
             sidebar.RUNNING.remove(working)
     finally:
         os.chdir(here)
-        config.SUBAGENT_DEPTH = depth
         if tree is not None:
             # In the `finally`: a checkout left behind by a job that blew up is
             # a branch nobody knows to look at.
@@ -345,9 +424,11 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
     return report
 
 
-def _banner(state: str, model: str, task: str, where: str = "") -> None:
+def _banner(state: str, model: str, task: str, where: str = "", note: str = "") -> None:
+    if config.SUBAGENT_QUIET:        # one of several: the hiring loop says it once
+        return
     print(f"\n  {S.PURPLE}{'┌' if state == 'hired' else '└'}─ sub-agent {state}{S.R}"
-          f"  {S.MUTED}{model}{S.R}")
+          f"  {S.MUTED}{model}{f' · {note}' if note else ''}{S.R}")
     if where:
         print(f"  {S.PURPLE}│{S.R} {S.MUTED}in its own worktree: {where}{S.R}")
     if task:
