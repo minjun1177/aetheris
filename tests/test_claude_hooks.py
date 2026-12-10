@@ -261,6 +261,74 @@ install("SubagentStop", script("sub", "print('keep going', file=sys.stderr); sys
 got = hooks.run_event("SubagentStop", {})
 check("SubagentStop can block", got.block and got.reason == "keep going")
 
+print("\n--- PostToolUseFailure, not PostToolUse, after a call that failed ---")
+install("PostToolUseFailure", script("fail", (
+    f"json.dump(d, open({seen!r}, 'w'))\n"
+    "print(json.dumps({'hookSpecificOutput': {'additionalContext': 'ctx-from-failure'}}))")),
+    "Read")
+result = tool("read_file", {"filepath": "no-such-file.txt"})
+got = json.load(open(seen, encoding="utf-8")) if os.path.exists(seen) else {}
+check("it fires with the error, and its context reaches the result",
+      got.get("hook_event_name") == "PostToolUseFailure" and "[Error]" in got.get("error", "")
+      and "ctx-from-failure" in result, f"{str(got)[:160]} {result[-120:]}")
+os.remove(seen)
+tool("read_file", {"filepath": "p.txt"})
+check("and not after a call that worked", not os.path.exists(seen))
+install("PostToolUse", script("post2", f"json.dump(d, open({seen!r}, 'w'))\n"), "Read")
+tool("read_file", {"filepath": "no-such-file.txt"})
+check("PostToolUse is not run for the failure", not os.path.exists(seen))
+
+print("\n--- PermissionRequest answers the question before anybody is asked ---")
+asked = []
+config.AUTO_ALLOW = False
+real_ask = tui._ask_approval
+tui._ask_approval = lambda *a, **k: asked.append(a[0]) or False
+install("PermissionRequest", script("perm_allow", (
+    f"json.dump(d, open({seen!r}, 'w'))\n"
+    "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PermissionRequest',"
+    " 'decision': {'behavior': 'allow'}}}))")), "Write")
+result = tool("write_file", {"filepath": "perm.txt", "content": "1"})
+got = json.load(open(seen, encoding="utf-8")) if os.path.exists(seen) else {}
+check("allow: nobody is asked and the call runs", not asked and os.path.exists("perm.txt")
+      and got.get("tool_name") == "Write", f"{asked} {result[:80]}")
+install("PermissionRequest", script("perm_deny", (
+    "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PermissionRequest',"
+    " 'decision': {'behavior': 'deny', 'message': 'not on Fridays'}}}))")), "Write")
+result = tool("write_file", {"filepath": "perm2.txt", "content": "1"})
+check("deny: nobody is asked, the call does not run, and the model is told why",
+      not asked and not os.path.exists("perm2.txt") and "not on Fridays" in result, result[:160])
+install("PermissionRequest", script("perm_exit2", "sys.exit(2)"), "Write")
+tool("write_file", {"filepath": "perm3.txt", "content": "1"})
+check("exit 2 is not a decision on this event: the question is asked", len(asked) == 1,
+      str(asked))
+asked.clear()
+install("PermissionRequest", script("perm_allow2", (
+    "print(json.dumps({'hookSpecificOutput': {'decision': {'behavior': 'allow'}}}))")))
+check("a question nothing may answer for the person is still asked",
+      tools._ask_even_in_auto("Run outside the sandbox", [("command", "x")]) is False
+      and len(asked) == 1, str(asked))
+tui._ask_approval = real_ask
+config.AUTO_ALLOW = True
+
+print("\n--- SubagentStart puts its context into the brief ---")
+install("SubagentStart", script("substart", (
+    f"json.dump(d, open({seen!r}, 'w'))\n"
+    "print(json.dumps({'hookSpecificOutput': {'additionalContext': 'use the staging db'}}))")),
+    "general-purpose")
+from aetheris import subagent   # noqa: E402
+briefs = []
+real_off = subagent._run_off_thread
+subagent._run_off_thread = lambda task, context, *rest: briefs.append(context) or "ok"
+try:
+    quiet(subagent.run, "look around")
+finally:
+    subagent._run_off_thread = real_off
+got = json.load(open(seen, encoding="utf-8")) if os.path.exists(seen) else {}
+check("it fires with the agent's type and an id", got.get("agent_type") == "general-purpose"
+      and got.get("agent_id", "").startswith("agent-"), str(got)[:160])
+check("and the sub-agent is given what it said", briefs and "use the staging db" in briefs[0],
+      str(briefs))
+
 print("\n--- SessionStart context lands in the system prompt ---")
 install("SessionStart", script("start", "print('SESSION-NOTE ' + d['source'])"))
 quiet(hooks.session_start, "startup")

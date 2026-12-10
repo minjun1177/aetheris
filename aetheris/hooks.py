@@ -52,13 +52,15 @@ from aetheris import config
 from aetheris import paths
 
 AETHERIS_EVENTS = ("pre_tool", "post_tool", "turn_end")
-CLAUDE_EVENTS = ("PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SubagentStop",
+CLAUDE_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest",
+                 "UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop",
                  "SessionStart", "SessionEnd", "PreCompact", "Notification")
 EVENTS = AETHERIS_EVENTS + CLAUDE_EVENTS
 PROJECT_CONFIG_FILE = ".hooks.json"
 # Where the exit code 2 of a Claude Code hook means "no", and the reason is stderr.
-_BLOCKING = ("PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SubagentStop")
-_TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+_BLOCKING = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop",
+             "SubagentStop")
+_TOOL_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest")
 # Sources whose files need trust before a command in them runs.
 _PROJECT_SOURCES = ("project", "claude-project")
 STOP_LIMIT = 3          # blocks of a Stop hook in a row before the turn ends anyway
@@ -561,6 +563,15 @@ def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
         result.block, result.reason = True, why or "a hook blocked it"
     elif decision == "approve" and event == "PreToolUse":
         result.permission = result.permission or "allow"
+    chosen = specific.get("decision")
+    if event == "PermissionRequest" and isinstance(chosen, dict):
+        # Its own shape: {"behavior": "allow" | "deny", "message", "interrupt"}.
+        if chosen.get("behavior") == "deny":
+            result.block = True
+            result.reason = str(chosen.get("message") or "a PermissionRequest hook denied it")
+            result.stop = chosen.get("interrupt") is True
+        elif chosen.get("behavior") == "allow":
+            result.permission = "allow"
     permission = specific.get("permissionDecision")
     if permission == "deny":
         result.block = True
@@ -588,7 +599,8 @@ def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None 
     result = Outcome()
     try:
         subject = tool if event in _TOOL_EVENTS else str(
-            payload.get("source") or payload.get("trigger") or payload.get("reason") or "")
+            payload.get("source") or payload.get("trigger") or payload.get("reason")
+            or payload.get("agent_type") or "")
         chosen = _claude_for(event, subject)
         if not chosen:
             return result

@@ -108,9 +108,12 @@ file that is not trusted runs nothing, and a `.claude/settings.json` with no
 | Event | Fires | Can block |
 | :--- | :--- | :--- |
 | `PreToolUse` | before a call, after the permission rules | yes |
-| `PostToolUse` | after a call | its reason is added to the result |
+| `PostToolUse` | after a call that worked | its reason is added to the result |
+| `PostToolUseFailure` | after a call that failed, with its `error` (`is_interrupt` false) | its reason and context are added to the result |
+| `PermissionRequest` | an approval question is about to be asked - in the background and under `-p` too | `decision` `{"behavior": "allow"}` runs it unasked; `"deny"` refuses it with `message`, and `interrupt: true` ends the turn. Exit 2 is not a decision here |
 | `UserPromptSubmit` | before a typed prompt is sent | yes, the prompt is dropped |
 | `Stop` | the turn ends | yes, the model goes on with the reason (3 times in a row at most) |
+| `SubagentStart` | a `spawn_agent` starts (`agent_id`, `agent_type`) | no; its `additionalContext` goes into the sub-agent's brief |
 | `SubagentStop` | a `spawn_agent` finishes | yes, same limit |
 | `SessionStart` | start, `/clear`, after compaction (`source`: startup, resume, clear, compact) | no |
 | `SessionEnd` | exit, `/clear` (`reason`) | no |
@@ -124,8 +127,8 @@ Claude Code, a matcher of names alone - letters, digits, `_`, `-`, spaces, `,`
 and `|` - is an exact list (`Edit|Write`, `Edit, Write`), so `Edit` does not
 match `MultiEdit`; any other character makes it a regular expression matched
 anywhere in the name (`^mcp__memory`, `Edit.*`). For
-`SessionStart` it is tried against `source`, for `PreCompact` against `trigger`
-and for `SessionEnd` against `reason`. The other events have nothing to match:
+`SessionStart` it is tried against `source`, for `PreCompact` against `trigger`,
+for `SessionEnd` against `reason` and for `SubagentStart` against `agent_type`. The other events have nothing to match:
 leave their `matcher` empty, or the hook does not run.
 
 ### How the command runs

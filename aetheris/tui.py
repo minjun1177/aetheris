@@ -797,6 +797,11 @@ _DIFFED_KEYS = {"content", "old_content", "new_content", "edits"}
 # the tool's "User denied" is then nobody's decision, and the model is told so.
 # Per context, so a background sub-agent's refusal is not read as the main loop's.
 UNANSWERED = contextvars.ContextVar("aetheris_unanswered", default=False)
+# The tool call being run, (name, arguments), so an approval asked from inside
+# a handler can tell a PermissionRequest hook what it is about; and that hook's
+# reason, when it said no.
+CALLING = contextvars.ContextVar("aetheris_calling", default=None)
+HOOK_DENIAL = contextvars.ContextVar("aetheris_hook_denial", default="")
 
 # One question on the screen at a time: sub-agents working side by side each
 # ask from their own thread, and two `input()`s at once would split the answer.
@@ -1505,6 +1510,20 @@ def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: st
     # A permission rule already said yes, or /automode is on.
     if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
         return True
+    calling = CALLING.get()
+    if calling:
+        # Claude Code's PermissionRequest: a hook may answer the question
+        # before anybody is asked - in the background and under -p as well.
+        from aetheris import hooks
+        decided = hooks.run_event("PermissionRequest", {}, *calling)
+        hooks.say(decided)
+        if decided.block:
+            HOOK_DENIAL.set(decided.reason)
+            if decided.stop:
+                hooks._halt = decided.reason
+            return False
+        if decided.permission == "allow":
+            return True
     if config.UNATTENDED:
         # A background sub-agent: the prompt box belongs to the conversation,
         # so there is nobody to ask, and that is a no.

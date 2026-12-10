@@ -64,3 +64,11 @@ keyless multi-source web search.
 2. [x] Structured tool history for native providers - OpenAI and Ollama only, rebuilt on the way out. Anthropic and Gemini stay text: a tool call sent back there must carry signed reasoning (thinking blocks, which current Claude models always produce; Gemini 3 thought signatures) or the request is refused with 400, and the history does not keep it
 3. [x] `/rewind` that restores files together with the conversation (asked after the turns are chosen)
 4. [x] Deliver what is typed during a turn to that turn (Enter queues it; read before the next step, or sent as the next prompt)
+
+## Second round
+
+1. [x] Hook matchers: Claude Code's rule - names alone are an exact list, anything else an unanchored regex (the earlier note that Claude Code matches `Edit` to `MultiEdit` was wrong)
+2. [x] Run flags: `--model`, `--max-turns`, `--allowedTools`, `--disallowedTools`, `--append-system-prompt`
+3. [x] A trimmed command output is saved whole in the session's scratch dir, readable without asking
+4. [x] `.claude/CLAUDE.md`, `CLAUDE.local.md` and `@path` imports (project files import from inside the project only)
+5. [x] Hook events `PostToolUseFailure`, `PermissionRequest`, `SubagentStart` (`PermissionRequest` ignores `updatedInput`/`updatedPermissions`)

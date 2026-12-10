@@ -27,6 +27,7 @@ delegated precisely so they would not have to watch it.
 
 import asyncio
 import contextvars
+import itertools
 import os
 import threading
 import time
@@ -324,6 +325,7 @@ def _start_in_background(task: str, context: str, depth: int, provider, label: s
 
 
 ISOLATIONS = ("", "none", "worktree")
+_hired = itertools.count(1)          # each sub-agent's id, for its hooks
 
 
 def run(task: str, context: str = "", model: str = "", isolation: str = "",
@@ -381,6 +383,17 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
             return (f"[Error] Not started: background sub-agent {', '.join(busy)} is "
                     "working in this directory, and a worktree job would move it. "
                     "Wait for it to end, or leave 'isolation' out.")
+
+    # Claude Code's SubagentStart: it cannot stop the job, but what it says
+    # goes into the brief, ahead of the first request.
+    from aetheris import hooks
+    started = hooks.run_event("SubagentStart", {"agent_id": f"agent-{next(_hired)}",
+                                                "agent_type": str(agent or "").strip()
+                                                or "general-purpose"})
+    hooks.say(started)
+    if started.context:
+        context = "\n\n".join(part for part in (context.strip(),
+                                                  f"[Hook context]\n{started.context}") if part)
 
     if background:
         _banner("hired", label, task, "", note="in the background")

@@ -65,6 +65,11 @@ own, and out to a package of its own only when someone needs it there.
 - **A long command output is kept whole.** The model is still shown the
   newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
   `read_file` the start instead of running the command again.
+- **Three more of Claude Code's hook events.** `PostToolUseFailure` runs
+  after a call that failed, in place of `PostToolUse`; `PermissionRequest`
+  can answer an approval question before anyone is asked - not one that
+  must be asked whatever the mode; `SubagentStart` adds context to a
+  sub-agent's brief.
 - **Hook matchers follow Claude Code's rule.** Names alone are an exact list
   split on `|` or `,`; anything else is a regular expression matched anywhere.
 - **A sub-agent's model is its own.** One on another model used to switch the

@@ -146,11 +146,14 @@ def _falsy(value) -> bool:
 def _ask_even_in_auto(label: str, details: list) -> bool:
     """`_approval_prompt` with auto mode and allow rules held back: the one
     question nothing may answer on the person's behalf. No "always allow" either."""
+    from aetheris import tui
     saved = config.AUTO_ALLOW, config.POLICY_AUTO_ALLOW
     config.AUTO_ALLOW = config.POLICY_AUTO_ALLOW = False
+    hidden = tui.CALLING.set(None)       # nor a PermissionRequest hook
     try:
         return bool(_approval_prompt(label, details))
     finally:
+        tui.CALLING.reset(hidden)
         config.AUTO_ALLOW, config.POLICY_AUTO_ALLOW = saved
 
 
@@ -4026,9 +4029,19 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             # this call. See vault.py.
             from aetheris import tui
             tui.UNANSWERED.set(False)
-            with toolspin.running(function_name, arguments):
-                result = _run_tool(function_name, vault.fill_in(function_name, arguments))
-            if tui.UNANSWERED.get() and isinstance(result, str) and result.startswith("[System] User denied"):
+            tui.HOOK_DENIAL.set("")
+            calling = tui.CALLING.set((function_name, arguments))
+            try:
+                with toolspin.running(function_name, arguments):
+                    result = _run_tool(function_name, vault.fill_in(function_name, arguments))
+            finally:
+                tui.CALLING.reset(calling)
+            denied = tui.HOOK_DENIAL.get()
+            if denied and isinstance(result, str) and result.startswith("[System] User denied"):
+                result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: a "
+                          f"PermissionRequest hook denied it: {denied}\nDo not retry the "
+                          "same call; change it, or tell the user it was refused.")
+            elif tui.UNANSWERED.get() and isinstance(result, str) and result.startswith("[System] User denied"):
                 # Nobody said no: there was nobody to ask. Said as such, so the
                 # model does not report a refusal the person never made.
                 result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: "
@@ -4102,8 +4115,13 @@ def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
         print(f"  {S.WARN}⚠ a post_tool hook failed{S.R}")
         result = f"{result}\n{said}"
     if isinstance(result, str):
-        post = hooks.run_event("PostToolUse", {
-            "tool_response": vault.redact(result)}, function_name, arguments)
+        # As in Claude Code: PostToolUse after a call that worked, and
+        # PostToolUseFailure, with the error, after one that did not.
+        failed = result.startswith(config.TOOL_ERROR_PREFIX)
+        post = hooks.run_event(
+            "PostToolUseFailure" if failed else "PostToolUse",
+            {"error": vault.redact(result), "is_interrupt": False} if failed
+            else {"tool_response": vault.redact(result)}, function_name, arguments)
         hooks.say(post)
         if post.stop:
             hooks._halt = post.reason
