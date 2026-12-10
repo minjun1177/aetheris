@@ -117,9 +117,13 @@ file that is not trusted runs nothing, and a `.claude/settings.json` with no
 | `PreCompact` | before auto or `/compact` (`trigger`: auto, manual) | no |
 | `Notification` | an approval or question waits | no |
 
-`matcher` is a regex tried against Claude Code's tool name (`Bash`, `Edit`,
+`matcher` is tried against Claude Code's tool name (`Bash`, `Edit`,
 `Write`, `Agent`, `mcp__server__tool`), an older name it still accepts (`Task`,
-`KillShell`) and Aetheris's (`run_cmd`); empty or `*` matches every call. For
+`KillShell`) and Aetheris's (`run_cmd`); empty or `*` matches every call. As in
+Claude Code, a matcher of names alone - letters, digits, `_`, `-`, spaces, `,`
+and `|` - is an exact list (`Edit|Write`, `Edit, Write`), so `Edit` does not
+match `MultiEdit`; any other character makes it a regular expression matched
+anywhere in the name (`^mcp__memory`, `Edit.*`). For
 `SessionStart` it is tried against `source`, for `PreCompact` against `trigger`
 and for `SessionEnd` against `reason`. The other events have nothing to match:
 leave their `matcher` empty, or the hook does not run.

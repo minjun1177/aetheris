@@ -105,7 +105,7 @@ Hooks, plugins, agents
 * [ ] Aetheris-format hooks use `shell=True`; a timeout kills the shell, not its children (Claude-format hooks kill the group)
 * [ ] A Claude-format hook whose stdout is a banner line plus JSON has its decision ignored (fail-open)
 * [ ] `"shell": "bash"` is ignored on POSIX; the hook runs under `/bin/sh`
-* [ ] Matchers use `re.fullmatch`; Claude Code matches partially (`Edit` vs `MultiEdit`)
+* [x] Matchers follow Claude Code's rule: plain names an exact list (`|` or `,`), anything else an unanchored regex
 * [ ] Stop hooks run `STOP_LIMIT + 1` times
 * [ ] A Stop hook's block reason is saved as a `role: "user"` message, and shows in `/copy` and `/export`
 * [ ] worktree isolation uses a process-wide `os.chdir`; other threads see the worktree, and `remove --force` can race them

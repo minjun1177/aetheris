@@ -64,7 +64,14 @@ check("a matcher with the current name or the old one matches",
       all(cc.matcher_matches(m, "spawn_agent") for m in ("Agent", "Task", "Agent|Bash"))
       and all(cc.matcher_matches(m, "end_process") for m in ("TaskStop", "KillShell", "KillBash")))
 check("mcp__.*", cc.matcher_matches("mcp__.*", "mcp__s__t") and not cc.matcher_matches("mcp__.*", "run_cmd"))
-check("fullmatch, not search", not cc.matcher_matches("Bas", "run_cmd"))
+check("a plain name is exact: Bas is not Bash, Edit is not MultiEdit",
+      not cc.matcher_matches("Bas", "run_cmd") and not cc.matcher_matches("Edit", "multi_edit")
+      and cc.matcher_matches("MultiEdit", "multi_edit"))
+check("a list may be split by commas, with spaces",
+      cc.matcher_matches("Edit, Write", "write_file") and not cc.matcher_matches("Edit, Write", "run_cmd"))
+check("a regex matches anywhere, as Claude Code's does",
+      cc.matcher_matches("Edit.*", "edit_notebook") and cc.matcher_matches("^mcp__s", "mcp__s__t")
+      and not cc.matcher_matches("^Edit$", "edit_notebook"))
 check("a bad regex is an exact compare", not cc.matcher_matches("Bash(", "run_cmd")
       and cc.matcher_matches("Bash(", "Bash("))
 

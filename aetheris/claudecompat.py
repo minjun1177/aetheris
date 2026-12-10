@@ -76,12 +76,21 @@ def input_from_hook(tool: str, updated: dict) -> dict:
     return out
 
 
+_PLAIN_MATCHER = re.compile(r"[A-Za-z0-9_\-\s,|]*")
+
+
 def matcher_matches(matcher: str, tool: str) -> bool:
+    """Claude Code's rule: names alone (letters, digits, `_`, `-`, spaces, `,`,
+    `|`) are an exact list, so `Edit` is not `MultiEdit`; anything else is a
+    regular expression matched anywhere, so `Edit.*` finds `NotebookEdit`."""
     if matcher in ("", "*"):
         return True
     # Every Claude name of the tool: a matcher may use the current one or an old one.
     names = tuple(claude for claude, (ours, _) in TOOLS.items() if ours == tool) + (tool,)
+    if _PLAIN_MATCHER.fullmatch(matcher):
+        wanted = {part.strip() for part in re.split(r"[|,]", matcher) if part.strip()}
+        return any(name in wanted for name in names)
     try:
-        return any(re.fullmatch(matcher, name) for name in names)
+        return any(re.search(matcher, name) for name in names)
     except re.error:
         return matcher in names
