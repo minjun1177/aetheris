@@ -68,7 +68,9 @@ def _spill(text: str) -> str:
             _spilled = os.path.join(sandbox.scratch(), "outputs")
             os.makedirs(_spilled, exist_ok=True)
         path = os.path.join(_spilled, f"output-{time.time_ns()}.txt")
-        with open(path, "w", encoding="utf-8", errors="replace") as handle:
+        # newline="": the output keeps its own line endings - on Windows a
+        # "\r\n" written in text mode came back as a blank line after each one.
+        with open(path, "w", encoding="utf-8", errors="replace", newline="") as handle:
             handle.write(text[-SPILL_MAX_CHARS:])
         return path
     except OSError:

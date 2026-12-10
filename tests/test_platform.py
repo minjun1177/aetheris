@@ -361,6 +361,9 @@ finally:
 check("and read_file reads it back without asking, from the first line",
       "row 0" in whole and "row 1" in whole and "denied" not in whole, whole[:200])
 check("a file beside its folder is still asked about", "denied" in refused, refused[:160])
+crlf = tools._spill("a\r\nb\r\n")
+check("Windows line endings are saved as they came, not doubled",
+      open(crlf, "rb").read() == b"a\r\nb\r\n", repr(open(crlf, "rb").read()))
 
 
 print()
