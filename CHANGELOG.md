@@ -58,6 +58,10 @@ own, and out to a package of its own only when someone needs it there.
 - **Claude Code's run flags.** `--model`, `--max-turns`, `--allowedTools`,
   `--disallowedTools` and `--append-system-prompt`, for one run, with nothing
   saved. A bare disallowed tool name is taken out of the model's sight.
+- **Claude Code's instructions files.** The copy of the instructions file
+  under `.claude/`, the personal local one beside it, and `@path` imports are
+  read as Claude Code reads them - imports from inside the project only, for
+  a project's file. See `docs/configuration.md`.
 - **A long command output is kept whole.** The model is still shown the
   newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
   `read_file` the start instead of running the command again.

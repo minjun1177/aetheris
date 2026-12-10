@@ -196,8 +196,12 @@ to the end of the system prompt. **A directory contributes one file**: the
 first of these names that exists in it.
 
 ```text
-CONVENTIONS.md   .clauderc   AGENTS.md   CLAUDE.md
+CONVENTIONS.md   .clauderc   AGENTS.md   CLAUDE.md   .claude/CLAUDE.md
+CLAUDE.local.md
 ```
+
+The second line is Claude Code's file for what you keep out of version
+control: it is read **beside** the directory's file, not instead of it.
 
 | Where | Read | What it is for |
 | :--- | :--- | :--- |
@@ -209,3 +213,14 @@ They are read broadest first, so where two disagree the one nearest the current
 directory comes last. Outside a git repository only the current directory's file
 is read. A file is cut at 20,000 characters. A change is picked up when the
 system prompt is next built, for example by `/clear`.
+
+**Imports.** As in Claude Code, `@path` in an instructions file adds that file
+after it - relative to the file that names it, `~/` for your home, and an
+imported file's own imports too, four deep. Not inside backticks or a fenced
+block, and not an address like `me@example.com`; a path that is not a file is
+left as written.
+
+**Important:** a project's file imports only from inside the project - it
+arrives with a clone, and an import would otherwise put any file on the machine
+into what is sent to the provider. Your own file in `~/.aetheris/` may import
+from anywhere. The harness's key files are never imported.

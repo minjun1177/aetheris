@@ -92,6 +92,41 @@ write(os.path.join(plain, "AGENTS.md"), "   \n")
 os.remove(os.path.join(HOME, "AGENTS.md"))
 check("an empty file adds nothing", systemprompt.load_context_file() == "")
 
+print("\n--- Claude Code's places, and @imports ---")
+cc = os.path.realpath(tempfile.mkdtemp(prefix="instructions-cc-"))
+subprocess.run(["git", "init", "-q", cc], check=True)
+os.chdir(cc)
+write(os.path.join(cc, ".claude", "CLAUDE.md"),
+      "DOTCLAUDE RULE\nSee @../docs/style.md and `@docs/not-this.md`, mail me@docs.example.\n"
+      "```\n@docs/fenced.md\n```\nOutside: @/etc/hostname and @../escape.md")
+write(os.path.join(cc, "CLAUDE.local.md"), "LOCAL RULE")
+write(os.path.join(cc, "docs", "style.md"), "STYLE RULE, and @deeper.md")
+write(os.path.join(cc, "docs", "deeper.md"), "DEEPER RULE, back to @style.md")
+for name in ("not-this.md", "fenced.md"):
+    write(os.path.join(cc, "docs", name), "MUST NOT APPEAR")
+write(os.path.join(os.path.dirname(cc), "escape.md"), "ESCAPED")
+text = systemprompt.load_context_file()
+check(".claude/CLAUDE.md is read where there is no CLAUDE.md", "DOTCLAUDE RULE" in text, text[:200])
+check("and CLAUDE.local.md beside it", "LOCAL RULE" in text)
+check("an @import is followed, relative to its file, and its own import too",
+      "STYLE RULE" in text and "DEEPER RULE" in text and text.count("STYLE RULE") == 1, text)
+check("not inside backticks or a fenced block, nor an email address",
+      "MUST NOT APPEAR" not in text)
+check("and a project's file imports nothing from outside the project",
+      "ESCAPED" not in text and open("/etc/hostname").read().strip() not in text
+      if os.path.isfile("/etc/hostname") else "ESCAPED" not in text)
+write(os.path.join(HOME, "AGENTS.md"), "MINE: see @" + os.path.join(os.path.dirname(cc), "escape.md"))
+check("the person's own file may import from anywhere",
+      "ESCAPED" in systemprompt.load_context_file())
+from aetheris import providers   # noqa: E402
+write(os.path.join(HOME, "AGENTS.md"), "MINE: @" + providers.CONFIG_PATH)
+write(providers.CONFIG_PATH, '{"providers": {"x": {"api_key": "sk-secret-zz"}}}') \
+    if not os.path.exists(providers.CONFIG_PATH) else None
+check("but never the harness's key file", "sk-secret" not in systemprompt.load_context_file()
+      and "Imported by it (" + os.path.realpath(providers.CONFIG_PATH) not in
+      systemprompt.load_context_file())
+os.remove(os.path.join(HOME, "AGENTS.md"))
+
 os.chdir(origin)
 print()
 if failures:

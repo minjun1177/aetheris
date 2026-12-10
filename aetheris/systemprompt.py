@@ -1,5 +1,6 @@
 import platform
 import os
+import re
 
 from aetheris import toolspec
 
@@ -13,8 +14,14 @@ CURRENT_OS = platform.system()
 
 # The names an instructions file goes by, in the order one directory's are
 # preferred: only the first that exists in a directory is read.
-CONTEXT_FILES = ("CONVENTIONS.md", ".clauderc", "AGENTS.md", "CLAUDE.md")
+# `.claude/CLAUDE.md` is Claude Code's other place for a project's CLAUDE.md.
+CONTEXT_FILES = ("CONVENTIONS.md", ".clauderc", "AGENTS.md", "CLAUDE.md",
+                 os.path.join(".claude", "CLAUDE.md"))
+# Read beside the directory's instructions file, not instead of it: Claude
+# Code's file for what one person keeps out of version control.
+LOCAL_FILE = "CLAUDE.local.md"
 CONTEXT_FILE_MAX_CHARS = 20000      # per file; a pasted manual is not a convention
+IMPORT_DEPTH = 4                    # `@path` inside an import, as far as Claude Code follows
 
 
 def _first_in(directory: str) -> str:
@@ -29,6 +36,23 @@ def _removed() -> tuple:
     """The built-in tools `--disallowedTools` took out of sight."""
     from aetheris import permissions
     return tuple(tool.name for tool in toolspec.TOOLS if permissions.removed(tool.name))
+
+
+def _project_root() -> str:
+    """The top of the git working tree around the working directory, or the
+    working directory itself."""
+    here = os.path.realpath(os.getcwd())
+    try:
+        from aetheris import git_ops
+        root = git_ops.repo_root(here)
+    except Exception:
+        root = ""
+    root = os.path.realpath(root) if root else here
+    try:
+        inside = os.path.normcase(os.path.commonpath([root, here])) == os.path.normcase(root)
+    except ValueError:              # another drive, on Windows
+        inside = False
+    return root if inside else here
 
 
 def context_files() -> list:
@@ -47,19 +71,7 @@ def context_files() -> list:
     if own:
         found.append(("yours", own))
     here = os.path.realpath(os.getcwd())
-    root = ""
-    try:
-        from aetheris import git_ops
-        root = git_ops.repo_root(here)
-    except Exception:
-        root = ""
-    root = os.path.realpath(root) if root else here
-    try:
-        inside = os.path.normcase(os.path.commonpath([root, here])) == os.path.normcase(root)
-    except ValueError:              # another drive, on Windows
-        inside = False
-    if not inside:
-        root = here
+    root = _project_root()
     directories = [here]
     while os.path.normcase(directories[-1]) != os.path.normcase(root):
         parent = os.path.dirname(directories[-1])
@@ -70,6 +82,54 @@ def context_files() -> list:
         path = _first_in(directory)
         if path and path != own:
             found.append(("project", path))
+        local = os.path.join(directory, LOCAL_FILE)
+        if os.path.isfile(local):
+            found.append(("project", local))
+    return found
+
+
+# `@path` at the start of a line or after a space - not `me@example.com` - and
+# never inside a code span or a fenced block, where it is an example.
+_IMPORT = re.compile(r"(?:^|(?<=\s))@((?:~|\.{1,2})?/?[^\s`]+)")
+_FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1", re.MULTILINE | re.DOTALL)
+_SPAN = re.compile(r"`[^`\n]*`")
+
+
+def _imports(text: str, owner: str, root: str, seen: set, depth: int = 1) -> list:
+    """(path, text) for each file `text` imports with `@path`, and theirs.
+
+    Relative to the file that names it. A project's file imports only from
+    inside the project (`root`): it arrives with a clone, and an import is a
+    way to put any file on the machine into what is sent to the provider. The
+    harness's own key files are never imported, from anywhere.
+    """
+    if depth > IMPORT_DEPTH:
+        return []
+    from aetheris import mcp_oauth, providers
+    protected = {os.path.realpath(providers.CONFIG_PATH), os.path.realpath(mcp_oauth.TOKEN_PATH)}
+    plain = _SPAN.sub("", _FENCE.sub("", text))
+    found = []
+    for name in _IMPORT.findall(plain):
+        name = name.rstrip(".,;:)!?")
+        path = os.path.realpath(os.path.join(os.path.dirname(owner), os.path.expanduser(name)))
+        if path in seen or path in protected or not os.path.isfile(path):
+            continue
+        try:
+            outside = bool(root) and os.path.commonpath([path, root]) != root
+        except ValueError:          # another drive, on Windows
+            outside = True
+        if outside:
+            continue
+        seen.add(path)
+        try:
+            with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
+                body = handle.read(CONTEXT_FILE_MAX_CHARS + 1)
+        except OSError:
+            continue
+        if len(body) > CONTEXT_FILE_MAX_CHARS:
+            body = body[:CONTEXT_FILE_MAX_CHARS] + "\n... (cut here - the rest was too long)"
+        found.append((path, body))
+        found += _imports(body, path, root, seen, depth + 1)
     return found
 
 
@@ -80,7 +140,10 @@ def load_context_file() -> str:
     # working directory as spelled, an 8.3 or symlinked one, every label began
     # with a run of `..` through directories nobody is in.
     here = os.path.realpath(os.getcwd())
-    for scope, path in context_files():
+    files = context_files()
+    root = _project_root()
+    seen = {os.path.realpath(path) for _, path in files}
+    for scope, path in files:
         try:
             with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
                 text = f.read(CONTEXT_FILE_MAX_CHARS + 1)
@@ -99,6 +162,9 @@ def load_context_file() -> str:
                 shown = path
             heading = f"### PROJECT CONVENTIONS ({shown})"
         sections.append(f"{heading}:\n{text.strip()}\n")
+        for imported, body in _imports(text, path, "" if scope == "yours" else root, seen):
+            if body.strip():
+                sections.append(f"#### Imported by it ({imported}):\n{body.strip()}\n")
     return ("\n\n" + "\n".join(sections)) if sections else ""
 
 def summarizeprompt() -> str:
