@@ -297,6 +297,12 @@ install("PermissionRequest", script("perm_deny", (
 result = tool("write_file", {"filepath": "perm2.txt", "content": "1"})
 check("deny: nobody is asked, the call does not run, and the model is told why",
       not asked and not os.path.exists("perm2.txt") and "not on Fridays" in result, result[:160])
+install("PermissionRequest", script("perm_deny_agent", (
+    "print(json.dumps({'hookSpecificOutput': {'decision': {'behavior': 'deny',"
+    " 'message': 'no sub-agents here'}}}))")), "Agent")
+result = tool("spawn_agent", {"task": "look around"})
+check("a handler with its own words for a refusal is told it was the hook, too",
+      not asked and "PermissionRequest hook denied it: no sub-agents here" in result, result[:160])
 install("PermissionRequest", script("perm_exit2", "sys.exit(2)"), "Write")
 tool("write_file", {"filepath": "perm3.txt", "content": "1"})
 check("exit 2 is not a decision on this event: the question is asked", len(asked) == 1,

@@ -303,6 +303,7 @@ def _start_in_background(task: str, context: str, depth: int, provider, label: s
     except RuntimeError as full:
         return (f"[Error] Not started: {full}. Stop one with end_process, or run "
                 "this sub-agent without background.")
+    _banner("hired", label, task, "", note="in the background")
     ctx, work, outcome = _in_own_context(depth, provider, job.cancel, persona,
                                          allowed, task, context, background=True)
     working = {"model": label, "task": task.splitlines()[0], "since": time.monotonic()}
@@ -396,7 +397,6 @@ def run(task: str, context: str = "", model: str = "", isolation: str = "",
                                                   f"[Hook context]\n{started.context}") if part)
 
     if background:
-        _banner("hired", label, task, "", note="in the background")
         return _start_in_background(task, context, depth + 1, provider, label,
                                     persona, allowed)
 

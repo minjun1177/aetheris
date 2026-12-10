@@ -22,6 +22,8 @@ CONTEXT_FILES = ("CONVENTIONS.md", ".clauderc", "AGENTS.md", "CLAUDE.md",
 LOCAL_FILE = "CLAUDE.local.md"
 CONTEXT_FILE_MAX_CHARS = 20000      # per file; a pasted manual is not a convention
 IMPORT_DEPTH = 4                    # `@path` inside an import, as far as Claude Code follows
+# shortcut: no ceiling on how many files are imported, only on each one's size;
+# add a total if a project's imports start crowding a small context window.
 
 
 def _first_in(directory: str) -> str:

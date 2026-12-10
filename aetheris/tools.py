@@ -4037,11 +4037,14 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             finally:
                 tui.CALLING.reset(calling)
             denied = tui.HOOK_DENIAL.get()
-            if denied and isinstance(result, str) and result.startswith("[System] User denied"):
+            # A handler that was refused says so in its own words, all under the
+            # refusal prefix; which approval refused it is known here, not there.
+            refused = isinstance(result, str) and result.startswith(config.TOOL_REFUSAL_PREFIX)
+            if denied and refused:
                 result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: a "
                           f"PermissionRequest hook denied it: {denied}\nDo not retry the "
                           "same call; change it, or tell the user it was refused.")
-            elif tui.UNANSWERED.get() and isinstance(result, str) and result.startswith("[System] User denied"):
+            elif tui.UNANSWERED.get() and refused:
                 # Nobody said no: there was nobody to ask. Said as such, so the
                 # model does not report a refusal the person never made.
                 result = (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: "
