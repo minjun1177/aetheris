@@ -2,7 +2,7 @@
 # from an unpacked one. That takes more than tests/ - the files the tests read
 # come too. `.github/check_dist.py` fails the build when a tracked file is left
 # out, so a new one at the top level needs a line here.
-include CHANGELOG.md ARCHITECTURE.md TODO.md
+include CHANGELOG.md ARCHITECTURE.md TODO.md GAP_ANALYSIS.md
 include requirements.txt
 include .mcp.json.example .permissions.json.example .gitignore
 graft tests
