@@ -53,12 +53,41 @@ def handle_search_web(query: str) -> str:
     return search_pipeline(query)
 
 
+# Where a command's whole output goes when the model is shown only its end:
+# made by the harness inside the session's scratch dir, so reading it back is
+# not a read outside the project (`_read_outside`). Gone when the session ends.
+_spilled = ""
+SPILL_MAX_CHARS = 20_000_000    # shortcut: a longer output loses its start; raise if a log needs it
+
+
+def _spill(text: str) -> str:
+    """Save `text` whole for `read_file`. Its path, or "" if it could not be saved."""
+    global _spilled
+    try:
+        if not _spilled:
+            _spilled = os.path.join(sandbox.scratch(), "outputs")
+            os.makedirs(_spilled, exist_ok=True)
+        path = os.path.join(_spilled, f"output-{time.time_ns()}.txt")
+        with open(path, "w", encoding="utf-8", errors="replace") as handle:
+            handle.write(text[-SPILL_MAX_CHARS:])
+        return path
+    except OSError:
+        return ""
+
+
 def _trim_output(text: str) -> str:
     limit = config.CMD_OUTPUT_CHARS
     text = text.rstrip()
     if len(text) <= limit:
         return text
-    return ("...[earlier output trimmed]\n" + text[-limit:])
+    path = _spill(text)
+    if not path:
+        return ("...[earlier output trimmed]\n" + text[-limit:])
+    lines = text.count("\n") + 1
+    return (f"...[earlier output trimmed: {len(text)} characters, {lines} lines in all. "
+            f"Every line is saved in {path} - read_file it with start_line/end_line "
+            f"rather than running the command again]\n"
+            + text[-limit:])
 
 
 def _session_result(session, output: str, ended: bool, timed_out: bool) -> str:
@@ -1229,6 +1258,16 @@ def _outside_workspace(path: str) -> bool:
     return True
 
 
+def _is_spilled(path: str) -> bool:
+    """A file `_spill` saved: the harness's own copy of output already shown."""
+    if not _spilled:
+        return False
+    try:
+        return os.path.dirname(os.path.realpath(path)) == os.path.realpath(_spilled)
+    except (OSError, ValueError):
+        return False
+
+
 def _read_outside(tool: str, path: str) -> str:
     """"" when `tool` may read `path`, otherwise the refusal.
 
@@ -1238,7 +1277,7 @@ def _read_outside(tool: str, path: str) -> str:
     what to go and read. An allow rule (`read_file(/some/dir/*)`) or `/automode`
     waves it through as for any other approval.
     """
-    if not _outside_workspace(path):
+    if not _outside_workspace(path) or _is_spilled(path):
         return ""
     absolute = os.path.abspath(path)
     if _approval_prompt("Read Outside The Project",

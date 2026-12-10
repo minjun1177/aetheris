@@ -58,6 +58,9 @@ own, and out to a package of its own only when someone needs it there.
 - **Claude Code's run flags.** `--model`, `--max-turns`, `--allowedTools`,
   `--disallowedTools` and `--append-system-prompt`, for one run, with nothing
   saved. A bare disallowed tool name is taken out of the model's sight.
+- **A long command output is kept whole.** The model is still shown the
+  newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
+  `read_file` the start instead of running the command again.
 - **Hook matchers follow Claude Code's rule.** Names alone are an exact list
   split on `|` or `,`; anything else is a regular expression matched anywhere.
 - **A sub-agent's model is its own.** One on another model used to switch the

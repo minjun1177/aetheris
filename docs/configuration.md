@@ -111,7 +111,7 @@ The settings worth knowing:
 | `CMD_TIMEOUT` | 120 | Seconds before a runaway command is killed |
 | `CMD_WAIT_TIMEOUT` | 8 | Silence before a command is called "probably waiting" |
 | `CMD_IDLE_TIMEOUT` | 0.6 | Seconds of silence after which a live command's output is looked at |
-| `CMD_OUTPUT_CHARS` | 6000 | Output one read of a live command returns; the newest is kept |
+| `CMD_OUTPUT_CHARS` | 6000 | Output one read of a live command returns; the newest is kept, and the whole of a longer one is saved in the session's scratch directory for `read_file`, which reads it without asking |
 | `CMD_SESSION_LIFETIME` | 900 | Seconds a live command may sit idle before it is killed |
 | `VM_TIMEOUT` | 20 | Seconds a `run_python` snippet gets before the VM is killed and restarted |
 | `VM_OUTPUT_CHARS` | 4000 | Ceiling on what one snippet may print back; the middle is dropped |

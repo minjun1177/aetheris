@@ -341,6 +341,27 @@ check("input sent up front is used",
       "hello jun" in run("inline_prompt", "jun\n")[0], "")
 stop_everything()
 
+print("\n=== a long output is saved whole ===")
+import re  # noqa: E402
+long_run = tools.safe_run_cmd(
+    f'"{sys.executable}" -c "print(\'\\n\'.join(\'row %d\' % i for i in range(3000)))"')
+saved = re.search(r"saved in (\S+) -", long_run)
+check("the model sees the end, and where the rest is",
+      saved is not None and long_run.rstrip().endswith("row 2999")
+      and "row 0\n" not in long_run, long_run[:200])
+config.AUTO_ALLOW = False           # nothing may answer for the person here
+try:
+    whole = tools.handle_read_file(saved.group(1), "1", "2") if saved else ""
+    beside = os.path.join(os.path.dirname(os.path.dirname(saved.group(1))), "x.txt") \
+        if saved else ""
+    open(beside, "w").write("x") if beside else None
+    refused = tools.handle_read_file(beside) if beside else ""
+finally:
+    config.AUTO_ALLOW = True
+check("and read_file reads it back without asking, from the first line",
+      "row 0" in whole and "row 1" in whole and "denied" not in whole, whole[:200])
+check("a file beside its folder is still asked about", "denied" in refused, refused[:160])
+
 
 print()
 if failures:
