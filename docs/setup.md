@@ -210,6 +210,8 @@ python bench/polyglot.py --repo polyglot-benchmark --check
 python bench/polyglot.py --repo polyglot-benchmark --model gemma4:e4b
 ```
 
+The latest results, and what they turned up: [Benchmark results](benchmarks.md).
+
 `tests/test_platform.py` is the one worth running on any new machine, and
 especially on Windows: it checks what that machine can tell you about a command
 waiting for input. `tests/test_vm.py` starts and kills real Python processes,

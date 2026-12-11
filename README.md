@@ -92,7 +92,7 @@ aetheris -p "fix the test" --auto-allow        # tools run without asking: scrip
 | Topic | |
 | :--- | :--- |
 | [A real turn](docs/demo.md) · [Features](docs/features.md) | `gemma4:e4b` fixing a failing test, unedited; everything it does, in one list |
-| [Setup and models](docs/setup.md) | Which models work, tests, the benchmark |
+| [Setup and models](docs/setup.md) · [Benchmark results](docs/benchmarks.md) | Which models work, tests, the benchmark; the latest numbers |
 | [Tools](docs/tools.md) | The model's tools, the call format, hashline editing |
 | [Providers](docs/providers.md) | Ollama, Anthropic, OpenAI, Gemini, Attacca, keys, reasoning models |
 | [Running commands](docs/running-commands.md) | `run_cmd`, live prompts, the Python VM, the sandbox |
