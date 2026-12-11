@@ -14,6 +14,12 @@ not a ranking anyone else would quote. The polyglot numbers use a public task se
 and Aider's protocol, but only the Python part and through this harness, so they
 are comparable with each other and not with the Aider leaderboard.
 
+**Every number before the re-run section was taken with a bug in `-p`:** after
+every ten tool calls it asked "carry on?", and with input closed the answer was
+no, so a run that needed more than ten calls stopped there (fixed in `5aff167`).
+9 of the `bench/run.py` failures below are runs that ended at exactly ten
+calls. See [Re-run after the fixes](#re-run-after-the-fixes) for what changed.
+
 ---
 
 ## Summary
@@ -89,6 +95,34 @@ code with `run_python` before answering.
 
 ---
 
+## Re-run after the fixes
+
+gemma4:e4b again, same seed, at `ccf758b`: after `7904771` (broken arguments
+Ollama refuses go back to the model), `5aff167` (no ten-call stop under `-p`)
+and `9a9c87e` (no false linter alarm below the top folder).
+
+| | Before | After |
+|:---|:---|:---|
+| `bench/run.py`, first seven | 35/35 | 35/35 |
+| `bench/run.py`, hard four | 12/20 | **19/20** (one 300 s timeout) |
+| `fix_function` median tokens | 51,298 | 37,175 |
+| Polyglot pass_rate_1 / pass_rate_2 | 0.0% / 14.7% | **2.9% / 2.9%** |
+| Polyglot tokens, all 34 | 9.98 M | **30.8 M** (median 716 k per exercise) |
+| Polyglot time | 2.7 h | 5.4 h |
+
+The benchmark tasks got better and polyglot got worse. Polyglot hides the tests,
+so the model cannot check its own work, and with no ten-call stop it reads and
+rewrites until it decides it is done - up to 2.6 M tokens on one exercise, and
+once past the 65 k context. The stop that cut the benchmark tasks short was
+also, by accident, what ended those loops. Whether `-p` or `bench/polyglot.py`
+should have a turn budget is open.
+
+In one of those exercises the model pasted a single `21:373|` row from a
+listing among lines it wrote fresh, and the anchor went into the file - a
+SyntaxError. Fixed in `16f1551`, after this run.
+
+---
+
 ## Findings
 
 | Finding | Status |
@@ -96,7 +130,11 @@ code with `run_python` before answering.
 | A guessed path that does not exist made gemma4:e4b answer "there is no such file" 5 times in 5 | Fixed in `40e1d4a`: `read_file` names same-name files in the project |
 | The first seven tasks no longer separate anything - gemma4:e4b passes them every time | Four harder tasks added in `3d9bef8` |
 | `search_in_file` shows the matching line but not the function it is in; e2b and gemma3 answered with the next function's name | Open |
-| Malformed JSON in a tool call's arguments, which Ollama cannot repair, ends the run at once (polyglot dot-dsl, gemma4:e4b) | Open: the model could be told and asked again |
+| Malformed JSON in a tool call's arguments, which Ollama cannot repair, ends the run at once (polyglot dot-dsl, gemma4:e4b) | Fixed in `7904771`: the model is told the call could not be read |
+| `-p` asked "carry on?" every ten tool calls and, with input closed, always stopped - even with `--auto-allow` | Fixed in `5aff167`; `--max-turns` is the ceiling |
+| The lint-on-edit check was handed a project-relative path but ran in the file's folder, so every clean edit below the top folder was reported as a problem | Fixed in `9a9c87e` |
+| One listed row pasted among fresh ones wrote its `N:hhh\|` anchor into the file | Fixed in `16f1551` |
+| Without a turn budget, gemma4:e4b loops on polyglot exercises it cannot test (median 716 k tokens) | Open: a default `--max-turns` for `-p`, or one in `bench/polyglot.py` |
 | deepseek-r1:14b's chat template on this server drops the `tools` list, so with native tools the model never sees them (2.4k-token prompt against ~19k) and invents results. With `NATIVE_TOOLS` off it still rarely calls a tool | Open: the harness could warn when a native prompt is far smaller than its tool schemas |
 | Prompt tokens per request up about 25% since October (15.5k → 19.5k) | Open: not yet traced |
 | Kimi cloud models on the server need Ollama credits | Not measured |
@@ -118,6 +156,8 @@ The raw results, as `bench/run.py` and `bench/polyglot.py` wrote them, are in
 | [`15-gemma3-12b.json`](results/15-gemma3-12b.json), [`15-ornith-9b.json`](results/15-ornith-9b.json) | the larger models, all eleven |
 | [`15-deepseek-r1-14b-text.json`](results/15-deepseek-r1-14b-text.json) | deepseek-r1:14b with `NATIVE_TOOLS` off |
 | [`16-polyglot-ornith-partial.log`](results/16-polyglot-ornith-partial.log) | Ornith polyglot, the 8 exercises before it was stopped |
+| [`17-e4b-after-fixes.json`](results/17-e4b-after-fixes.json) | gemma4:e4b, all eleven, after the fixes |
+| [`18-polyglot-e4b-uncapped.json`](results/18-polyglot-e4b-uncapped.json) | gemma4:e4b, polyglot Python, after the fixes |
 
 `python bench/run.py --compare docs/results/<file>.json` holds a new run against
 one of them.

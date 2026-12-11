@@ -1,0 +1,395 @@
+{
+  "meta": {
+    "benchmark": "aider-polyglot-python",
+    "model": "gemma4:e4b",
+    "tries": 2,
+    "seed": 1,
+    "commit": "ccf758b",
+    "date": "2026-12-11 19:12:31",
+    "label": "aider polyglot python, after 7904771 5aff167 9a9c87e"
+  },
+  "summary": {
+    "pass_rate_1": 2.9,
+    "pass_rate_2": 2.9,
+    "exercises": 34,
+    "seconds": 19570.5,
+    "tokens": 30790411
+  },
+  "runs": [
+    {
+      "exercise": "affine-cipher",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 1031.3,
+      "tokens": 1814454,
+      "errors": [],
+      "last_failure": "m must be coprime.\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'a and m (6 and 26) must be coprime for the inverse to exist.' != 'a and m must be coprime.'\n- a and m (6 and 26) must be coprime for the inverse to exist.\n+ a and m must be coprime.\n\n\n----------------------------------------------------------------------\nRan 16 tests \n\nFAILED (failures=8)\n"
+    },
+    {
+      "exercise": "beer-song",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 672.2,
+      "tokens": 622174,
+      "errors": [],
+      "last_failure": "------------------------------------\nTraceback (most recent call last):\n  File \"beer-song/beer_song_test.py\", line 32, in test_verse_with_2_bottles\n    self.assertEqual(recite(start=2), expected)\n                     ~~~~~~^^^^^^^^^\nTypeError: recite() got an unexpected keyword argument 'start'\n\n----------------------------------------------------------------------\nRan 8 tests \n\nFAILED (errors=8)\n"
+    },
+    {
+      "exercise": "book-store",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 995.3,
+      "tokens": 1631951,
+      "errors": [],
+      "last_failure": "same_book\n    self.assertEqual(total(basket), 1600)\n                     ~~~~~^^^^^^^^\n  File \"book-store/book_store.py\", line 17, in total\n    initial_counts_list = [basket.get(i, 0) for i in range(5)]\n                           ^^^^^^^^^^\nAttributeError: 'list' object has no attribute 'get'\n\n----------------------------------------------------------------------\nRan 20 tests \n\nFAILED (errors=20)\n"
+    },
+    {
+      "exercise": "bottle-song",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 194.1,
+      "tokens": 229949,
+      "errors": [],
+      "last_failure": "\nTraceback (most recent call last):\n  File \"bottle-song/bottle_song_test.py\", line 38, in test_verse_with_2_bottles\n    self.assertEqual(recite(start=2), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != ['Two green bottles hanging on the wall,'[144 chars]ll.\"]\n\n----------------------------------------------------------------------\nRan 7 tests \n\nFAILED (failures=7)\n"
+    },
+    {
+      "exercise": "bowling",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 303.6,
+      "tokens": 538028,
+      "errors": [],
+      "last_failure": "---------------\nTraceback (most recent call last):\n  File \"bowling/bowling_test.py\", line 115, in test_two_rolls_in_a_frame_cannot_score_more_than_10_points\n    with self.assertRaisesWithMessage(Exception):\n         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^\nAssertionError: Exception not raised\n\n----------------------------------------------------------------------\nRan 31 tests \n\nFAILED (failures=6)\n"
+    },
+    {
+      "exercise": "connect",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 594.9,
+      "tokens": 766300,
+      "errors": [
+        "the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length (status code: 400)"
+      ],
+      "last_failure": "er)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"connect/connect_test.py\", line 22, in test_an_empty_board_has_no_winner\n    self.assertEqual(winner, \"\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^\nAssertionError: None != ''\n\n----------------------------------------------------------------------\nRan 10 tests \n\nFAILED (failures=1, errors=9)\n"
+    },
+    {
+      "exercise": "dominoes",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 275.9,
+      "tokens": 237204,
+      "errors": [],
+      "last_failure": "ist contains 8 additional elements.\nFirst extra element 3:\n('1',)\n\n- [(1, 2), (1, 3), (2, 3)]\n+ [(' ',),\n+  (' ',),\n+  ('1',),\n+  ('1',),\n+  ('2',),\n+  ('2',),\n+  ('3',),\n+  ('3',),\n+  ('|',),\n+  ('|',),\n+  ('|',)] : Dominoes used in the output must be the same as the ones given in the input\n\n----------------------------------------------------------------------\nRan 13 tests \n\nFAILED (failures=7)\n"
+    },
+    {
+      "exercise": "dot-dsl",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 554.3,
+      "tokens": 770240,
+      "errors": [],
+      "last_failure": "sertEqual(err.exception.args[0], \"Unknown item\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Graph data malformed: Nodes list at index 0 must be a list.' != 'Unknown item'\n- Graph data malformed: Nodes list at index 0 must be a list.\n+ Unknown item\n\n\n----------------------------------------------------------------------\nRan 12 tests \n\nFAILED (failures=4, errors=8)\n"
+    },
+    {
+      "exercise": "food-chain",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 253.9,
+      "tokens": 358207,
+      "errors": [],
+      "last_failure": "n test_spider\n    self.assertEqual(\n    ~~~~~~~~~~~~~~~~^\n        recite(2, 2),\n        ^^^^^^^^^^^^^\n    ...<5 lines>...\n        ],\n        ^^\n    )\n    ^\nAssertionError: \"I know an old lady who swallowed a fly.\\[2134 chars]rse!\" != ['I know an old lady who swallowed a spid[160 chars]ie.\"]\n\n----------------------------------------------------------------------\nRan 10 tests \n\nFAILED (failures=10)\n"
+    },
+    {
+      "exercise": "forth",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 707.4,
+      "tokens": 1654368,
+      "errors": [],
+      "last_failure": "line 339, in _get_module_from_name\n    __import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"forth/forth_test.py\", line 7, in <module>\n    from forth import (\n    ...<2 lines>...\n    )\n  File \"forth/forth.py\", line 17\n    4:5f8|        self.message = message\n      ^\nSyntaxError: invalid decimal literal\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "go-counting",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 723.5,
+      "tokens": 1867283,
+      "errors": [],
+      "last_failure": "t/loader.py\", line 339, in _get_module_from_name\n    __import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"go-counting/go_counting_test.py\", line 7, in <module>\n    from go_counting import (\n    ...<4 lines>...\n    )\nImportError: cannot import name 'NONE' from 'go_counting' (go-counting/go_counting.py)\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "grade-school",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 362.5,
+      "tokens": 432714,
+      "errors": [],
+      "last_failure": ":\n  File \"grade-school/grade_school_test.py\", line 56, in test_cannot_add_student_to_same_grade_in_the_roster_more_than_once\n    self.assertEqual(school.added(), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Not implemented.' != [True, True, False, True]\n\n----------------------------------------------------------------------\nRan 20 tests \n\nFAILED (failures=5, errors=9)\n"
+    },
+    {
+      "exercise": "grep",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 715.9,
+      "tokens": 813615,
+      "errors": [],
+      "last_failure": "File \"/usr/lib/python3.13/unittest/loader.py\", line 339, in _get_module_from_name\n    __import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"grep/grep_test.py\", line 8, in <module>\n    from grep import (\n        grep,\n    )\n  File \"grep/grep.py\", line 131\n    continue\nIndentationError: unexpected indent\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "hangman",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 477.4,
+      "tokens": 569329,
+      "errors": [],
+      "last_failure": "--------------------------------------------\nTraceback (most recent call last):\n  File \"hangman/hangman_test.py\", line 95, in test_winning_on_last_guess_still_counts_as_a_win\n    self.assertEqual(game.remaining_guesses, 0)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n----------------------------------------------------------------------\nRan 7 tests \n\nFAILED (failures=6)\n"
+    },
+    {
+      "exercise": "list-ops",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 1075.8,
+      "tokens": 2612874,
+      "errors": [],
+      "last_failure": "\n  File \"list-ops/list_ops_test.py\", line 94, in test_foldr_foldr_add_string\n    self.assertEqual(\n    ~~~~~~~~~~~~~~~~^\n        foldr(\n        ^^^^^^\n    ...<2 lines>...\n        \"exercism!\",\n        ^^^^^^^^^^^^\n    )\n    ^\nAssertionError: '!msicrexe' != 'exercism!'\n- !msicrexe\n+ exercism!\n\n\n----------------------------------------------------------------------\nRan 24 tests \n\nFAILED (failures=2)\n"
+    },
+    {
+      "exercise": "paasio",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 596.6,
+      "tokens": 1382807,
+      "errors": [],
+      "last_failure": "-----------------------------------\nTraceback (most recent call last):\n  File \"paasio/paasio_test.py\", line 188, in test_meteredsocket_stats_read_only\n    self.assertEqual(0, socket.send_ops)\n                        ^^^^^^^^^^^^^^^\nAttributeError: 'NoneType' object has no attribute 'send_ops'\n\n----------------------------------------------------------------------\nRan 25 tests \n\nFAILED (errors=25)\n"
+    },
+    {
+      "exercise": "phone-number",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 419.7,
+      "tokens": 598836,
+      "errors": [],
+      "last_failure": " self.assertEqual(err.exception.args[0], \"punctuations not permitted\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'must not be fewer than 10 digits' != 'punctuations not permitted'\n- must not be fewer than 10 digits\n+ punctuations not permitted\n\n\n----------------------------------------------------------------------\nRan 21 tests \n\nFAILED (failures=1)\n"
+    },
+    {
+      "exercise": "pig-latin",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 500.8,
+      "tokens": 340099,
+      "errors": [],
+      "last_failure": "Traceback (most recent call last):\n  File \"pig-latin/pig_latin_test.py\", line 53, in test_word_beginning_with_th\n    self.assertEqual(translate(\"therapy\"), \"erapythay\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'ytherapay' != 'erapythay'\n- ytherapay\n+ erapythay\n\n\n----------------------------------------------------------------------\nRan 22 tests \n\nFAILED (failures=1)\n"
+    },
+    {
+      "exercise": "poker",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 549.0,
+      "tokens": 666140,
+      "errors": [],
+      "last_failure": "'AD']] != ['4S AH AS 8C AD']\n\nFirst differing element 0:\n['4S', 'AH', 'AS', '8C', 'AD']\n'4S AH AS 8C AD'\n\nFirst list contains 1 additional elements.\nFirst extra element 1:\n['5S', 'AH', 'AS', '7C', 'AD']\n\n- [['4S', 'AH', 'AS', '8C', 'AD'], ['5S', 'AH', 'AS', '7C', 'AD']]\n+ ['4S AH AS 8C AD']\n\n----------------------------------------------------------------------\nRan 37 tests \n\nFAILED (failures=37)\n"
+    },
+    {
+      "exercise": "pov",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 807.7,
+      "tokens": 1502137,
+      "errors": [],
+      "last_failure": "leton\n    self.assertTreeEquals(tree.from_pov(\"x\"), expected)\n                          ~~~~~~~~~~~~~^^^^^\n  File \"pov/pov.py\", line 63, in from_pov\n    neighbors = adj.get(current_node.label, [])\n                        ^^^^^^^^^^^^^^^^^^\nAttributeError: 'str' object has no attribute 'label'\n\n----------------------------------------------------------------------\nRan 15 tests \n\nFAILED (errors=15)\n"
+    },
+    {
+      "exercise": "proverb",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 445.2,
+      "tokens": 462161,
+      "errors": [],
+      "last_failure": "ssage was lost.',\n   'For want of a message the battle was lost.',\n   'For want of a battle the kingdom was lost.',\n-  'And all for the want of a nail horseshoe.']\n?                            -----\n\n+  'And all for the want of a horseshoe nail.']\n?                                      +++++\n\n\n----------------------------------------------------------------------\nRan 8 tests \n\nFAILED (failures=2)\n"
+    },
+    {
+      "exercise": "react",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 543.5,
+      "tokens": 927738,
+      "errors": [],
+      "last_failure": "culate()\n    ~~~~~~~~~~~~~~~~^^\n  File \"react/react.py\", line 49, in recalculate\n    new_value = self.compute_function(*input_values)\n  File \"react/react_test.py\", line 181, in <lambda>\n    lambda inputs: inputs[0] + 1,\n                   ~~~~~~^^^\nTypeError: 'int' object is not subscriptable\n\n----------------------------------------------------------------------\nRan 14 tests \n\nFAILED (errors=12)\n"
+    },
+    {
+      "exercise": "rest-api",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 346.3,
+      "tokens": 831171,
+      "errors": [],
+      "last_failure": "-----------------------------------------------\nTraceback (most recent call last):\n  File \"rest-api/rest_api_test.py\", line 16, in test_no_users\n    api = RestAPI(database)\n  File \"rest-api/rest_api.py\", line 6, in __init__\n    if url == \"/users\":\n       ^^^\nNameError: name 'url' is not defined\n\n----------------------------------------------------------------------\nRan 9 tests \n\nFAILED (errors=9)\n"
+    },
+    {
+      "exercise": "robot-name",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 680.3,
+      "tokens": 1201821,
+      "errors": [],
+      "last_failure": ".RobotNameTest.test_reset_name)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"robot-name/robot_name_test.py\", line 44, in test_reset_name\n    robot.reset()\n    ^^^^^^^^^^^\nAttributeError: 'Robot' object has no attribute 'reset'\n\n----------------------------------------------------------------------\nRan 4 tests \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "scale-generator",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 767.3,
+      "tokens": 914136,
+      "errors": [],
+      "last_failure": "', 'C#', 'D#'] != ['Eb', 'F', 'G', 'Ab', 'Bb', 'C', 'Db', 'Eb']\n\nFirst differing element 0:\n'EB'\n'Eb'\n\n- ['EB', 'F', 'G', 'G#', 'A#', 'C', 'C#', 'D#']\n?    ^              ^^    ^^         ^^    ^^\n\n+ ['Eb', 'F', 'G', 'Ab', 'Bb', 'C', 'Db', 'Eb']\n?    ^              ^^    ^^         ^^    ^^\n\n\n----------------------------------------------------------------------\nRan 17 tests \n\nFAILED (failures=7)\n"
+    },
+    {
+      "exercise": "sgf-parsing",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 251.9,
+      "tokens": 180269,
+      "errors": [],
+      "last_failure": "_property_values_whitespace_characters_such_as_tab_are_converted_to_spaces\n    self.assertEqual(parse(input_string), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: <sgf_parsing.SgfTree object at 0x7ffedbe0f470> != <sgf_parsing.SgfTree object at 0x7ffedbe0f170>\n\n----------------------------------------------------------------------\nRan 23 tests \n\nFAILED (failures=22)\n"
+    },
+    {
+      "exercise": "simple-linked-list",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 661.9,
+      "tokens": 1599311,
+      "errors": [],
+      "last_failure": "--------------------------------------\nTraceback (most recent call last):\n  File \"simple-linked-list/simple_linked_list_test.py\", line 82, in test_singleton_list_head_has_no_next\n    self.assertIsNone(sut.head().next())\n                      ~~~~~~~~^^\nTypeError: 'Node' object is not callable\n\n----------------------------------------------------------------------\nRan 20 tests \n\nFAILED (errors=13)\n"
+    },
+    {
+      "exercise": "transpose",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 722.3,
+      "tokens": 779719,
+      "errors": [],
+      "last_failure": "ose/transpose_test.py\", line 41, in test_single_line\n    self.assertEqual(transpose(text), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'S\\ni\\nn\\ng\\nl\\ne\\n\\nl\\ni\\nn\\ne\\n.' != 'S\\ni\\nn\\ng\\nl\\ne\\n \\nl\\ni\\nn\\ne\\n.'\n  S\n  i\n  n\n  g\n  l\n  e\n- \n+  \n  l\n  i\n  n\n  e\n  .\n\n\n----------------------------------------------------------------------\nRan 12 tests \n\nFAILED (failures=4)\n"
+    },
+    {
+      "exercise": "tree-building",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 1341.9,
+      "tokens": 2651496,
+      "errors": [],
+      "last_failure": "id or out of order.\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Record ID 4 is out of bounds [0, 3]' != 'Record id is invalid or out of order.'\n- Record ID 4 is out of bounds [0, 3]\n+ Record id is invalid or out of order.\n\n\n----------------------------------------------------------------------\nRan 13 tests \n\nFAILED (failures=2, errors=1)\n"
+    },
+    {
+      "exercise": "two-bucket",
+      "tests_outcomes": [
+        true
+      ],
+      "seconds": 244.1,
+      "tokens": 186799,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "variable-length-quantity",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 268.4,
+      "tokens": 75116,
+      "errors": [],
+      "last_failure": "----------------------------------------------------\nTraceback (most recent call last):\n  File \"variable-length-quantity/variable_length_quantity_test.py\", line 15, in test_zero\n    self.assertEqual(encode([0x0]), [0x0])\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != [0]\n\n----------------------------------------------------------------------\nRan 26 tests \n\nFAILED (failures=26)\n"
+    },
+    {
+      "exercise": "wordy",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 446.0,
+      "tokens": 429413,
+      "errors": [],
+      "last_failure": "ine 60, in test_unknown_operation\n    answer(\"What is 52 cubed?\")\n    ~~~~~~^^^^^^^^^^^^^^^^^^^^^\n  File \"wordy/wordy.py\", line 12, in answer\n    if re.match(r\"^-?\\d+$\", processed_question):\n       ^^\nUnboundLocalError: cannot access local variable 're' where it is not associated with a value\n\n----------------------------------------------------------------------\nRan 25 tests \n\nFAILED (errors=25)\n"
+    },
+    {
+      "exercise": "zebra-puzzle",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 480.6,
+      "tokens": 522904,
+      "errors": [],
+      "last_failure": " \"zebra-puzzle/zebra_puzzle.py\", line 66, in owns_zebra\n    solver = ZebraSolver()\n  File \"zebra-puzzle/zebra_puzzle.py\", line 17, in __init__\n    self.domains = {attr: set(globals()[f'{attr}s']) for attr in self.attributes}\n                              ~~~~~~~~~^^^^^^^^^^^^\nKeyError: 'Colors'\n\n----------------------------------------------------------------------\nRan 2 tests \n\nFAILED (errors=2)\n"
+    },
+    {
+      "exercise": "zipper",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 559.0,
+      "tokens": 619648,
+      "errors": [],
+      "last_failure": " last):\n  File \"zipper/zipper_test.py\", line 90, in test_tree_from_deep_focus\n    result = zipper.left().right().to_tree()\n             ~~~~~~~~~~~^^\n  File \"zipper/zipper.py\", line 128, in left\n    if self.node.left:\n       ^^^^^^^^^^^^^^\nAttributeError: 'dict' object has no attribute 'left'\n\n----------------------------------------------------------------------\nRan 14 tests \n\nFAILED (errors=13)\n"
+    }
+  ]
+}
