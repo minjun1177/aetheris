@@ -2,9 +2,11 @@
 
 [← README](../README.md)
 
-One unedited run of `aetheris -p` against a local `gemma4:e4b` on Ollama, recorded on
-2026-11-12. The project is two files: a `stats.py` with two bugs (`mean` adds 1,
-`median` ignores even-length input) and a `test_stats.py` that catches both.
+Two unedited runs of `aetheris -p` against a local `gemma4:e4b` on Ollama. The first,
+recorded on 2026-11-12, is below; [the second](#a-second-turn-the-bug-is-three-files-away),
+from 2026-12-11, has to find its bug in a `src/` package. In the first, the project is two
+files: a `stats.py` with two bugs (`mean` adds 1, `median` ignores even-length
+input) and a `test_stats.py` that catches both.
 
 ```bash
 # 1. The prompt, run in the project directory; --verbose draws the turn on stderr
@@ -205,3 +207,303 @@ The self-verification check confirms that the tests in `test_stats.py` now pass 
 
 Afterwards: `pytest` reports `2 passed`, and `git log` shows the two edits as
 `ai(edit_file): stats.py` commits, each one `/undo` away.
+
+
+---
+
+## A second turn: the bug is three files away
+
+Recorded on 2026-12-11 against `gemma4:e4b`, on a project laid out the way most
+are: a `src/` package, a `tests/` folder, and pytest configured in
+`pyproject.toml`. The test fails in `cart.py`'s `total()`, the cause is in
+`pricing.py` - `apply_discount` returns the discount, not the discounted price -
+and `tax.py` sits beside them, innocent.
+
+```bash
+# 1. The prompt, run in the project directory
+aetheris -p "tests/test_cart.py fails. Find the bug and fix it." --auto-allow --verbose
+```
+
+This is the first run after the fixes that earlier recordings of the same
+project turned up: `-p` stopped after ten tool calls to ask a question nobody
+could answer (`5aff167`), the syntax check reported every clean edit below the
+top folder as a problem (`9a9c87e`), and the machine had no `pytest` on `PATH`.
+Unedited, except that pytest's `rootdir:` line is shortened to `~/shop-demo`.
+
+Worth noticing: the model ran the tests before reading any code, followed the
+imports from `cart.py` to the two modules it calls, and read both before
+deciding; the edit named its line by `number:hash`, was its own commit, and
+auto-verify ran the suite straight after it. The plain-text form drops the
+`*` from `price * percent`.
+
+### What was drawn (stderr)
+
+```text
+  ✻ thought for 1.3s · Ctrl+O shows it
+
+  ─ tokens: 9553 in · 100 out · 9653 total · 1.7s · TPS: 69.7
+
+
+  ▸ list_dir
+  ╰─ dirpath: .
+  │
+  │  .git/ (Dir)
+  │  pyproject.toml (File)
+  │  tests/ (Dir)
+  │  src/ (Dir)
+  │
+  ╰─ done
+  ✻ thought for 1.9s · Ctrl+O shows it
+  I need to run the failing test to understand the error and locate the bug. I
+  will start by running pytest tests/test_cart.py.
+
+  ─ tokens: 9610 in · 196 out · 9806 total · 2.7s · TPS: 76.0
+  ─ this turn: 2 requests · 19,459 tokens
+
+
+  ▸ run_cmd
+  ╰─ command: pytest tests/test_cart.py
+  │
+  │  [Error] run_cmd(command='pytest tests/test_cart.py'): Command failed (exit
+  │   code 1).
+  │  ============================= test session starts ========================
+  │  ======
+  │  platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+  │  rootdir: ~/shop-demo
+  │  configfile: pyproject.toml
+  │  plugins: anyio-4.16.0
+  │  collected 2 items
+  │  
+  │  tests/test_cart.py FF                                                    [
+  │  100%]
+  │  
+  │  =================================== FAILURES =============================
+  │  ======
+  │  _________________________ test_total_without_discount ________________
+  │  … 1,688 chars total · Ctrl+O shows all of it
+  │
+  ╰─ error
+  ✻ thought for 4.2s · Ctrl+O shows it
+
+  ─ tokens: 10208 in · 316 out · 10524 total · 4.7s · TPS: 74.5
+  ─ this turn: 3 requests · 29,983 tokens
+
+
+  ▸ list_dir
+  ╰─ dirpath: src
+  │
+  │  shop/ (Dir)
+  │
+  ╰─ done
+  ✻ thought for 3.3s · Ctrl+O shows it
+  The tests failed because cart.total() returns 0.0 instead of the expected
+  total, and cart.total(discount_percent=...) returns an incorrect discounted
+  total.
+  
+  The error messages point to the shop.cart.Cart class implementation in
+  src/shop/cart.py. I need to read this file to find the bug in the total()
+  method and potentially the logic for applying discounts.
+  
+  First, I will list the files in src/shop/.
+
+  ─ tokens: 10239 in · 370 out · 10609 total · 5.1s · TPS: 74.5
+  ─ this turn: 4 requests · 40,592 tokens
+
+
+  ▸ list_dir
+  ╰─ dirpath: src/shop
+  │
+  │  __pycache__/ (Dir)
+  │  cart.py (File)
+  │  tax.py (File)
+  │  pricing.py (File)
+  │  __init__.py (File)
+  │
+  ╰─ done
+  ✻ thought for 2.4s · Ctrl+O shows it
+
+  ─ tokens: 10411 in · 180 out · 10591 total · 2.6s · TPS: 74.4
+  ─ this turn: 5 requests · 51,183 tokens
+
+
+  ▸ read_file
+  ╰─ filepath: src/shop/cart.py
+  │
+  │  1:56c|"""A shopping cart."""
+  │  2:aeb|from shop.pricing import apply_discount
+  │  3:e77|from shop.tax import with_tax
+  │  4:d41|
+  │  5:d41|
+  │  6:fde|class Cart:
+  │  7:805|    def __init__(self):
+  │  8:d1b|        self.items = []
+  │  9:d41|
+  │  10:e31|    def add(self, name, price, quantity=1):
+  │  11:928|        self.items.append((name, price, quantity))
+  │  12:d41|
+  │  13:1f7|    def subtotal(self):
+  │  14:a4d|        return sum(price * quantity for _, price, quantity in self.
+  │  items)
+  │  15:d41|
+  │  16:e55|    def total(self, discount_percent=0):
+  │  17:3f8|        return with_tax(apply_discount(self.subtotal(), discount_pe
+  │  rcent))
+  │  18:d41|
+  │
+  ╰─ done
+  ✻ thought for 4.2s · Ctrl+O shows it
+  Since the tests are failing and the Cart.total() method is responsible for
+  the calculation, I suspect the bug lies either in src/shop/cart.py itself, or
+  in its dependencies: src/shop/pricing.py (for apply_discount) and
+  src/shop/tax.py (for with_tax).
+  
+  I have read src/shop/cart.py. Now I need to check the other files involved
+  in the total calculation. I'll start by reading src/shop/pricing.py and then
+  src/shop/tax.py.
+
+  ─ tokens: 10693 in · 458 out · 11151 total · 6.4s · TPS: 73.5
+  ─ this turn: 6 requests · 62,334 tokens
+
+
+  ▸ read_file
+  ╰─ filepath: src/shop/pricing.py
+  │
+  │  1:743|"""Prices and discounts."""
+  │  2:d41|
+  │  3:d41|
+  │  4:20e|def apply_discount(price, percent):
+  │  5:82e|    """The price after taking `percent` per cent off."""
+  │  6:6eb|    return round(price * percent / 100, 2)
+  │  7:d41|
+  │
+  ╰─ done
+  ✻ thought for 4.4s · Ctrl+O shows it
+
+  ─ tokens: 10948 in · 320 out · 11268 total · 4.5s · TPS: 73.6
+  ─ this turn: 7 requests · 73,602 tokens
+
+
+  ▸ read_file
+  ╰─ filepath: src/shop/tax.py
+  │
+  │  1:c34|"""Sales tax."""
+  │  2:d41|
+  │  3:d00|RATE = 0.10
+  │  4:d41|
+  │  5:d41|
+  │  6:fc5|def with_tax(amount):
+  │  7:b6e|    """`amount` with sales tax added."""
+  │  8:842|    return round(amount * (1 + RATE), 2)
+  │  9:d41|
+  │
+  ╰─ done
+  ✻ thought for 17s · Ctrl+O shows it
+  I have analyzed the failing tests and the relevant code files
+  (src/shop/cart.py, src/shop/pricing.py, src/shop/tax.py). The failure in
+  test_total_without_discount and test_total_with_discount stems from an
+  incorrect calculation within apply_discount in src/shop/pricing.py.
+  
+  The function currently calculates price  discount_percent / 100, which gives
+  the discount amount, not the price after discount. I need to change this to
+  calculate the remaining price, which is price  (1 - discount_percent / 100).
+  
+  I will now fix src/shop/pricing.py.
+
+  ─ tokens: 11082 in · 1458 out · 12540 total · 20.0s · TPS: 73.4
+  ─ this turn: 8 requests · 86,142 tokens
+
+
+  ▸ edit_file
+  ├─ filepath: src/shop/pricing.py
+  ├─ new_content: 1 line
+  ╰─ old_content: 1 line
+  ⎿  Updating src/shop/pricing.py with 1 addition and 1 removal
+  5       """The price after taking `percent` per cent off."""
+  6 -     return round(price * percent / 100, 2)                              
+  6 +     return round(price * (1 - percent / 100), 2)                        
+  ⎇ committed 7c5f701  /undo to take it back
+  │
+  │  [Success] File edited: src/shop/pricing.py
+  │  The file now reads, around what you changed:
+  │    1:743|"""Prices and discounts."""
+  │    2:d41|
+  │    3:d41|
+  │    4:20e|def apply_discount(price, percent):
+  │    5:82e|    """The price after taking `percent` per cent off."""
+  │    6:eb0|    return round(price * (1 - percent / 100), 2)
+  │    7:d41|
+  │
+  ╰─ done
+  ⟳ auto-verify: python -m pytest -x -q -l  in shop-demo
+  ✓ python -m pytest -x -q -l passed  0.4s
+  ✻ thought for 3.3s · Ctrl+O shows it
+
+  ─ tokens: 11447 in · 235 out · 11682 total · 3.5s · TPS: 72.2
+  ─ this turn: 9 requests · 97,824 tokens
+
+
+  ▸ run_cmd
+  ╰─ command: pytest tests/test_cart.py
+  │
+  │  ============================= test session starts ========================
+  │  ======
+  │  platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
+  │  rootdir: ~/shop-demo
+  │  configfile: pyproject.toml
+  │  plugins: anyio-4.16.0
+  │  collected 2 items
+  │  
+  │  tests/test_cart.py ..                                                    [
+  │  100%]
+  │  
+  │  ============================== 2 passed in 0.02s =========================
+  │  ======
+  │
+  ╰─ done
+  ✻ thought for 3.0s · Ctrl+O shows it
+  I found the bug in src/shop/pricing.py. The apply_discount function was
+  incorrectly calculating the discount amount instead of the final discounted
+  price. I updated the formula to correctly calculate the price after applying
+  the percentage discount.
+  
+  I ran pytest tests/test_cart.py again, and all tests now pass, indicating
+  the bug has been fixed.
+  
+  Changes:
+  •   Modified src/shop/pricing.py to correct the discount calculation in
+      apply_discount.
+  
+  Ran:
+  •   pytest tests/test_cart.py
+  
+  Output:
+  •   The output confirmed that both tests (test_total_without_discount
+      and test_total_with_discount) passed successfully.
+  
+  The request is complete.
+
+  ─ tokens: 11616 in · 382 out · 11998 total · 5.4s · TPS: 73.6
+  ─ this turn: 10 requests · 109,822 tokens
+```
+
+### What was printed (stdout)
+
+```text
+I found the bug in `src/shop/pricing.py`. The `apply_discount` function was incorrectly calculating the discount amount instead of the final discounted price. I updated the formula to correctly calculate the price after applying the percentage discount.
+
+I ran `pytest tests/test_cart.py` again, and all tests now pass, indicating the bug has been fixed.
+
+**Changes:**
+*   Modified `src/shop/pricing.py` to correct the discount calculation in `apply_discount`.
+
+**Ran:**
+*   `pytest tests/test_cart.py`
+
+**Output:**
+*   The output confirmed that both tests (`test_total_without_discount` and `test_total_with_discount`) passed successfully.
+
+The request is complete.
+```
+
+Afterwards: `pytest` reports `2 passed`, and `git log` shows one
+`ai(edit_file): src/shop/pricing.py` commit on top of the starting one.
