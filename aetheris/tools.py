@@ -515,7 +515,26 @@ def _write_file(filepath: str, text: str, newline: str = "\n",
 def _line_hash(line: str) -> str:
     return hashlib.md5(line.encode("utf-8")).hexdigest()[:HASHLINE_DIGITS]
 
-def _strip_hashlines(content: str) -> str:
+def _copied_anchor(line: str):
+    """The prefix match when `line` is a row copied out of a listing, else None.
+
+    Proven by its hash: `21:373|` before text whose hash is `373`. Real text
+    that merely looks like an anchor - `x = '3:abc|...'` - never hashes to it.
+    """
+    m = _HASHLINE_PATTERN.match(line)
+    if m and line[:m.end() - 1].split(":", 1)[1] == _line_hash(line[m.end():]):
+        return m
+    return None
+
+
+def _strip_hashlines(content: str, copied: bool = False) -> str:
+    """`content` without the `N:hhh|` prefixes a listing put on its rows.
+
+    All of them when nearly every row has one. With `copied`, for text that is
+    written as it is, also any single row whose hash proves it was copied: a
+    model that pasted one listed row among fresh ones wrote the anchor into
+    the file otherwise - `21:373|    def from_pov(...)`, a SyntaxError.
+    """
     lines = content.split("\n")
     if not lines:
         return content
@@ -527,7 +546,10 @@ def _strip_hashlines(content: str) -> str:
     ratio = matched / len(non_empty)
 
     if ratio < 0.8:
-        return content
+        if not copied:
+            return content
+        return "\n".join(line[m.end():] if (m := _copied_anchor(line)) else line
+                         for line in lines)
 
     stripped = []
     for line in lines:
@@ -617,7 +639,7 @@ def _vm_missing_file_hint(error: str) -> str:
 
 def handle_run_python(content: str, stdin: str = "", reset: bool = False) -> str:
     """Run a snippet in the scratch VM and say what came back."""
-    code = _strip_hashlines(content if isinstance(content, str) else "")
+    code = _strip_hashlines(content if isinstance(content, str) else "", copied=True)
     stdin_text = stdin if isinstance(stdin, str) else ""
 
     if not code.strip():
@@ -1432,7 +1454,7 @@ def handle_write_file(filepath: str, content: str) -> str:
     if complaint:
         return complaint
 
-    content = _strip_hashlines(_as_text(content))
+    content = _strip_hashlines(_as_text(content), copied=True)
 
     # A write with no body over an existing file is a malformed call - the body
     # went missing between the model and here. Saying so lets the model resend
@@ -1501,7 +1523,7 @@ def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
         return _no_old_content(filepath, file_content, new_content)
 
     raw_old = old_content
-    new_content = _strip_hashlines(new_content)
+    new_content = _strip_hashlines(new_content, copied=True)
 
     start, end, problem = _anchor_target(filepath, file_content, old_content)
     if problem:

@@ -82,6 +82,11 @@ own, and out to a package of its own only when someone needs it there.
   does not exist names the project's files of the same name. gemma4:e4b, sent
   looking for a `config.ini` three folders down, read `./config.ini` and gave
   up 5 times in 5; told where it was, it found it 5 times in 5.
+- **A copied listing row no longer writes its anchor into the file.** A
+  model that pasted one `21:373|` row from `read_file` among lines it wrote
+  fresh got `21:373|    def ...` in the file - a SyntaxError. A prefix whose
+  hash proves it was copied is now dropped from what `edit_file`,
+  `write_file` and `run_python` write, however few rows carry one.
 - **No false linter alarm on files below the top folder.** The syntax check
   ran in the file's folder but was handed the path relative to the project,
   so it could not open the file, and every clean edit under `src/` came back

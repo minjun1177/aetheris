@@ -448,6 +448,31 @@ result = edit(path, "3:9b2", "3:9b2|    print(answer, flush=True)")
 check("hashline prefixes in new_content are still stripped",
       line_of(path, 3) == "    print(answer, flush=True)", line_of(path, 3))
 
+# The 0.8 ratio keeps a stray `12:abc|` in real text, so a model that copied
+# one listed row and wrote the rest fresh wrote the anchor into the file:
+# `21:373|    def from_pov(...)`, a SyntaxError, cost gemma4:e4b an Aider
+# polyglot exercise. A prefix whose hash is the hash of the text after it was
+# copied from a listing, whatever the ratio, and is not code.
+path = sample()
+row3 = f"3:{tools._line_hash('    print(answer)')}|    print(answer)"
+result = edit(path, "3:9b2", row3 + "\n    print('twice')\n    print('three times')")
+check("a copied row among fresh ones loses its anchor in new_content",
+      line_of(path, 3) == "    print(answer)" and line_of(path, 4) == "    print('twice')",
+      repr(read(path)))
+path = sample()
+result = edit(path, "3:9b2", "    x = '3:abc|not an anchor'\n    print(answer)")
+check("but text that only looks like an anchor is kept",
+      line_of(path, 3) == "    x = '3:abc|not an anchor'", line_of(path, 3))
+path = sample()
+result = edit(path, "3:9b2", "3:abc|    print(answer)\n    return 1")
+check("as is a prefix whose hash is not the line's", line_of(path, 3) == "3:abc|    print(answer)",
+      line_of(path, 3))
+written = os.path.join(WORK, "copied.py")
+tools.dispatch_tool("write_file", {"filepath": written, "content":
+                                   f"1:{tools._line_hash('a = 1')}|a = 1\nb = 2\nc = 3\n"})
+check("and write_file drops a copied anchor the same way", read(written) == "a = 1\nb = 2\nc = 3\n",
+      repr(read(written)))
+
 path = sample()
 empty = edit(path, "", "    pass")
 check("replacement text with no anchors and no old_content is refused",
