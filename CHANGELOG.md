@@ -82,6 +82,9 @@ own, and out to a package of its own only when someone needs it there.
   does not exist names the project's files of the same name. gemma4:e4b, sent
   looking for a `config.ini` three folders down, read `./config.ini` and gave
   up 5 times in 5; told where it was, it found it 5 times in 5.
+- **`-p` no longer stops after ten tool calls.** `MAX_TOOL_CALLS` asked
+  whether to carry on, and under `-p` input is closed, so the answer was
+  always no - even with `--auto-allow`. `--max-turns` is `-p`'s ceiling.
 - **Broken arguments Ollama refuses no longer end the run.** When Ollama
   cannot parse a native call's arguments it ends the stream with an error;
   that went out of the turn as a failure. The model is now told the call

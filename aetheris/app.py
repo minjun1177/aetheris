@@ -5399,6 +5399,10 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
             out.flush()
         events.listen(send)
     report, error, status = {}, "", 0
+    # "Tool call limit reached - carry on?" has nobody to answer it here: input
+    # is closed, so it was always a no, and a run stopped after ten calls.
+    # --max-turns is -p's ceiling, as it is Claude Code's.
+    calls_limit, config.MAX_TOOL_CALLS = config.MAX_TOOL_CALLS, 0
     try:
         # The turn draws for a person. Under -p nobody is watching it draw,
         # only waiting for the answer - see `config.HeadlessOutput`.
@@ -5409,6 +5413,8 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
         error, status = "interrupted", 130
     except Exception as e:
         error, status = str(e) or type(e).__name__, 1
+    finally:
+        config.MAX_TOOL_CALLS = calls_limit
     if not error and llm_client.stopped_at_limit:
         error, status = f"stopped at --max-turns {args.max_turns}", 1
     if streaming:

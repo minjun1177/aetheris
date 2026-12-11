@@ -418,6 +418,32 @@ check("--max-turns stops the turn after that many requests",
 check("with what the model last said as the answer", report.get("text") == "step 1.",
       report.get("text"))
 
+# "Tool call limit reached - carry on?" has nobody to answer it under -p: input
+# is closed, so it was a no, and a run with --auto-allow stopped after ten calls
+# with "Tool usage stopped." as its answer. --max-turns is -p's ceiling.
+for name in ("a", "b", "c", "d"):
+    os.makedirs(os.path.join(here, name), exist_ok=True)
+providers._active = Scripted(
+    ['<tool_call>{"name": "list_dir", "arguments": {"dirpath": "%s"}}</tool_call>'
+     % os.path.join(here, name).replace("\\", "/") for name in "abcd"] + ["all four listed."])
+saved_limit, config.MAX_TOOL_CALLS = config.MAX_TOOL_CALLS, 2
+captured = io.StringIO()
+os.chdir(here)
+try:
+    sys.stdout = captured
+    with contextlib.redirect_stderr(io.StringIO()):
+        status = app._headless(app._parse_args(["-p", "go", "--json", "--auto-allow"]), "")
+finally:
+    sys.stdout = real_out
+    providers._active = saved_active
+    config.MAX_TOOL_CALLS = saved_limit
+    os.chdir(was_in)
+report = json.loads(captured.getvalue() or "{}")
+check("-p does not stop at MAX_TOOL_CALLS to ask a question nobody can answer",
+      status == 0 and report.get("text") == "all four listed."
+      and len(report.get("tool_calls") or []) == 4, str(report)[:300])
+check("and the setting is what it was afterwards", config.MAX_TOOL_CALLS == saved_limit)
+
 providers._active = Scripted(["fine."])
 real_for_agent = providers.for_agent
 providers.for_agent = lambda spec: Scripted(["on " + spec + "."])

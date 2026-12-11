@@ -57,7 +57,7 @@ The settings worth knowing:
 | `OLLAMA_TEMPERATURE` | unset | Sampling temperature sent to Ollama. Unset sends nothing and the Modelfile decides; `/set OLLAMA_TEMPERATURE none` puts it back |
 | `OLLAMA_SEED` | unset | A fixed seed, for runs that have to be repeatable - a benchmark, a comparison |
 | `NATIVE_TOOLS` | `True` | `False` forces the `<tool_call>` text protocol everywhere |
-| `MAX_TOOL_CALLS` | 10 | Tool calls per turn before asking whether to continue |
+| `MAX_TOOL_CALLS` | 10 | Tool calls per turn before asking whether to continue. Not under `-p`, where nobody can answer and `--max-turns` is the ceiling |
 | `AUTO_ALLOW` | `False` | `True` is `/automode on` from startup - no approval prompts |
 | `ACCEPT_EDITS` | `False` | `True` starts in the `accept-edits` mode: file writes, edits, copies and moves inside the project run without asking; commands, deletes and paths outside it still ask, and nothing under a `.git` is written by any file tool. Shift+Tab or `/mode` changes it for the session |
 | `PERMISSIONS_ENABLED` | `True` | Whether `.permissions.json` rules are consulted at all |
