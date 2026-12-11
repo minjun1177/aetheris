@@ -82,6 +82,10 @@ own, and out to a package of its own only when someone needs it there.
   does not exist names the project's files of the same name. gemma4:e4b, sent
   looking for a `config.ini` three folders down, read `./config.ini` and gave
   up 5 times in 5; told where it was, it found it 5 times in 5.
+- **No false linter alarm on files below the top folder.** The syntax check
+  ran in the file's folder but was handed the path relative to the project,
+  so it could not open the file, and every clean edit under `src/` came back
+  "Fix them before going on".
 - **`-p` no longer stops after ten tool calls.** `MAX_TOOL_CALLS` asked
   whether to carry on, and under `-p` input is closed, so the answer was
   always no - even with `--auto-allow`. `--max-turns` is `-p`'s ceiling.

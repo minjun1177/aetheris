@@ -52,6 +52,9 @@ def check(paths: list) -> str:
     for path in paths:
         if not os.path.isfile(path):
             continue
+        # Whole: the linter runs in the file's own folder, where a path relative
+        # to the project names nothing.
+        shown, path = path, os.path.abspath(path)
         argv = _command(path)
         if argv is None:
             continue
@@ -70,7 +73,7 @@ def check(paths: list) -> str:
             continue
         text = _ANSI.sub("", (done.stdout + done.stderr)).strip()
         if text:
-            found.append(f"{os.path.basename(argv[0])} on {path}:\n{text}")
+            found.append(f"{os.path.basename(argv[0])} on {shown}:\n{text}")
     if not found:
         return ""
     text = "\n\n".join(found)

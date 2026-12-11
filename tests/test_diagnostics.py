@@ -43,6 +43,18 @@ check("and the write itself still happened", os.path.isfile("bad.py"))
 result = tools.dispatch_tool("write_file", {"filepath": "good.py", "content": "x = 1\n"})
 check("a clean file gets no diagnostics", "[Diagnostics]" not in result, result[-200:])
 
+# The check runs in the file's own folder. Handed the path as the model gave it,
+# relative to the project, it looked for src/shop/src/shop/x.py there, failed to
+# open it, and reported every clean edit below the top folder as a problem.
+os.makedirs(os.path.join("src", "shop"))
+result = tools.dispatch_tool("write_file", {"filepath": "src/shop/clean.py", "content": "x = 1\n"})
+check("a clean file in a subfolder gets no diagnostics", "[Diagnostics]" not in result,
+      result[-300:])
+result = tools.dispatch_tool("write_file", {"filepath": "src/shop/broken.py",
+                                            "content": "def f(:\n"})
+check("and a broken one there still does", "[Diagnostics]" in result
+      and "SyntaxError" in result, result[-300:])
+
 result = tools.dispatch_tool("write_file", {"filepath": "notes.txt", "content": "def f(:\n"})
 check("a file with no linter is left alone", "[Diagnostics]" not in result)
 
