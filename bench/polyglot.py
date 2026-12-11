@@ -156,10 +156,11 @@ def run_exercise(ex: dict, args) -> dict:
     record = {"exercise": ex["name"], "tests_outcomes": outcomes,
               "seconds": round(time.time() - started, 1), "tokens": tokens,
               "errors": errors, "last_failure": "" if outcomes[-1] else failed[-400:]}
-    shutil.rmtree(home, ignore_errors=True)
     if args.keep:
-        record["workdir"] = work
+        # The home too: its session is the only record of what the model did.
+        record["workdir"], record["home"] = work, home
     else:
+        shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
     return record
 
@@ -207,7 +208,8 @@ def main(argv=None) -> int:
                         help="model requests per try (20); 0 for no budget")
     parser.add_argument("--label", default="")
     parser.add_argument("--out", default="")
-    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep each exercise's working directory and session")
     parser.add_argument("--check", action="store_true",
                         help="grade the reference solutions and stubs, no model")
     args = parser.parse_args(argv)
