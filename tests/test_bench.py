@@ -192,6 +192,20 @@ check("pass_rate_2 counts a second-try pass, pass_rate_1 does not",
                            {"tests_outcomes": [False, False]}], 2) == [33.3, 66.7])
 check("--check finds the made-up exercise right", polyglot.check(repo) == 0)
 
+# With the tests hidden the model cannot tell when it is done, and with no
+# budget gemma4:e4b read and rewrote for up to 2.6 M tokens an exercise.
+sent = []
+real_run = polyglot.subprocess.run
+polyglot.subprocess.run = lambda argv, **kw: sent.append(argv) or real_run(
+    [sys.executable, "-c", "print('{}')"], capture_output=True, text=True)
+try:
+    polyglot.ask("p", w, w, False, 5, 20)
+    polyglot.ask("p", w, w, True, 5, 0)
+finally:
+    polyglot.subprocess.run = real_run
+check("each try gets --max-turns", sent[0][-2:] == ["--max-turns", "20"], str(sent[0]))
+check("and 0 means no budget", "--max-turns" not in sent[1], str(sent[1]))
+
 print("\n--- the record ---")
 runs = [
     {"task": "a", "passed": True, "seconds": 1.0, "tokens": 100},

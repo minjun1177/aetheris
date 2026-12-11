@@ -134,7 +134,7 @@ SyntaxError. Fixed in `16f1551`, after this run.
 | `-p` asked "carry on?" every ten tool calls and, with input closed, always stopped - even with `--auto-allow` | Fixed in `5aff167`; `--max-turns` is the ceiling |
 | The lint-on-edit check was handed a project-relative path but ran in the file's folder, so every clean edit below the top folder was reported as a problem | Fixed in `9a9c87e` |
 | One listed row pasted among fresh ones wrote its `N:hhh\|` anchor into the file | Fixed in `16f1551` |
-| Without a turn budget, gemma4:e4b loops on polyglot exercises it cannot test (median 716 k tokens) | Open: a default `--max-turns` for `-p`, or one in `bench/polyglot.py` |
+| Without a turn budget, gemma4:e4b loops on polyglot exercises it cannot test (median 716 k tokens) | `bench/polyglot.py` now gives each try `--max-turns 20`; `-p` itself keeps no budget |
 | deepseek-r1:14b's chat template on this server drops the `tools` list, so with native tools the model never sees them (2.4k-token prompt against ~19k) and invents results. With `NATIVE_TOOLS` off it still rarely calls a tool | Open: the harness could warn when a native prompt is far smaller than its tool schemas |
 | Prompt tokens per request up about 25% since October (15.5k → 19.5k) | Open: not yet traced |
 | Kimi cloud models on the server need Ollama credits | Not measured |

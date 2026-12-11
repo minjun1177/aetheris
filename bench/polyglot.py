@@ -17,11 +17,12 @@ same thing every time it is quoted:
 - pass_rate_1 and pass_rate_2 are the share solved on the first try and by the
   second.
 
-Two differences, both for this harness being an agent that can look around:
-only the files to change are copied into the working directory - Aider copies
-the whole exercise, which here would put the reference solution in
-`.meta/example.py` one `list_dir` away - and the tests are put there only while
-they run. They are run with `unittest` rather than `pytest`, which the
+Three differences, all for this harness being an agent that can look around
+and keep going: only the files to change are copied into the working directory
+- Aider copies the whole exercise, which here would put the reference solution
+in `.meta/example.py` one `list_dir` away - the tests are put there only while
+they run, and each try gets `--max-turns` (20) model requests, since a model that
+cannot see the tests cannot tell when it is done. They are run with `unittest` rather than `pytest`, which the
 exercises do not need. The result is comparable from model to model and from
 commit to commit here; it is not the Aider leaderboard's number, which is over
 all six languages and through Aider.
@@ -107,11 +108,12 @@ def run_tests(ex: dict, work: str) -> str:
     return output
 
 
-def ask(prompt: str, work: str, home: str, carry_on: bool, timeout: int) -> dict:
+def ask(prompt: str, work: str, home: str, carry_on: bool, timeout: int,
+        max_turns: int = 0) -> dict:
     # The prompt goes in on stdin: a failing test run's output can pass the
     # 128 KB limit on one command-line argument.
     argv = [sys.executable, "-m", "aetheris"] + (["-c"] if carry_on else []) + [
-        "-p", "--json", "--auto-allow"]
+        "-p", "--json", "--auto-allow"] + (["--max-turns", str(max_turns)] if max_turns else [])
     environment = dict(os.environ, AETHERIS_HOME=home, AETHERIS_ACCEPT_TERMS="1",
                        PYTHONPATH=ROOT, PYTHONIOENCODING="utf-8")
     try:
@@ -142,7 +144,7 @@ def run_exercise(ex: dict, args) -> dict:
     started, prompt = time.time(), ex["prompt"]
     outcomes, tokens, errors = [], 0, []
     for attempt in range(args.tries):
-        report = ask(prompt, work, home, attempt > 0, args.timeout)
+        report = ask(prompt, work, home, attempt > 0, args.timeout, args.max_turns)
         tokens += (report.get("tokens") or {}).get("total", 0)
         if report.get("error"):
             errors.append(report["error"])
@@ -199,6 +201,10 @@ def main(argv=None) -> int:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--timeout", type=int, default=900, help="seconds per try (900)")
+    # Not Aider's: an agent that cannot see the tests cannot tell when it is
+    # done, and with no budget gemma4:e4b spent up to 2.6 M tokens an exercise.
+    parser.add_argument("--max-turns", type=int, default=20,
+                        help="model requests per try (20); 0 for no budget")
     parser.add_argument("--label", default="")
     parser.add_argument("--out", default="")
     parser.add_argument("--keep", action="store_true")
@@ -220,7 +226,7 @@ def main(argv=None) -> int:
                                               if record["errors"] else ""), flush=True)
     rates = pass_rates(records, args.tries)
     result = {"meta": {"benchmark": "aider-polyglot-python", "model": args.model,
-                       "tries": args.tries, "seed": args.seed, "commit": _git_head(),
+                       "tries": args.tries, "max_turns": args.max_turns, "seed": args.seed, "commit": _git_head(),
                        "date": time.strftime("%Y-%m-%d %H:%M:%S"), "label": args.label},
               "summary": {f"pass_rate_{i + 1}": rate for i, rate in enumerate(rates)}
               | {"exercises": len(records),

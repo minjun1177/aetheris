@@ -198,8 +198,9 @@ and still N different samples.
 Those tasks are this project's own, graded by this project. For a number that
 means something elsewhere, `bench/polyglot.py` runs the 34 Python exercises of
 Aider's polyglot benchmark (from Exercism) with Aider's prompts and its two
-tries, and reports `pass_rate_1` and `pass_rate_2`. It is comparable from model
-to model here, not with the Aider leaderboard, which covers six languages:
+tries, 20 model requests a try (`--max-turns`), and reports `pass_rate_1` and
+`pass_rate_2`. It is comparable from model to model here, not with the Aider
+leaderboard, which covers six languages:
 
 ```bash
 # 1. Fetch the exercises - they are not shipped with this project
