@@ -1,0 +1,397 @@
+{
+  "meta": {
+    "benchmark": "aider-polyglot-python",
+    "model": "gemma4:e4b",
+    "tries": 2,
+    "seed": 1,
+    "commit": "3472e19",
+    "date": "2026-12-11 05:59:26",
+    "label": "aider polyglot python"
+  },
+  "summary": {
+    "pass_rate_1": 0.0,
+    "pass_rate_2": 14.7,
+    "exercises": 34,
+    "seconds": 9672.8,
+    "tokens": 9979469
+  },
+  "runs": [
+    {
+      "exercise": "affine-cipher",
+      "tests_outcomes": [
+        false,
+        true
+      ],
+      "seconds": 211.4,
+      "tokens": 157619,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "beer-song",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 310.2,
+      "tokens": 294198,
+      "errors": [],
+      "last_failure": "------------------------------------\nTraceback (most recent call last):\n  File \"beer-song/beer_song_test.py\", line 32, in test_verse_with_2_bottles\n    self.assertEqual(recite(start=2), expected)\n                     ~~~~~~^^^^^^^^^\nTypeError: recite() got an unexpected keyword argument 'start'\n\n----------------------------------------------------------------------\nRan 8 tests \n\nFAILED (errors=8)\n"
+    },
+    {
+      "exercise": "book-store",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 358.0,
+      "tokens": 365528,
+      "errors": [],
+      "last_failure": "-----------------\nTraceback (most recent call last):\n  File \"book-store/book_store_test.py\", line 47, in test_two_groups_of_four_is_cheaper_than_groups_of_five_and_three\n    self.assertEqual(total(basket), 5120)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\nAssertionError: inf != 5120\n\n----------------------------------------------------------------------\nRan 20 tests \n\nFAILED (failures=14, errors=6)\n"
+    },
+    {
+      "exercise": "bottle-song",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 162.2,
+      "tokens": 143519,
+      "errors": [],
+      "last_failure": "\nTraceback (most recent call last):\n  File \"bottle-song/bottle_song_test.py\", line 38, in test_verse_with_2_bottles\n    self.assertEqual(recite(start=2), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != ['Two green bottles hanging on the wall,'[144 chars]ll.\"]\n\n----------------------------------------------------------------------\nRan 7 tests \n\nFAILED (failures=7)\n"
+    },
+    {
+      "exercise": "bowling",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 157.0,
+      "tokens": 304889,
+      "errors": [],
+      "last_failure": "__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"bowling/bowling_test.py\", line 7, in <module>\n    from bowling import (\n        BowlingGame,\n    )\n  File \"bowling/bowling.py\", line 5\n    def roll(self, pins):\n                         ^\nIndentationError: unindent does not match any outer indentation level\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "connect",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 192.1,
+      "tokens": 277542,
+      "errors": [],
+      "last_failure": "    game = ConnectGame(\n        \"\"\"O X X X X X X X X\n    ...<7 lines>...\n                   X X X X X X X X O\"\"\"\n    )\n  File \"connect/connect.py\", line 9, in __init__\n    if self.check_win(self.player_o):\n       ^^^^^^^^^^^^^^\nAttributeError: 'ConnectGame' object has no attribute 'check_win'\n\n----------------------------------------------------------------------\nRan 10 tests \n\nFAILED (errors=10)\n"
+    },
+    {
+      "exercise": "dominoes",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 197.4,
+      "tokens": 150769,
+      "errors": [],
+      "last_failure": "~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"dominoes/dominoes_test.py\", line 123, in assert_correct_chain\n    self.assertIsNotNone(output_chain, msg)\n    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^\nAssertionError: unexpectedly None : There should be a chain for [(1, 2), (3, 1), (2, 3)]\n\n----------------------------------------------------------------------\nRan 13 tests \n\nFAILED (failures=7)\n"
+    },
+    {
+      "exercise": "dot-dsl",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 29.4,
+      "tokens": 0,
+      "errors": [
+        "invalid arguments in call to tool \"list_dir\": invalid character '}' looking for beginning of object key string\nrepair failed to produce valid JSON arguments (status code: -1)",
+        "invalid arguments in call to tool \"list_dir\": invalid character '}' looking for beginning of object key string\nrepair failed to produce valid JSON arguments (status code: -1)"
+      ],
+      "last_failure": "----------------------------------------------------------\nTraceback (most recent call last):\n  File \"dot-dsl/dot_dsl_test.py\", line 118, in test_unknown_item\n    with self.assertRaises(ValueError) as err:\n         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^\nAssertionError: ValueError not raised\n\n----------------------------------------------------------------------\nRan 12 tests \n\nFAILED (failures=6, errors=6)\n"
+    },
+    {
+      "exercise": "food-chain",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 424.5,
+      "tokens": 410500,
+      "errors": [],
+      "last_failure": "in test_spider\n    self.assertEqual(\n    ~~~~~~~~~~~~~~~~^\n        recite(2, 2),\n        ^^^^^^^^^^^^^\n    ...<5 lines>...\n        ],\n        ^^\n    )\n    ^\nAssertionError: \"I know an old lady who swallowed a bird.[132 chars]die.\" != ['I know an old lady who swallowed a spid[160 chars]ie.\"]\n\n----------------------------------------------------------------------\nRan 10 tests \n\nFAILED (failures=10)\n"
+    },
+    {
+      "exercise": "forth",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 292.8,
+      "tokens": 280009,
+      "errors": [],
+      "last_failure": "File \"forth/forth.py\", line 150, in evaluate\n    input_tokens = tokenize(input_data)\n  File \"forth/forth.py\", line 36, in tokenize\n    return [token for token in input_data.split() if token]\n                               ^^^^^^^^^^^^^^^^\nAttributeError: 'list' object has no attribute 'split'\n\n----------------------------------------------------------------------\nRan 54 tests \n\nFAILED (errors=54)\n"
+    },
+    {
+      "exercise": "go-counting",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 131.5,
+      "tokens": 269076,
+      "errors": [],
+      "last_failure": "~~~~~~^^^^^^\n  File \"go-counting/go_counting_test.py\", line 7, in <module>\n    from go_counting import (\n    ...<4 lines>...\n    )\n  File \"go-counting/go_counting.py\", line 1\n    WHITE = \"W\"\\n1:d41|BLACK = \"B\"\n                ^\nSyntaxError: unexpected character after line continuation character\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "grade-school",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 184.0,
+      "tokens": 278182,
+      "errors": [],
+      "last_failure": "^^^^^^^^^^^^^^^^^^\nAssertionError: Lists differ: [True, True, True] != [True, True, False, True]\n\nFirst differing element 2:\nTrue\nFalse\n\nSecond list contains 1 additional elements.\nFirst extra element 3:\nTrue\n\n- [True, True, True]\n+ [True, True, False, True]\n?              +++++++\n\n\n----------------------------------------------------------------------\nRan 20 tests \n\nFAILED (failures=2, errors=9)\n"
+    },
+    {
+      "exercise": "grep",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 209.2,
+      "tokens": 304416,
+      "errors": [],
+      "last_failure": "it may concern my modesty,\\nmidsummer-night.txt:5:But I beseech your grace that I may know\\nmidsummer-night.txt:6:The worst that may befall me in this case,\n+ 3:Nor how it may concern my modesty,\n+ 5:But I beseech your grace that I may know\n+ 6:The worst that may befall me in this case,\n+ \n\n\n----------------------------------------------------------------------\nRan 25 tests \n\nFAILED (failures=22)\n"
+    },
+    {
+      "exercise": "hangman",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 217.5,
+      "tokens": 276051,
+      "errors": [],
+      "last_failure": "--\nTraceback (most recent call last):\n  File \"hangman/hangman_test.py\", line 12, in test_initially_9_failures_are_allowed\n    self.assertEqual(game.get_status(), hangman.STATUS_ONGOING)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != 'ongoing'\n\n----------------------------------------------------------------------\nRan 7 tests \n\nFAILED (failures=1, errors=5)\n"
+    },
+    {
+      "exercise": "list-ops",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 189.4,
+      "tokens": 296234,
+      "errors": [],
+      "last_failure": "mport__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"list-ops/list_ops_test.py\", line 7, in <module>\n    from list_ops import (\n    ...<8 lines>...\n    )\n  File \"list-ops/list_ops.py\", line 11\n    def concat(lists):\n    ^^^\nIndentationError: expected an indented block after function definition on line 10\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "paasio",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 205.4,
+      "tokens": 323901,
+      "errors": [],
+      "last_failure": "name)\n    ~~~~~~~~~~^^^^^^\n  File \"paasio/paasio_test.py\", line 8, in <module>\n    from paasio import MeteredFile, MeteredSocket\n  File \"paasio/paasio.py\", line 8\n    8:c16|        super().__init__(*args, **kwargs)\nIndentationError: expected an indented block after function definition on line 7\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "phone-number",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 221.9,
+      "tokens": 156019,
+      "errors": [],
+      "last_failure": "t.py\", line 122, in test_pretty_print_with_full_us_phone_number\n    self.assertEqual(number.pretty(), \"(223)-456-7890\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: '(223) 456-7890' != '(223)-456-7890'\n- (223) 456-7890\n?      ^\n+ (223)-456-7890\n?      ^\n\n\n----------------------------------------------------------------------\nRan 21 tests \n\nFAILED (failures=10, errors=4)\n"
+    },
+    {
+      "exercise": "pig-latin",
+      "tests_outcomes": [
+        false,
+        true
+      ],
+      "seconds": 486.6,
+      "tokens": 288106,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "poker",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 510.5,
+      "tokens": 698067,
+      "errors": [],
+      "last_failure": "9, in _get_module_from_name\n    __import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"poker/poker_test.py\", line 7, in <module>\n    from poker import (\n        best_hands,\n    )\n  File \"poker/poker.py\", line 220\n    \"\"\"\n    ^\nSyntaxError: unterminated triple-quoted string literal (detected at line 344)\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "pov",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 285.9,
+      "tokens": 386758,
+      "errors": [],
+      "last_failure": "^^^\n  File \"pov/pov_test.py\", line 173, in assertTreeEquals\n    self.assertEqual(result, expected, \"{} != {}\".format(result, expected))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != <pov.Tree object at 0x7fff879c89b0> : None != {\"x\": []}\n\n----------------------------------------------------------------------\nRan 15 tests \n\nFAILED (failures=15)\n"
+    },
+    {
+      "exercise": "proverb",
+      "tests_outcomes": [
+        false,
+        true
+      ],
+      "seconds": 318.7,
+      "tokens": 206548,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "react",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 307.8,
+      "tokens": 273548,
+      "errors": [],
+      "last_failure": "-----------------------------------------\nTraceback (most recent call last):\n  File \"react/react_test.py\", line 55, in test_compute_cells_update_value_when_dependencies_are_changed\n    self.assertEqual(output.value, 4)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\nAssertionError: None != 4\n\n----------------------------------------------------------------------\nRan 14 tests \n\nFAILED (failures=4, errors=7)\n"
+    },
+    {
+      "exercise": "rest-api",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 169.5,
+      "tokens": 258579,
+      "errors": [],
+      "last_failure": "_import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"rest-api/rest_api_test.py\", line 8, in <module>\n    from rest_api import (\n        RestAPI,\n    )\n  File \"rest-api/rest_api.py\", line 3\n    3:c16|        self.users = {}\nIndentationError: expected an indented block after function definition on line 2\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "robot-name",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 239.5,
+      "tokens": 172691,
+      "errors": [],
+      "last_failure": "-----------------\nTraceback (most recent call last):\n  File \"robot-name/robot_name_test.py\", line 37, in test_reset_name\n    robot = Robot()\n  File \"robot-name/robot_name.py\", line 22, in __init__\n    self.name = None\n    ^^^^^^^^^\nAttributeError: property 'name' of 'Robot' object has no setter\n\n----------------------------------------------------------------------\nRan 4 tests \n\nFAILED (errors=4)\n"
+    },
+    {
+      "exercise": "scale-generator",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 357.6,
+      "tokens": 302461,
+      "errors": [],
+      "last_failure": "', 'A', 'B', 'C', 'D', 'E']\n\nFirst differing element 0:\n'Error: Could not map tonic e for interval generation.'\n'E'\n\nSecond list contains 7 additional elements.\nFirst extra element 1:\n'F'\n\n- ['Error: Could not map tonic e for interval generation.']\n+ ['E', 'F', 'G', 'A', 'B', 'C', 'D', 'E']\n\n----------------------------------------------------------------------\nRan 17 tests \n\nFAILED (failures=11)\n"
+    },
+    {
+      "exercise": "sgf-parsing",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 389.9,
+      "tokens": 559504,
+      "errors": [],
+      "last_failure": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Failed to parse SGF due to internal error[46 chars]eded' != 'property must be in uppercase'\n- Failed to parse SGF due to internal error: RecursionError: maximum recursion depth exceeded\n+ property must be in uppercase\n\n\n----------------------------------------------------------------------\nRan 23 tests \n\nFAILED (failures=5, errors=17)\n"
+    },
+    {
+      "exercise": "simple-linked-list",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 231.8,
+      "tokens": 333244,
+      "errors": [],
+      "last_failure": "File \"simple-linked-list/simple_linked_list_test.py\", line 3, in <module>\n    from simple_linked_list import LinkedList, EmptyListException\n  File \"simple-linked-list/simple_linked_list.py\", line 1\n    1:2eb|1:888|class EmptyListException(Exception):\n      ^\nSyntaxError: invalid decimal literal\n\n\n----------------------------------------------------------------------\nRan 1 test \n\nFAILED (errors=1)\n"
+    },
+    {
+      "exercise": "transpose",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 444.9,
+      "tokens": 326706,
+      "errors": [],
+      "last_failure": "(transpose(text), expected)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: '     R\\n    ER\\n   SER\\n  ASER\\n EASER\\nTEASER' != 'TEASER\\n EASER\\n  ASER\\n   SER\\n    ER\\n     R'\n+ TEASER\n+  EASER\n+   ASER\n+    SER\n+     ER\n       R\n-     ER\n-    SER\n-   ASER\n-  EASER\n- TEASER\n\n\n----------------------------------------------------------------------\nRan 12 tests \n\nFAILED (failures=5)\n"
+    },
+    {
+      "exercise": "tree-building",
+      "tests_outcomes": [
+        false,
+        true
+      ],
+      "seconds": 370.6,
+      "tokens": 278986,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "two-bucket",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 350.4,
+      "tokens": 342009,
+      "errors": [],
+      "last_failure": "ible\n    self.assertEqual(measure(6, 15, 9, \"one\"), (10, \"two\", 0))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Tuples differ: (1, 'two', 6) != (10, 'two', 0)\n\nFirst differing element 0:\n1\n10\n\n- (1, 'two', 6)\n?            ^\n\n+ (10, 'two', 0)\n?   +         ^\n\n\n----------------------------------------------------------------------\nRan 9 tests \n\nFAILED (failures=6)\n"
+    },
+    {
+      "exercise": "variable-length-quantity",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 659.5,
+      "tokens": 429542,
+      "errors": [],
+      "last_failure": " 0x0, 0xC8, 0xE8, 0x56]\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\nAssertionError: Lists differ: [0, 128, 129, 86, 232, 200] != [129, 128, 0, 200, 232, 86]\n\nFirst differing element 0:\n0\n129\n\n- [0, 128, 129, 86, 232, 200]\n+ [129, 128, 0, 200, 232, 86]\n\n----------------------------------------------------------------------\nRan 26 tests \n\nFAILED (failures=20)\n"
+    },
+    {
+      "exercise": "wordy",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 480.1,
+      "tokens": 396269,
+      "errors": [],
+      "last_failure": "_test.py\", line 80, in test_reject_problem_with_no_operands_or_operators\n    self.assertEqual(err.exception.args[0], \"syntax error\")\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'unknown operation' != 'syntax error'\n- unknown operation\n+ syntax error\n\n\n----------------------------------------------------------------------\nRan 25 tests \n\nFAILED (failures=1, errors=1)\n"
+    },
+    {
+      "exercise": "zebra-puzzle",
+      "tests_outcomes": [
+        false,
+        true
+      ],
+      "seconds": 133.5,
+      "tokens": 210811,
+      "errors": [],
+      "last_failure": ""
+    },
+    {
+      "exercise": "zipper",
+      "tests_outcomes": [
+        false,
+        false
+      ],
+      "seconds": 242.1,
+      "tokens": 227188,
+      "errors": [],
+      "last_failure": "--------------------------------------------\nTraceback (most recent call last):\n  File \"zipper/zipper_test.py\", line 106, in test_traversing_up_from_top\n    self.assertIsNone(result)\n    ~~~~~~~~~~~~~~~~~^^^^^^^^\nAssertionError: <zipper.Zipper object at 0x7fff175a4210> is not None\n\n----------------------------------------------------------------------\nRan 14 tests \n\nFAILED (failures=1, errors=12)\n"
+    }
+  ]
+}

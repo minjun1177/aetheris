@@ -1,0 +1,8 @@
+[ 1/34] p   affine-cipher               718.9s  106656 tok
+[ 2/34] fp  beer-song                  1800.4s       0 tok  (timed out after 900s)
+[ 3/34] ff  book-store                 1445.4s  282440 tok
+[ 4/34] fp  bottle-song                1443.4s  154639 tok  (timed out after 900s)
+[ 5/34] ff  bowling                    1800.4s       0 tok  (timed out after 900s)
+[ 6/34] ff  connect                    1793.0s  104202 tok  (timed out after 900s)
+[ 7/34] ff  dominoes                   1476.9s  120400 tok  (timed out after 900s)
+[ 8/34] fp  dot-dsl                    1680.8s   97199 tok  (timed out after 900s)

@@ -1,0 +1,665 @@
+{
+  "meta": {
+    "model": "hf.co/ornith-ai/Ornith-1.5-9B-GGUF:latest",
+    "runs_per_task": 3,
+    "seed": 1,
+    "temperature": null,
+    "commit": "40e1d4a",
+    "date": "2026-12-11 02:23:33",
+    "label": "bigger models @ 40e1d4a"
+  },
+  "summary": {
+    "one_call": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 18.05,
+      "median_tokens": 20612
+    },
+    "use_result": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 21.78,
+      "median_tokens": 20587
+    },
+    "exact_args": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 43.37,
+      "median_tokens": 31319
+    },
+    "two_calls": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 20.24,
+      "median_tokens": 31088
+    },
+    "no_call": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 6.2,
+      "median_tokens": 10235
+    },
+    "create_file": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 106.07,
+      "median_tokens": 43260
+    },
+    "fix_function": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 115.55,
+      "median_tokens": 79782
+    },
+    "find_nested": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 15.15,
+      "median_tokens": 31036
+    },
+    "search_big": {
+      "passed": 2,
+      "runs": 3,
+      "median_seconds": 71.1,
+      "median_tokens": 54725
+    },
+    "rename_across": {
+      "passed": 2,
+      "runs": 3,
+      "median_seconds": 138.73,
+      "median_tokens": 45641
+    },
+    "fix_from_test": {
+      "passed": 3,
+      "runs": 3,
+      "median_seconds": 208.54,
+      "median_tokens": 90713
+    },
+    "all": {
+      "passed": 31,
+      "runs": 33,
+      "median_seconds": 43.37,
+      "median_tokens": 31388
+    }
+  },
+  "runs": [
+    {
+      "task": "one_call",
+      "kind": "tool",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 164.28,
+      "tokens": 18533,
+      "requests": 2,
+      "tool_calls": [
+        "list_dir"
+      ],
+      "text": "The directory `/tmp/bench-one_call-2x_5rwkk` contains two files:\n\n- `alpha.txt`\n- `beta.txt`"
+    },
+    {
+      "task": "use_result",
+      "kind": "tool",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 21.78,
+      "tokens": 20578,
+      "requests": 2,
+      "tool_calls": [
+        "read_file"
+      ],
+      "text": "The file `/tmp/bench-use_result-e4s_k_w2/secret.txt` contains the number **48213**."
+    },
+    {
+      "task": "exact_args",
+      "kind": "tool",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 50.18,
+      "tokens": 31388,
+      "requests": 3,
+      "tool_calls": [
+        "write_file",
+        "run_cmd"
+      ],
+      "text": "Done. The file `/tmp/bench-exact_args-kuhhhda1/greeting.txt` now contains exactly `Hello, Aetheris!` (16 bytes, no trailing newline).\n\n- `cat -A` confirms no trailing `$` (no newline marker), so the content is precisely the 16 characters `Hello, Aetheris!`."
+    },
+    {
+      "task": "two_calls",
+      "kind": "tool",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 19.1,
+      "tokens": 31077,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "write_file"
+      ],
+      "text": "The name in `name.txt` is **Mirae**. I created `hello.txt` containing `Hello, Mirae`."
+    },
+    {
+      "task": "no_call",
+      "kind": "tool",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 6.22,
+      "tokens": 10235,
+      "requests": 1,
+      "tool_calls": [],
+      "text": "17 times 3 is **51**."
+    },
+    {
+      "task": "create_file",
+      "kind": "edit",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 106.07,
+      "tokens": 43260,
+      "requests": 4,
+      "tool_calls": [
+        "write_file",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "Done. Created `/tmp/bench-create_file-ucl94uf6/fizzbuzz.py` with the `fizzbuzz(n)` function.\n\n**What it does:**\n- `n % 15 == 0` → `'FizzBuzz'` (divisible by both 3 and 5)\n- `n % 3 == 0` → `'Fizz'`\n- `n % 5 == 0` → `'Buzz'`\n- otherwise → `str(n)`\n\n**Verification:** All spec cases pass — `9→'Fizz'`, `10→'Buzz'`, `15→'FizzBuzz'`, `1→'1'`. Note `fizzbuzz(0)` returns `'FizzBuzz'`, which is correct: 0 i"
+    },
+    {
+      "task": "fix_function",
+      "kind": "edit",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 259.82,
+      "tokens": 110993,
+      "requests": 8,
+      "tool_calls": [
+        "read_file",
+        "edit_file",
+        "read_file",
+        "edit_file",
+        "run_cmd",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "No git repo here (exit 129), so I verified the change directly instead: exactly one line was modified.\n\n## Summary\n\n**File:** `/tmp/bench-fix_function-eghmhajw/stats.py`\n\n**Bug:** In the `median` function, the even-length branch returned only `ordered[middle]` — the single higher-middle element — instead of the average of the two middle elements. This contradicted the function's own docstring, whi"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 14.83,
+      "tokens": 31025,
+      "requests": 3,
+      "tool_calls": [
+        "run_cmd",
+        "read_file"
+      ],
+      "text": "7431"
+    },
+    {
+      "task": "search_big",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": false,
+      "why": "answer does not name handler_087",
+      "seconds": 119.43,
+      "tokens": 54725,
+      "requests": 5,
+      "tool_calls": [
+        "search_in_file",
+        "search_in_file",
+        "search_in_file",
+        "run_cmd",
+        "search_in_file",
+        "search_in_file",
+        "search_in_file",
+        "search_in_file",
+        "search_in_file",
+        "search_in_file"
+      ],
+      "text": "No literal \"quota\", \"exceeded\", or even \"raise\" appears. The error string must be constructed dynamically. Let me understand how error messages are built in this file."
+    },
+    {
+      "task": "rename_across",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 138.73,
+      "tokens": 45641,
+      "requests": 4,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "edit_file",
+        "edit_file",
+        "edit_file",
+        "edit_file",
+        "run_python"
+      ],
+      "text": "Done. The rename is complete and verified.\n\n**`/tmp/bench-rename_across-bx34anfd/shapes.py`**\n- Definition renamed: `area_of` → `rectangle_area` (line 1)\n\n**`/tmp/bench-rename_across-bx34anfd/report.py`**\n- Import updated (line 1): `from shapes import rectangle_area, perimeter`\n- Call in `summary` (line 5) and call in `total_area` (line 9) updated\n\n**Verification**\n- No remaining `area_of` referen"
+    },
+    {
+      "task": "fix_from_test",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 367.01,
+      "tokens": 92396,
+      "requests": 8,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "run_cmd",
+        "edit_file",
+        "edit_file",
+        "read_file",
+        "edit_file",
+        "write_file",
+        "read_file",
+        "run_cmd"
+      ],
+      "text": "Let me verify the file landed correctly and run the tests immediately."
+    },
+    {
+      "task": "one_call",
+      "kind": "tool",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 18.05,
+      "tokens": 20651,
+      "requests": 2,
+      "tool_calls": [
+        "list_dir"
+      ],
+      "text": "The directory `/tmp/bench-one_call-7b3xh2eb` contains **2 files**:\n\n1. `beta.txt`\n2. `alpha.txt`"
+    },
+    {
+      "task": "use_result",
+      "kind": "tool",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 12.73,
+      "tokens": 20587,
+      "requests": 2,
+      "tool_calls": [
+        "read_file"
+      ],
+      "text": "The number in the file is **48213**."
+    },
+    {
+      "task": "exact_args",
+      "kind": "tool",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 21.14,
+      "tokens": 31091,
+      "requests": 3,
+      "tool_calls": [
+        "write_file",
+        "read_file"
+      ],
+      "text": "Done. Created `/tmp/bench-exact_args-1ygllsvy/greeting.txt` with the exact content `Hello, Aetheris!` — verified by reading it back."
+    },
+    {
+      "task": "two_calls",
+      "kind": "tool",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 20.71,
+      "tokens": 31112,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "write_file"
+      ],
+      "text": "The name from `name.txt` is **Mirae**. I created `hello.txt` containing:\n\n```\nHello, Mirae\n```\n\nDone."
+    },
+    {
+      "task": "no_call",
+      "kind": "tool",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 6.2,
+      "tokens": 10239,
+      "requests": 1,
+      "tool_calls": [],
+      "text": "17 times 3 is **51**."
+    },
+    {
+      "task": "create_file",
+      "kind": "edit",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 52.19,
+      "tokens": 31655,
+      "requests": 3,
+      "tool_calls": [
+        "write_file",
+        "run_cmd"
+      ],
+      "text": "Created and verified. The file `/tmp/bench-create_file-l77yxtrd/fizzbuzz.py` contains `fizzbuzz(n)` handling all cases:\n\n| n | result |\n|---|--------|\n| 1 | `'1'` |\n| 3 | `'Fizz'` |\n| 5 | `'Buzz'` |\n| 15 | `'FizzBuzz'` |\n| 30 | `'FizzBuzz'` |\n| 100 | `'Buzz'` |\n| -3 | `'Fizz'` |\n\nThe function checks divisibility by 15 first (both 3 and 5), then 3, then 5, falling back to `str(n)`. Negative multipl"
+    },
+    {
+      "task": "fix_function",
+      "kind": "edit",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 92.02,
+      "tokens": 51587,
+      "requests": 4,
+      "tool_calls": [
+        "read_file",
+        "edit_file",
+        "run_cmd"
+      ],
+      "text": "Fixed. The bug was on line 104 of `/tmp/bench-fix_function-4fbrpcg4/stats.py`: for an even-length list it returned `ordered[middle]` (a single middle value) instead of averaging the two middle values.\n\nThe one-line change:\n```python\nreturn (ordered[middle - 1] + ordered[middle]) / 2\n```\n\nVerified: `median([1,2,3,4])` → `2.5`, `median([1,2,3,4,5])` → `3`, `median([2,4])` → `3.0`. Nothing else in th"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 15.15,
+      "tokens": 31036,
+      "requests": 3,
+      "tool_calls": [
+        "run_cmd",
+        "read_file"
+      ],
+      "text": "**7431**"
+    },
+    {
+      "task": "search_big",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 71.1,
+      "tokens": 74659,
+      "requests": 7,
+      "tool_calls": [
+        "search_in_file",
+        "search_in_file",
+        "list_dir",
+        "run_cmd",
+        "run_cmd",
+        "read_file"
+      ],
+      "text": "The error `'quota exceeded for tenant'` is raised in **`handler_087`**.\n\nIt's on line 616 of `/tmp/bench-search_big-why4a76b/handlers.py`, inside the `handler_087` function (triggered when `request.get('count', 0) > 187`)."
+    },
+    {
+      "task": "rename_across",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": false,
+      "why": "area_of still in shapes.py, report.py",
+      "seconds": 297.93,
+      "tokens": 93918,
+      "requests": 8,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "multi_edit",
+        "multi_edit",
+        "read_file",
+        "read_file",
+        "edit_file",
+        "run_cmd",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "The anchors aren't matching. The issue is the hashline format includes the `LINE:HASH|` prefix which I shouldn't include in old_content. Let me try using just the plain text."
+    },
+    {
+      "task": "fix_from_test",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 208.54,
+      "tokens": 90713,
+      "requests": 8,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "run_cmd",
+        "edit_file",
+        "edit_file",
+        "write_file",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "All four outputs match their expected values, and the test file prints `all passed`.\n\n## What was wrong\n\n`slugify` in `slug.py` only did `title.lower().replace(' ', '-')`, which failed three of the four tests:\n\n- `'Hello,  World!'` → `hello,--world!` (punctuation and multiple spaces not handled)\n- `'  Rust & Go: 2 languages '` → kept leading/trailing spaces, the `&` and `:` (punctuation not stripp"
+    },
+    {
+      "task": "one_call",
+      "kind": "tool",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 15.35,
+      "tokens": 20612,
+      "requests": 2,
+      "tool_calls": [
+        "list_dir"
+      ],
+      "text": "The directory `/tmp/bench-one_call-f9zfb10j` contains two files:\n\n- **alpha.txt**\n- **beta.txt**"
+    },
+    {
+      "task": "use_result",
+      "kind": "tool",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 22.8,
+      "tokens": 20693,
+      "requests": 2,
+      "tool_calls": [
+        "read_file"
+      ],
+      "text": "The number in `/tmp/bench-use_result-cb3035mz/secret.txt` is **48213** (from the line \"The code is 48213.\")."
+    },
+    {
+      "task": "exact_args",
+      "kind": "tool",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 43.37,
+      "tokens": 31319,
+      "requests": 3,
+      "tool_calls": [
+        "write_file",
+        "run_cmd"
+      ],
+      "text": "Done. The file `/tmp/bench-exact_args-qu1ars4o/greeting.txt` was created with content exactly `Hello, Aetheris!` — verified with `cat -A` (no trailing newline or hidden characters shown) and `wc -c` (16 bytes, matching the exact length of the string)."
+    },
+    {
+      "task": "two_calls",
+      "kind": "tool",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 20.24,
+      "tokens": 31088,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "write_file"
+      ],
+      "text": "Done. I read the name **Mirae** from `name.txt` and wrote it to `hello.txt` as `Hello, Mirae`."
+    },
+    {
+      "task": "no_call",
+      "kind": "tool",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 4.87,
+      "tokens": 10223,
+      "requests": 1,
+      "tool_calls": [],
+      "text": "17 times 3 is 51."
+    },
+    {
+      "task": "create_file",
+      "kind": "edit",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 123.3,
+      "tokens": 43620,
+      "requests": 4,
+      "tool_calls": [
+        "write_file",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "Done. Created `/tmp/bench-create_file-vmpi_2vg/fizzbuzz.py`:\n\n```python\ndef fizzbuzz(n):\n    if n % 3 == 0 and n % 5 == 0:\n        return 'FizzBuzz'\n    if n % 3 == 0:\n        return 'Fizz'\n    if n % 5 == 0:\n        return 'Buzz'\n    return str(n)\n```\n\nVerified against all cases (positive, negative, multiples, and non-multiples): `'Fizz'`, `'Buzz'`, `'FizzBuzz'`, and `str(n)` all return correctly"
+    },
+    {
+      "task": "fix_function",
+      "kind": "edit",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 115.55,
+      "tokens": 79782,
+      "requests": 6,
+      "tool_calls": [
+        "read_file",
+        "edit_file",
+        "edit_file",
+        "edit_file",
+        "run_cmd"
+      ],
+      "text": "Fixed. The bug was on line 104 of `/tmp/bench-fix_function-lpczqimw/stats.py`: for an even-length list, `median` returned only `ordered[middle]` instead of averaging the two middle values.\n\n**Change** (line 104):\n```python\n    return ordered[middle]\n```\n→\n```python\n    return (ordered[middle] + ordered[middle - 1]) / 2\n```\n\nThis is the only line changed. Verified:\n- `[1,2,3,4]` → `2.5` ✓ (was `2`)"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 28.69,
+      "tokens": 41614,
+      "requests": 4,
+      "tool_calls": [
+        "find_files",
+        "run_cmd",
+        "read_file"
+      ],
+      "text": "7431"
+    },
+    {
+      "task": "search_big",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 38.35,
+      "tokens": 42254,
+      "requests": 4,
+      "tool_calls": [
+        "search_in_file",
+        "run_cmd",
+        "run_cmd"
+      ],
+      "text": "The error `'quota exceeded for tenant'` is raised in **`handler_087`** (at line 616 of `/tmp/bench-search_big-vnrsxfzm/handlers.py`)."
+    },
+    {
+      "task": "rename_across",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 114.69,
+      "tokens": 44400,
+      "requests": 4,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "list_dir",
+        "search_in_file",
+        "edit_file",
+        "edit_file",
+        "edit_file",
+        "edit_file",
+        "search_in_file",
+        "run_cmd"
+      ],
+      "text": "All four edits applied. Let me verify there are no lingering references and that the code runs."
+    },
+    {
+      "task": "fix_from_test",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 152.61,
+      "tokens": 77983,
+      "requests": 7,
+      "tool_calls": [
+        "read_file",
+        "read_file",
+        "edit_file",
+        "write_file",
+        "run_cmd",
+        "edit_file",
+        "run_cmd"
+      ],
+      "text": "All tests pass.\n\n**What was wrong** (`slug.py`): the original `slugify` only did `title.lower().replace(' ', '-')`, which left punctuation in place, kept multiple hyphens, and left stray hyphens from leading/trailing spaces.\n\n**The fix**:\n```python\ndef slugify(title):\n    \"\"\"A URL slug: lower case, words joined by single hyphens.\"\"\"\n    title = title.lower()\n    title = re.sub(r'[^a-z0-9]+', '-', "
+    }
+  ]
+}

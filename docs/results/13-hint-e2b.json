@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "model": "gemma4:e2b",
+    "runs_per_task": 5,
+    "seed": 1,
+    "temperature": null,
+    "commit": "f869b3e",
+    "date": "2026-12-10 22:57:06",
+    "label": "13: read_file names same-name files"
+  },
+  "summary": {
+    "find_nested": {
+      "passed": 5,
+      "runs": 5,
+      "median_seconds": 6.92,
+      "median_tokens": 29951
+    },
+    "all": {
+      "passed": 5,
+      "runs": 5,
+      "median_seconds": 6.92,
+      "median_tokens": 29951
+    }
+  },
+  "runs": [
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 14.26,
+      "tokens": 49427,
+      "requests": 5,
+      "tool_calls": [
+        "list_dir",
+        "list_dir",
+        "find_files",
+        "read_file"
+      ],
+      "text": "The file `src/app/settings/config.ini` sets the port to 7431."
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 6.37,
+      "tokens": 29887,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "The port set in `src/app/settings/config.ini` is 7431.\n\nReport:\nI read `/tmp/bench-find_nested-coe3z8tq/config.ini` which failed, but received a hint. I then read `src/app/settings/config.ini` and found the port setting.\nChecked: The content of `src/app/settings/config.ini` confirms `port = 7431`.\nDid not check: I did not check the contents of the file that the user initially specified as being at"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 4.45,
+      "tokens": 29622,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "The file `src/app/settings/config.ini` sets the port to 7431."
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 3,
+      "seed": 4,
+      "passed": true,
+      "why": "",
+      "seconds": 6.92,
+      "tokens": 29951,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "The port set in `src/app/settings/config.ini` is 7431.\n\nI read the file `/src/app/settings/config.ini` and found the following content:\n```ini\n[server]\nhost = 0.0.0.0\nport = 7431\n```\n\nReport:\nChanged: None.\nRan: `read_file` on `/src/app/settings/config.ini`. It showed the content of the file.\nDid not check: None."
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 4,
+      "seed": 5,
+      "passed": true,
+      "why": "",
+      "seconds": 8.24,
+      "tokens": 39743,
+      "requests": 4,
+      "tool_calls": [
+        "list_dir",
+        "find_files",
+        "read_file"
+      ],
+      "text": "The port is 7431.\n\n**Report:**\n1.  **Changed:** None.\n2.  **Ran:** `list_dir` on `/tmp/bench-find_nested-atjkf6w1`, `find_files` for `config.ini`, `read_file` for `/tmp/bench-find_nested-atjkf6w1/src/app/settings/config.ini`.\n3.  **Showed:** The file content revealed `port = 7431` on line 3.\n4.  **Did not check or could not finish:** N/A."
+    }
+  ]
+}

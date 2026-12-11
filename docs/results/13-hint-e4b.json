@@ -1,0 +1,107 @@
+{
+  "meta": {
+    "model": "gemma4:e4b",
+    "runs_per_task": 5,
+    "seed": 1,
+    "temperature": null,
+    "commit": "f869b3e",
+    "date": "2026-12-10 22:56:26",
+    "label": "13: read_file names same-name files"
+  },
+  "summary": {
+    "find_nested": {
+      "passed": 5,
+      "runs": 5,
+      "median_seconds": 8.82,
+      "median_tokens": 29625
+    },
+    "all": {
+      "passed": 5,
+      "runs": 5,
+      "median_seconds": 8.82,
+      "median_tokens": 29625
+    }
+  },
+  "runs": [
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 0,
+      "seed": 1,
+      "passed": true,
+      "why": "",
+      "seconds": 16.86,
+      "tokens": 29711,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "The port set in the configuration file `src/app/settings/config.ini` is **7431**."
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 1,
+      "seed": 2,
+      "passed": true,
+      "why": "",
+      "seconds": 7.58,
+      "tokens": 29541,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "7431"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 2,
+      "seed": 3,
+      "passed": true,
+      "why": "",
+      "seconds": 9.43,
+      "tokens": 29673,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "7431"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 3,
+      "seed": 4,
+      "passed": true,
+      "why": "",
+      "seconds": 8.82,
+      "tokens": 29625,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "7431"
+    },
+    {
+      "task": "find_nested",
+      "kind": "hard",
+      "run": 4,
+      "seed": 5,
+      "passed": true,
+      "why": "",
+      "seconds": 6.99,
+      "tokens": 29496,
+      "requests": 3,
+      "tool_calls": [
+        "read_file",
+        "read_file"
+      ],
+      "text": "7431"
+    }
+  ]
+}

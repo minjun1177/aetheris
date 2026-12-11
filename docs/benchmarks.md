@@ -105,15 +105,19 @@ code with `run_python` before answering.
 
 ## Result files
 
-Under `bench/results/` (gitignored, kept on the machine that ran them):
+The raw results, as `bench/run.py` and `bench/polyglot.py` wrote them, are in
+[`results/`](results/) (copied there from the gitignored `bench/results/`):
 
 | File | What |
 |:---|:---|
-| `12-e4b-existing.json` | gemma4:e4b, the first seven tasks |
-| `12-e4b-hard.json` | gemma4:e4b, the four hard tasks, before the hint |
-| `12-e2b-all.json` | gemma4:e2b, all eleven, before the hint |
-| `13-hint-e4b.json`, `13-hint-e2b.json` | `find_nested` with the hint |
-| `14-polyglot-e4b.json` | gemma4:e4b, polyglot Python |
-| `15-gemma3-12b.json`, `15-ornith-9b.json` | the larger models, all eleven |
-| `15-deepseek-r1-14b-text.json` | deepseek-r1:14b with `NATIVE_TOOLS` off |
-| `16-polyglot-ornith-partial.log` | Ornith polyglot, the 8 exercises before it was stopped |
+| [`12-e4b-existing.json`](results/12-e4b-existing.json) | gemma4:e4b, the first seven tasks |
+| [`12-e4b-hard.json`](results/12-e4b-hard.json) | gemma4:e4b, the four hard tasks, before the hint |
+| [`12-e2b-all.json`](results/12-e2b-all.json) | gemma4:e2b, all eleven, before the hint |
+| [`13-hint-e4b.json`](results/13-hint-e4b.json), [`13-hint-e2b.json`](results/13-hint-e2b.json) | `find_nested` with the hint |
+| [`14-polyglot-e4b.json`](results/14-polyglot-e4b.json) | gemma4:e4b, polyglot Python |
+| [`15-gemma3-12b.json`](results/15-gemma3-12b.json), [`15-ornith-9b.json`](results/15-ornith-9b.json) | the larger models, all eleven |
+| [`15-deepseek-r1-14b-text.json`](results/15-deepseek-r1-14b-text.json) | deepseek-r1:14b with `NATIVE_TOOLS` off |
+| [`16-polyglot-ornith-partial.log`](results/16-polyglot-ornith-partial.log) | Ornith polyglot, the 8 exercises before it was stopped |
+
+`python bench/run.py --compare docs/results/<file>.json` holds a new run against
+one of them.
