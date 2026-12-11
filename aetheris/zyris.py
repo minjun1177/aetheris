@@ -25,6 +25,7 @@ Nothing imports this module unless Attacca is the provider, so a harness that
 only ever talks to Ollama never needs either.
 """
 import itertools
+import logging
 import queue
 import random
 import struct
@@ -47,6 +48,11 @@ BACKOFF_FIRST, BACKOFF_CEILING = 1.0, 30.0
 # Close codes that no reconnect can fix (§10). 4401 is a credential revoked
 # from the web UI while connected, which is the same news as a 401 at dial.
 CLOSE_REVOKED, CLOSE_VERSION = 4401, 4400
+
+# websockets logs a lost connection (a keepalive ping timeout) as an error with
+# its traceback, and with no handler Python prints that over the TUI. The
+# reader thread already notices the loss and dials again.
+logging.getLogger("websockets").addHandler(logging.NullHandler())
 
 INSTALL_HINT = 'pip install "aetheris[attacca]"'
 

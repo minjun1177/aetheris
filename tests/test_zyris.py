@@ -354,6 +354,20 @@ check("and nothing more can be asked", not link.ready)
 
 server.close()
 
+print("\n--- a dropped connection does not print over the screen ---")
+# websockets logs a keepalive ping timeout with a traceback; with no handler
+# configured Python prints that to stderr, on top of the TUI.
+import io                             # noqa: E402
+import logging                        # noqa: E402
+captured, sys.stderr = sys.stderr, io.StringIO()
+try:
+    logging.getLogger("websockets.client").error("keepalive ping failed",
+                                                 exc_info=True)
+    leaked = sys.stderr.getvalue()
+finally:
+    sys.stderr = captured
+check("websockets' error log stays off stderr", leaked == "", leaked)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
