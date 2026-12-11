@@ -1088,6 +1088,27 @@ def _ollama_calls(message):
     return events
 
 
+_BROKEN_CALL = re.compile(r'invalid arguments in call to tool "([^"]*)"')
+
+
+def _ollama_broken_call(error: BaseException) -> list:
+    """The events for a call whose arguments Ollama could not parse; [] otherwise.
+
+    Ollama parses a native call's arguments itself, and when they are not JSON
+    it ends the stream with an error line. That is the model's mistake, the same
+    as broken arguments any other provider hands over, so it goes back to the
+    model as a call that could not be read - not out of the turn as an error.
+    """
+    reason = str(getattr(error, "error", "") or "")
+    found = _BROKEN_CALL.search(reason)
+    if not found:
+        return []
+    return [{"tool_call": {"name": found.group(1), "id": "", "arguments": {},
+                           "error": " ".join(reason.split())}},
+            {"done": True, "prompt_tokens": 0, "completion_tokens": 0,
+             "total_seconds": 0.0, "eval_seconds": 0.0}]
+
+
 class OllamaProvider(Provider):
     name = "ollama"
     label = "Ollama"
@@ -1204,6 +1225,11 @@ class OllamaProvider(Provider):
             response = await self._client().chat(**request)
             first = await anext(aiter(response), None)
         except Exception as error:
+            broken = _ollama_broken_call(error)
+            if broken:
+                for event in broken:
+                    yield event
+                return
             if _refused_connection(error):
                 raise ProviderError(ollama_not_running(self.host)) from None
             if getattr(error, "status_code", 0) == 404 and ollama_needs_pull(self.model, self.host):
@@ -1217,10 +1243,21 @@ class OllamaProvider(Provider):
 
         async def chunks():
             yield first
-            async for later in response:
-                yield later
+            try:
+                async for later in response:
+                    yield later
+            except Exception as error:
+                broken = _ollama_broken_call(error)
+                if not broken:
+                    raise
+                for event in broken:
+                    # Not a chunk: the loop below passes these through as they are.
+                    yield {"_event": event}
 
         async for chunk in chunks():
+            if isinstance(chunk, dict) and "_event" in chunk:
+                yield chunk["_event"]
+                continue
             message = chunk.get("message") or {}
             text = message.get("content", "") or ""
             thinking = message.get("thinking", "") or ""

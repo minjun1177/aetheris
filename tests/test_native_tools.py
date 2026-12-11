@@ -422,6 +422,68 @@ raw = [{"role": "assistant", "content": '<tool_call>\n{"name": "write_file", "ar
 check("as does a text-protocol call with a raw <content> block",
       providers.tool_turns(raw, "openai") == raw)
 
+print("\n--- Ollama refusing a call's broken arguments mid-stream is the model's mistake ---")
+# Ollama parses a native call's arguments itself. When it cannot, it ends the
+# stream with an error line, and the client raises. gemma4:e4b did this once in
+# 34 Aider polyglot exercises, and the whole run ended there with nothing to show.
+BROKEN = ('invalid arguments in call to tool "list_dir": invalid character \'}\' looking '
+          'for beginning of object key string\nrepair failed to produce valid JSON arguments')
+
+
+class OllamaBroken(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    turns = 0
+    before = True               # prose before the error line, or the error first
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        OllamaBroken.turns += 1
+        part = lambda text, done=False: {"model": "toolful:1b",  # noqa: E731
+                                         "message": {"role": "assistant", "content": text},
+                                         "done": done}
+        if OllamaBroken.turns == 1:
+            lines = ([part("Let me look.")] if OllamaBroken.before else []) + [{"error": BROKEN}]
+        else:
+            lines = [part("Listed it."), dict(part("", True), prompt_eval_count=5, eval_count=2)]
+        body = "".join(json.dumps(line) + "\n" for line in lines).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+broken_server = ThreadingHTTPServer(("127.0.0.1", 0), OllamaBroken)
+threading.Thread(target=broken_server.serve_forever, daemon=True).start()
+broken_host = f"http://127.0.0.1:{broken_server.server_address[1]}"
+providers._ollama_capability_lists[(broken_host, "toolful:1b")] = ["completion", "tools"]
+saved = providers._active
+for before in (True, False):
+    OllamaBroken.turns, OllamaBroken.before = 0, before
+    providers._active = providers.OllamaProvider({"model": "toolful:1b", "base_url": broken_host})
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "list it"}]
+    buf, real = io.StringIO(), sys.stdout
+    sys.stdout = buf
+    try:
+        answer = asyncio.run(llm_client.chat_turn(messages))
+    except Exception as error:      # the failure being fixed: the turn ends here
+        answer = f"raised {type(error).__name__}: {error}"
+    finally:
+        sys.stdout = real
+        providers._active = saved
+    where = "after some prose" if before else "as the first thing sent"
+    check(f"{where}: the turn goes on to the model's next reply",
+          answer.strip() == "Listed it.", repr(answer[:200]))
+    told = [m["content"] for m in messages if m["role"] == "user"
+            and m["content"].startswith("[Tool Result for 'list_dir']")]
+    check(f"{where}: the model is told its list_dir call could not be read",
+          bool(told) and "could not be read" in told[0] and "Nothing was run" in told[0],
+          repr(told[:1]))
+broken_server.shutdown()
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 print()

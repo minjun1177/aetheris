@@ -82,6 +82,10 @@ own, and out to a package of its own only when someone needs it there.
   does not exist names the project's files of the same name. gemma4:e4b, sent
   looking for a `config.ini` three folders down, read `./config.ini` and gave
   up 5 times in 5; told where it was, it found it 5 times in 5.
+- **Broken arguments Ollama refuses no longer end the run.** When Ollama
+  cannot parse a native call's arguments it ends the stream with an error;
+  that went out of the turn as a failure. The model is now told the call
+  could not be read and makes it again, as with any other provider.
 - **Four harder benchmark tasks.** `bench/run.py` adds a file buried in
   subfolders, a search through a 30 KB file, a rename across two files and a
   fix guided by failing checks (`--tasks hard`), since gemma4:e4b passes the
