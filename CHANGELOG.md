@@ -63,6 +63,10 @@ own, and out to a package of its own only when someone needs it there.
   read as Claude Code reads them - imports from inside the project only, for
   a project's file. `/set READ_CLAUDE_MD off` leaves Claude Code's files to
   Claude Code. See `docs/configuration.md`.
+- **Two deny rules that let calls through.** `Bash(git push *)` did not
+  refuse a bare `git push`, and `mcp__github` refused none of that server's
+  tools. Both now mean what they mean in Claude Code, in permission files
+  and in `--disallowedTools` alike.
 - **An instructions file cannot bring in the rest of the machine.** A cloned
   `CLAUDE.md` (or the personal local one) that is a symlink to a file
   outside the project is not read - git keeps symlinks, and the text went to

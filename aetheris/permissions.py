@@ -450,7 +450,8 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
         names = _CONTENT_WRITERS    # a Claude group keeps its own, delete included
     if granting and len(names) > 1:
         names = tuple(each for each in names if each not in _REMOVING)
-    if not any(fnmatch(_normalise(tool), _normalise(each)) for each in names):
+    if not any(fnmatch(_normalise(tool), _normalise(each)) or _whole_server(each, tool)
+               for each in names):
         return False
     if not pattern:
         return True
@@ -469,11 +470,23 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
         wanted = wanted[2:]
     if fnmatch(subject, wanted):
         return True
+    # Claude Code's rule: a trailing ` *`, when it is the only wildcard, also
+    # covers the bare command - `Bash(git push *)` must deny `git push`.
+    if wanted.endswith(" *") and not any(c in wanted[:-2] for c in "*?[") \
+            and subject == wanted[:-2]:
+        return True
     # A pattern with no wildcard also covers "<pattern> <anything>", so a rule
     # for `git status` does not have to be rewritten to allow `git status -s`.
     if not any(c in wanted for c in "*?[") and fnmatch(subject, wanted + " *"):
         return True
     return False
+
+
+def _whole_server(name: str, tool: str) -> bool:
+    """Claude Code's `mcp__<server>`, with no tool after it: every tool that
+    server has. Left to fnmatch, it named a tool that does not exist."""
+    return (name.startswith("mcp__") and "__" not in name[5:]
+            and not any(c in name for c in "*?[") and tool.startswith(name + "__"))
 
 
 def decide(tool: str, arguments: dict) -> tuple[str, str]:

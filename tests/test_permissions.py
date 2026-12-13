@@ -312,6 +312,24 @@ print("\n--- `:*` is Bash's prefix form only ---")
 load({"deny": ["WebFetch(domain:*)"]})
 check("WebFetch(domain:*) denies every host", verdict("get_url", url="https://example.com/x") == "deny")
 
+print("\n--- Claude Code's trailing ` *` and whole-server rules ---")
+load({"deny": ["Bash(git push *)"]})
+check("Bash(git push *) denies a bare `git push`", verdict("run_cmd", command="git push") == "deny")
+check("and `git push origin`", verdict("run_cmd", command="git push origin") == "deny")
+check("but not `git pushx`", verdict("run_cmd", command="git pushx") != "deny")
+load({"deny": ["Bash(* --help *)"]})
+check("a trailing ` *` that is not the only wildcard needs the argument",
+      verdict("run_cmd", command="npm --help") != "deny")
+load({"deny": ["mcp__github"]})
+check("mcp__github denies every tool of that server",
+      verdict("mcp__github__create_issue", title="x") == "deny")
+check("and not a server whose name only starts the same",
+      verdict("mcp__githubx__create_issue", title="x") != "deny")
+permissions.remove(["mcp__github"])
+check("a bare server name takes its tools out of sight",
+      permissions.removed("mcp__github__create_issue"))
+permissions._removed.clear()
+
 if sys.platform == "darwin":
     load({"deny": ["write_file(*/.env)"]})
     check("macOS: a deny is not dodged by case", verdict("write_file", filepath="/p/.ENV") == "deny")
