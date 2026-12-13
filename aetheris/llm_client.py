@@ -1259,7 +1259,7 @@ async def chat_turn(messages: list[dict]) -> str:
                       f"ended; passed it to the model{S.R}")
             # What the person typed and sent while the turn ran: theirs to say
             # mid-job, so it goes in now rather than after the job it was about.
-            for line in tui.take_steered():
+            for line in tui.take_steered(commands=False):
                 messages.append({"role": "user", "content": line})
                 print(f"  {S.MUTED}↪ passed your message to the model{S.R}")
         first_request = False

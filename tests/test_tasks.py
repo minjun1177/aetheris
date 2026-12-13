@@ -351,6 +351,45 @@ check("never over a half-typed line", not quietly(app._maybe_task_turn, FakeSess
       and tui.steered == ["wait"])
 tui.take_steered()
 
+print("\n--- a queued ! or / line is its own prompt, never joined to the next ---")
+tui.steered[:] = ["!git status", "thanks, carry on"]
+first = FakeSession("")
+quietly(app._maybe_task_turn, first)
+check("the shell line goes alone", first.app.result == "!git status", repr(first.app.result))
+second = FakeSession("")
+quietly(app._maybe_task_turn, second)
+check("and the line after it is the next prompt, not part of the command",
+      second.app.result == "thanks, carry on", repr(second.app.result))
+tui.steered[:] = ["look at a.py", "and b.py", "/compact"]
+said = FakeSession("")
+quietly(app._maybe_task_turn, said)
+check("plain lines still go together, up to the command",
+      said.app.result == "look at a.py\nand b.py" and tui.steered == ["/compact"],
+      repr((said.app.result, tui.steered)))
+tui.take_steered()
+
+
+class TypingCommand(Typing):
+    async def stream(self, messages, max_tokens=None, tools=None):
+        if not self.seen:
+            tui._typed("!ls\r", lambda: None)
+        async for chunk in Scripted.stream(self, messages, max_tokens, tools):
+            yield chunk
+
+
+typing = TypingCommand([call({"command": py("print('one')")}), "Done."])
+saved_active, providers._active = providers._active, typing
+history = [{"role": "system", "content": "sys"}, {"role": "user", "content": "do it"}]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        asyncio.run(llm_client.chat_turn(history))
+finally:
+    providers._active = saved_active
+second = typing.seen[1] if len(typing.seen) > 1 else []
+check("a ! line typed mid-turn is not handed to the model as text",
+      not any(m.get("content") == "!ls" for m in second), str(second[-1:]))
+check("it waits to run as the next prompt", tui.take_steered() == ["!ls"])
+
 print("\n--- a command that ends at once keeps what it printed, every time ---")
 lost = []
 for n in range(25):

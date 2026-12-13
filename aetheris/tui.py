@@ -991,8 +991,23 @@ typed_ahead = ""
 steered: list = []
 
 
-def take_steered() -> list:
-    lines, steered[:] = list(steered), []
+def _command(line: str) -> bool:
+    """Whether a queued line is the person's command (`!ls`, `/compact`),
+    not something said to the model."""
+    from aetheris import config
+    return line.startswith((str(config.SHELL_PREFIX or "!"), "/"))
+
+
+def take_steered(commands: bool = True) -> list:
+    """The queued lines up to the first command. A command comes out alone,
+    and only when it is first: joined to the lines after it, they ran as part
+    of the shell command. `commands=False` (mid-turn) never takes one - it
+    waits to run as a prompt of its own."""
+    if steered and _command(steered[0]):
+        count = 1 if commands else 0
+    else:
+        count = next((i for i, line in enumerate(steered) if _command(line)), len(steered))
+    lines, steered[:] = steered[:count], steered[count:]
     return lines
 
 # Esc stops a turn the way Ctrl+C does - but only where Ctrl+C would (`app`

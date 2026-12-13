@@ -49,7 +49,8 @@ own, and out to a package of its own only when someone needs it there.
 - **Saying something while the model works.** A line typed during a reply
   and sent with Enter is queued and handed to the model before its next
   step in the same turn; if the turn ends first, it is sent as the next
-  prompt. Enter used to only put the line back in the box.
+  prompt. Enter used to only put the line back in the box. A `!` or `/`
+  line is not said to the model: it waits and runs as a prompt of its own.
 - **Tool calls go back to OpenAI and Ollama in their own shape.** With native
   tools, earlier calls and results are sent as `tool_calls` and `tool`
   messages instead of `<tool_call>` text; the history itself is unchanged.
