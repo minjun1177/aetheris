@@ -1095,13 +1095,15 @@ class CallGuard:
 MAX_VERIFY_FAILURES = 3
 
 
-def _last_said(messages: list[dict]) -> str:
+def _last_said(messages: list[dict], start: int = 0) -> str:
     """The most recent thing the model actually said, with its calls stripped.
 
     What a turn hands back when it is cut short: the answer so far, rather than
-    the tool result that happens to be last in the list.
+    the tool result that happens to be last in the list. Only from `start`,
+    where the turn began: before it is the last prompt's answer, which a
+    resumed run would print as this one's.
     """
-    for message in reversed(messages):
+    for message in reversed(messages[start:]):
         if not isinstance(message, dict) or message.get("role") != "assistant":
             continue
         content = message.get("content")
@@ -1206,16 +1208,19 @@ def _side_by_side(parsed: list, picked: list) -> dict:
     return results
 
 
-# `aetheris -p --max-turns N`: requests one turn may make, 0 for no ceiling.
+# `aetheris -p --max-turns N`: requests one run may make, 0 for no ceiling.
+# Counted across the run's turns: a Stop hook or a deepthink stage runs
+# another, and each used to start the count again. `_headless` resets it.
 # Set when the ceiling ends a turn, so the caller can say so.
 MAX_REQUESTS = 0
+requests_made = 0
 stopped_at_limit = False
 
 
 async def chat_turn(messages: list[dict]) -> str:
-    global stopped_at_limit
+    global stopped_at_limit, requests_made
     stopped_at_limit = False
-    requests = 0
+    began = len(messages)
     call_count = 0
     parse_failures = 0
     empty_replies = 0
@@ -1294,12 +1299,12 @@ async def chat_turn(messages: list[dict]) -> str:
                 # this point in the loop is whatever tool result happens to sit
                 # there - so stopping a long tool loop used to hand back
                 # "[Tool Result for 'read_file']: ..." as the answer.
-                return _last_said(messages) or "Tool usage stopped."
+                return _last_said(messages, began) or "Tool usage stopped."
                 
-        if MAX_REQUESTS and requests >= MAX_REQUESTS:
+        if MAX_REQUESTS and requests_made >= MAX_REQUESTS:
             stopped_at_limit = True
-            return _last_said(messages) or f"[Stopped after {MAX_REQUESTS} turns.]"
-        requests += 1
+            return _last_said(messages, began) or f"[Stopped after {MAX_REQUESTS} turns.]"
+        requests_made += 1
         native_calls: list = []
         use_native = native_enabled()
         # The checklist's open items ride on what is sent, not on what is kept.

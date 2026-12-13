@@ -5386,7 +5386,7 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
         return 2
     if args.auto_allow:
         config.AUTO_ALLOW = True
-    llm_client.MAX_REQUESTS = args.max_turns or 0
+    llm_client.MAX_REQUESTS, llm_client.requests_made = args.max_turns or 0, 0
     out = sys.stdout
     streaming = getattr(args, "output_format", None) == "stream-json"
     if streaming:

@@ -418,6 +418,28 @@ check("--max-turns stops the turn after that many requests",
 check("with what the model last said as the answer", report.get("text") == "step 1.",
       report.get("text"))
 
+import asyncio  # noqa: E402
+counted = Looping([loop] * 6)
+providers._active = counted
+seen_models.clear()
+resumed = [{"role": "system", "content": "s"}, {"role": "user", "content": "old"},
+           {"role": "assistant", "content": "OLD ANSWER"}, {"role": "user", "content": "new"}]
+llm_client.MAX_REQUESTS, llm_client.requests_made = 1, 0
+os.chdir(here)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        answer = asyncio.run(llm_client.chat_turn(resumed))
+        # A Stop hook or a deepthink stage runs another turn in the same -p run.
+        asyncio.run(llm_client.chat_turn(resumed + [{"role": "user", "content": "more"}]))
+finally:
+    providers._active = saved_active
+    llm_client.MAX_REQUESTS = 0
+    os.chdir(was_in)
+check("a resumed run cut short says nothing rather than the last prompt's answer",
+      "OLD ANSWER" not in answer, repr(answer))
+check("the ceiling holds across every turn of one run, not each turn's own",
+      len(seen_models) == 1 and llm_client.stopped_at_limit, str(len(seen_models)))
+
 # "Tool call limit reached - carry on?" has nobody to answer it under -p: input
 # is closed, so it was a no, and a run with --auto-allow stopped after ten calls
 # with "Tool usage stopped." as its answer. --max-turns is -p's ceiling.

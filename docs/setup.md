@@ -146,7 +146,7 @@ is.
    | Flag | Does |
    | :--- | :--- |
    | `--model MODEL` | Answers on this model, or `provider:model`. With `-p` only |
-   | `--max-turns N` | Stops after N requests to the model: what it last said is the answer, `error` says why, exit status 1. With `-p` only |
+   | `--max-turns N` | Stops after N requests to the model in the whole run, Stop hooks included: what it last said is the answer, `error` says why, exit status 1. With `-p` only |
    | `--allowedTools RULE...` | Permission rules that run without asking - `"Bash(git log *)" Read`, or one argument split by commas |
    | `--disallowedTools RULE...` | Deny rules. A bare tool name also takes the tool out of the model's sight; a scoped one (`"Bash(rm *)"`) refuses only what matches, `rm` alone included. `mcp__<server>` is every tool of that server. **`Bash` does not cover `run_python`**, which can run commands too: name it as well |
    | `--append-system-prompt TEXT` | Added to the end of the system prompt |
