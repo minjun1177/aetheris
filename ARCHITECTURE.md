@@ -841,7 +841,9 @@ the same reason: past three, another round is not converging. It counts *the
 same* failure, not failures - a turn that starts with a red tree burns two of
 its three lives on problems the model did not cause, which is what happened in
 the run this rule came from. A failure whose text differs is progress and
-starts the budget again; `MAX_TOOL_CALLS` still bounds the turn either way.
+starts the budget again; `MAX_TOOL_CALLS` still bounds the turn either way -
+except under `-p`, where nobody can answer it and `--max-turns`
+(`llm_client.MAX_REQUESTS`, counted across the run) is the only ceiling.
 
 `/tdd` is the other half of the same loop. It holds `deny` rules for
 `verify.TEST_PATTERNS` in `permissions` (`hold` / `release`, memory only, never

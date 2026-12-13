@@ -35,9 +35,10 @@ own, and out to a package of its own only when someone needs it there.
 ## Unreleased
 
 - **Sub-agents side by side.** Two or more `spawn_agent` calls at the start
-  of one reply run at the same time and report back in the order they were asked for. Their
-  streams are not drawn; approval questions reach you one at a time, and their
-  file changes take turns so `/undo` still reads one history.
+  of one reply run at the same time and report back in the order they were
+  asked for. Their streams are not drawn; approval questions reach you one at
+  a time, and their file changes take turns so `/undo` still reads one
+  history.
 - **Sub-agents in the background.** `spawn_agent` takes `background`: a job id
   at once, the report when it ends, through the same `b1` jobs, `/tasks`,
   `read_background` and `end_process` as a background command. It cannot ask
@@ -104,12 +105,25 @@ own, and out to a package of its own only when someone needs it there.
   `search_web` refused private addresses but not `100.64.0.0/10`, where a
   Tailscale tailnet's machines answer. Anything that is not global is now
   refused; `call_api`, which asks, still reaches it.
-- **An instructions file cannot bring in the rest of the machine.** A cloned
-  instructions file - Claude Code's personal local one too - that is a
-  symlink to a file outside the project is not read - git keeps symlinks, and the text went to
-  the provider. All `@path` imports together stop at 40 files and 80,000
-  characters, and a repository at the home folder (dotfiles) no longer makes
-  all of home the project a downloaded folder may import from.
+- **An instructions file cannot bring in the rest of the machine.** Git
+  keeps symlinks, so a cloned instructions file (Claude Code's personal local
+  one included) could point at any file, and its text went to the provider.
+  One whose real path is outside the project is no longer read. All `@path`
+  imports together stop at 40 files and 80,000 characters, and a repository
+  at the home folder (dotfiles) no longer makes all of home the project a
+  downloaded folder may import from.
+- **`/rewind` leaves another branch's AI commits alone.** After a branch
+  switch it counted an older AI commit there as the dropped turns' work, and
+  `y` undid it. Only commits made on top of the point, after it, count now.
+- **An `/undo` that fails halfway says where it stopped.** A full disk or a
+  read-only folder used to leave some files back and some not, with nothing
+  said. It now names both, and the next `/undo` finishes the rest.
+- **`--max-turns` holds for the whole run.** A Stop hook or a deepthink stage
+  started the count again, and a run cut short could print the previous
+  prompt's answer with `-c`. The ceiling now covers every turn of the run,
+  and the answer is only what this turn said.
+- **The side panel survives its folder being deleted.** Every print raised
+  once the working folder was removed under the session.
 - **A long command output is kept whole.** The model is still shown the
   newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
   `read_file` the start instead of running the command again.

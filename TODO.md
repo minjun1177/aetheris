@@ -172,3 +172,10 @@ Bench and release
 * [ ] `ci.yml` and `ollama.yml` have no `permissions:` block; add `contents: read`
 * [ ] `bench/polyglot.py`: a timeout kills aetheris but not the commands it started, and the work dir and home leak if anything raises before the cleanup
 * [ ] Publish a full polyglot run with the 20-turn budget (the last one stopped at 17 of 34)
+
+From the push reviews of the 1.5 fixes
+* [ ] `permissions._whole_server` compares without `_normalise`, so `mcp__GitHub` misses on macOS and Windows, where rules fold case
+* [ ] `git_ops.ai_commits_since` compares in whole seconds: a commit made earlier in the point's own second counts as after it
+* [ ] Mid-turn, a queued command holds back the plain lines after it too (`tui.take_steered(commands=False)`); intended for order, but the docstring should say so
+* [ ] `tests/test_docs.py` treats every `*.md` name in the docs as a file that must exist; allow the names of files that belong to other tools, such as Claude Code's instructions files
+* [ ] `tests/test_sidebar.py` skips the deleted-folder check on Windows; patch `os.getcwd` to raise instead, so every platform runs it
