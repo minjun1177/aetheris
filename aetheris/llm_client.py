@@ -1154,13 +1154,18 @@ def _hired_together(parsed: list) -> list:
 
     Two or more, or none. One in its own worktree moves the process's working
     directory, so it runs alone, in turn; one sent to the background already
-    returns at once.
+    returns at once. Only those at the start of the reply: they run before
+    the rest of its calls, so one after a `write_file` would read the tree
+    as it was before the write.
     """
-    picked = [i for i, (name, arguments) in enumerate(parsed)
-              if name == "spawn_agent" and isinstance(arguments, dict)
-              and NATIVE_ERROR not in arguments
-              and str(arguments.get("isolation") or "").strip().lower() != "worktree"
-              and not _tools._truthy(arguments.get("background"))]
+    picked = []
+    for i, (name, arguments) in enumerate(parsed):
+        if not (name == "spawn_agent" and isinstance(arguments, dict)
+                and NATIVE_ERROR not in arguments
+                and str(arguments.get("isolation") or "").strip().lower() != "worktree"
+                and not _tools._truthy(arguments.get("background"))):
+            break
+        picked.append(i)
     return picked if len(picked) > 1 else []
 
 

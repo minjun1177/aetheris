@@ -34,8 +34,8 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
-- **Sub-agents side by side.** Two or more `spawn_agent` calls in one reply
-  run at the same time and report back in the order they were asked for. Their
+- **Sub-agents side by side.** Two or more `spawn_agent` calls at the start
+  of one reply run at the same time and report back in the order they were asked for. Their
   streams are not drawn; approval questions reach you one at a time, and their
   file changes take turns so `/undo` still reads one history.
 - **Sub-agents in the background.** `spawn_agent` takes `background`: a job id

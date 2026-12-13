@@ -275,6 +275,16 @@ check("and the main loop is back at depth 0, unquiet",
       config.SUBAGENT_DEPTH == 0 and not config.SUBAGENT_QUIET)
 
 
+spawn = ("spawn_agent", {"task": "look"})
+write = ("write_file", {"filepath": "a.py", "content": "x"})
+check("sub-agents after another call in the reply are not run ahead of it",
+      llm_client._hired_together([write, spawn, spawn]) == [],
+      llm_client._hired_together([write, spawn, spawn]))
+check("those at the start of the reply still run together, and one after a write waits",
+      llm_client._hired_together([spawn, spawn, write, spawn]) == [0, 1],
+      llm_client._hired_together([spawn, spawn, write, spawn]))
+
+
 class Background(Scripted):
     """A sub-agent that tries a command, then reports what came back."""
 
