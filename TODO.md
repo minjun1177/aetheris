@@ -131,3 +131,44 @@ TUI, prompt, clipboard
 
 Settings and other
 * [ ] `vault.own()` re-reads the token file per tool result; a non-numeric `SECRET_MIN_LENGTH` in `config.py` raises
+
+## from the 1.5 pre-release review (P2, not blocking)
+
+Found by the review of `v1.4.0..HEAD`; the P1s and the serious P2s were fixed
+before the release. Each names where to start.
+
+Sub-agents and the loop
+* [ ] A background sub-agent's writes land in the global `verify._pending`, so the main turn runs the project's check against a half-written tree (`verify.note_written`, no per-agent scope)
+* [ ] `_ask_even_in_auto` saves and restores the global `AUTO_ALLOW` outside `_ASKING`; two side-by-side agents asking at once can leave auto mode off for the session (fails closed)
+* [ ] Ctrl+C during side-by-side agents returns the prompt while their threads finish the in-flight request and its tool calls
+* [ ] `end_process` on a background sub-agent says "Stopped" at once while it runs on to its next loop top; its report is never delivered (`background.stop` sets `reported`)
+* [ ] Sub-agents can overwrite the conversation's todo list (`update_todos` is not in `subagent.DENIED`)
+* [ ] `tools._spill` keeps every trimmed output (up to 20 MB each) in the scratch dir until exit, with no count or size cap
+* [ ] `_unmention` turns `write_file("@x")` into a write to an existing `x` when `@x` does not exist; keep it for reads and for files the prompt @-mentioned, not for new paths
+* [ ] `_keep_mixed_endings` drops a lone `\r` inside a mixed-ending file
+
+TUI
+* [ ] The sidebar re-estimates the whole conversation's tokens on every render and twice a second, inside `screen.ledger.lock` (~80 ms at 100k tokens); cache by message count
+* [ ] A kept listing is replayed at the width it was printed (`_show_aside`), not the terminal's new one
+* [ ] `transcript.aside()` can cut an escape sequence in half when it truncates
+* [ ] Esc or Ctrl+C during a turn leaves the queued line, which is then sent as a new turn a second later
+* [ ] A queued line taken by `_maybe_task_turn` can be lost if `exit()` raises or another wait wins `asyncio.wait`
+* [ ] Lines typed mid-turn skip UserPromptSubmit hooks, `@` mention expansion and custom `/command` expansion
+* [ ] `sidebar.note_changed` removes from `CHANGED` without a lock; two sub-agents writing one file can raise after the write
+* [ ] `_paged_output` redirects the process's stdout around a slash command, so a background thread's print during `/doctor` lands in the viewer
+
+Claude Code compatibility and MCP
+* [ ] `claudesetup.forget_gone` drops every saved answer (a "no" too) for skills in a folder that was briefly unreadable (`skills.scan` returns `[]`)
+* [ ] A skill name containing `@` confuses the `name@digest@path` key parsing
+* [ ] Skill digests walk every file (`node_modules` included) four or five times at start-up
+* [ ] A late ping or error from a cancelled MCP attempt is answered on the next attempt's transport
+* [ ] `start_new_session=True` for stdio servers: a hang-up no longer reaches them, and `close()` leaves an `npx`-wrapped server's grandchildren
+
+Rewind, CLI
+* [ ] `--disallowedTools Bash` does not cover `run_python`, nor `WebFetch` cover `call_api`, nor `Write` cover `create_dir` (documented for `run_python` only); consider grouping them
+
+Bench and release
+* [ ] `publish.yml`: the pypi job runs from any ref on `workflow_dispatch`, and `check_version.py` passes when there is no tag; add `if: github.ref_type == 'tag'`
+* [ ] `ci.yml` and `ollama.yml` have no `permissions:` block; add `contents: read`
+* [ ] `bench/polyglot.py`: a timeout kills aetheris but not the commands it started, and the work dir and home leak if anything raises before the cleanup
+* [ ] Publish a full polyglot run with the 20-turn budget (the last one stopped at 17 of 34)
