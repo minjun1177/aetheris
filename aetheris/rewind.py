@@ -70,5 +70,5 @@ def rewind(messages: list, turns: int = 1) -> dict | None:
     messages[:] = point["messages"]
     config.TODOS[:] = point["todos"]
     return {"prompt": point["prompt"], "head": point["head"], "ns": point["ns"],
-            "commits": git_ops.ai_commits_since(point["head"]),
+            "commits": git_ops.ai_commits_since(point["head"], point["ns"]),
             "checkpoints": checkpoint.taken_since(point["ns"])}

@@ -667,8 +667,12 @@ def diff_since(sha: str, max_chars: int = 12000) -> str:
     return patch
 
 
-def ai_commits_since(sha: str) -> list:
+def ai_commits_since(sha: str, ns: int = 0) -> list:
     """The AI commits made on top of `sha`, newest first. [] when unknown.
+
+    With `ns` (when the point was taken, `time.time_ns()`), only those
+    committed since then: a branch switched to after the point can carry
+    an older AI commit that is on top of `sha` but no turn of these made.
 
     `/rewind` reports these: the conversation goes back, the files do not, and
     a person who is not told that finds out from a test run.
@@ -676,13 +680,20 @@ def ai_commits_since(sha: str) -> list:
     root = repo_root()
     if not root or not sha:
         return []
-    result = _git("log", f"{sha}..HEAD", "--format=%h%x00%s%x00%ar", cwd=root)
+    # After a branch switch, reset or pull, `sha..HEAD` names commits that
+    # were never made on top of `sha` - another branch's, not these turns'.
+    if _git("merge-base", "--is-ancestor", sha, "HEAD", cwd=root).returncode != 0:
+        return []
+    result = _git("log", f"{sha}..HEAD", "--format=%h%x00%s%x00%ar%x00%ct", cwd=root)
     if result.returncode != 0:
         return []
     commits = []
     for line in result.stdout.splitlines():
         parts = line.split("\x00")
-        if len(parts) == 3 and parts[1].startswith(MESSAGE_PREFIX):
+        if len(parts) != 4 or (ns and int(parts[3] or 0) < ns // 10**9):
+            continue
+        parts = parts[:3]
+        if parts[1].startswith(MESSAGE_PREFIX):
             commits.append({"sha": parts[0], "subject": parts[1], "when": parts[2]})
     return commits
 

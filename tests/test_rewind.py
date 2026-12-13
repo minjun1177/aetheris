@@ -340,6 +340,39 @@ finally:
 check("one prompt to take back needs no list", [m["role"] for m in history] == ["system"],
       history)
 
+print("\n--- after a branch switch, another branch's AI commits are not 'since' ---")
+branchy = tempfile.mkdtemp(prefix="rewind-branch-")
+os.chdir(branchy)
+try:
+    def bgit(*args, env=None):
+        return subprocess.run(["git", *args], cwd=branchy, check=True, capture_output=True,
+                              text=True, env=env).stdout.strip()
+    bgit("init", "-q", "-b", "main")
+    bgit("config", "user.email", "t@example.com")
+    bgit("config", "user.name", "t")
+    with open("base.txt", "w") as handle:
+        handle.write("base\n")
+    bgit("add", "base.txt")
+    bgit("commit", "-q", "-m", "base")
+    bgit("checkout", "-q", "-b", "feat")
+    with open("x.txt", "w") as handle:
+        handle.write("x\n")
+    bgit("add", "x.txt")
+    bgit("commit", "-q", "-m", "ai(write_file): x.txt",       # made yesterday, elsewhere
+         env={**os.environ, "GIT_COMMITTER_DATE": "2000-01-01T00:00:00"})
+    bgit("checkout", "-q", "main")
+    point = bgit("rev-parse", "HEAD")          # where the rewind point was taken
+    point_ns = __import__("time").time_ns()
+    bgit("checkout", "-q", "feat")             # then the person switched branch
+    git_ops._repo_root_cache.clear()
+    since = git_ops.ai_commits_since(point, point_ns)
+    undone, _ = app._take_back_files(point, point_ns)
+    survived = os.path.exists("x.txt")
+finally:
+    os.chdir(cwd)
+check("an AI commit that is not on top of the point is not listed", since == [], since)
+check("and /rewind does not undo it", undone == 0 and survived, (undone, survived))
+
 
 print()
 if failures:

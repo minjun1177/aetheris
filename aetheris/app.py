@@ -181,7 +181,7 @@ def _take_back_files(head: str, ns: int) -> tuple:
     changed since, a commit that is not ours) stops it here too, with the
     rest left in place rather than overwritten.
     """
-    ours = {commit["sha"] for commit in git_ops.ai_commits_since(head)}
+    ours = {commit["sha"] for commit in git_ops.ai_commits_since(head, ns)}
     undone = 0
     for _ in range(len(ours) + checkpoint.taken_since(ns)):
         if _undo_from_checkpoint():
@@ -190,7 +190,7 @@ def _take_back_files(head: str, ns: int) -> tuple:
             ok, message = checkpoint.undo_last()
         else:
             if git_ops.last_ai_commit()[0] not in ours:
-                if ours & {c["sha"] for c in git_ops.ai_commits_since(head)}:
+                if ours & {c["sha"] for c in git_ops.ai_commits_since(head, ns)}:
                     return undone, ("A commit that is not from those turns is on top of "
                                     "theirs, so the rest are left as they are.")
                 break
