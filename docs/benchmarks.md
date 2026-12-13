@@ -27,13 +27,17 @@ calls. See [Re-run after the fixes](#re-run-after-the-fixes) for what changed.
 | Model | Size | `bench/run.py` (11 tasks) | Polyglot pass_rate_2 | Median s/task |
 |:---|:---|:---|:---|:---|
 | Ornith-1.5-9B (Qwen3.5-based) | 9.2B | **31/33 (94%)** | 50% on 8 of 34 (stopped) | 43.4 |
-| gemma4:e4b | 8.0B | 35/35 first seven, 12/20 hard four* | 14.7% (34 of 34) | 4.9 |
+| gemma4:e4b | 8.0B | 35/35 first seven, 19/20 hard four† | 2.9% (34 of 34, no turn budget)† | 4.9 |
 | gemma3:12b | 12.2B | 23/33 (70%) | - | 42.3 |
 | gemma4:e2b | 4.6B | 38/55 (69%)* | - | 5.6 |
 | deepseek-r1:14b | 14.8B | 5/33 (15%), text tool protocol | - | 185.8 |
 
 \* Before the `read_file` hint (`40e1d4a`), which moved `find_nested` from 0/5 to
 5/5 on gemma4:e4b and from 2/5 to 5/5 on gemma4:e2b.
+
+† From the [re-run after the fixes](#re-run-after-the-fixes) at `ccf758b`;
+before them, 12/20 and 14.7%. The polyglot run had no turn budget, which
+`bench/polyglot.py` now sets (20 a try); no full run with it is published yet.
 
 ---
 
@@ -114,8 +118,9 @@ The benchmark tasks got better and polyglot got worse. Polyglot hides the tests,
 so the model cannot check its own work, and with no ten-call stop it reads and
 rewrites until it decides it is done - up to 2.6 M tokens on one exercise, and
 once past the 65 k context. The stop that cut the benchmark tasks short was
-also, by accident, what ended those loops. Whether `-p` or `bench/polyglot.py`
-should have a turn budget is open.
+also, by accident, what ended those loops. `bench/polyglot.py` now gives each
+try `--max-turns 20` (`aa533c1`); `-p` itself keeps no budget, as in Claude
+Code.
 
 In one of those exercises the model pasted a single `21:373|` row from a
 listing among lines it wrote fresh, and the anchor went into the file - a

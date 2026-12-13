@@ -56,6 +56,38 @@ own, and out to a package of its own only when someone needs it there.
   messages instead of `<tool_call>` text; the history itself is unchanged.
   Anthropic and Gemini keep the text, since a call sent back there must carry
   signed reasoning the history does not keep.
+- **A side panel on wide terminals.** Past 120 columns a 42-column panel on
+  the right shows the session title, context use, the todo list, running
+  sub-agents, background jobs and shells, MCP servers, the files this
+  conversation changed, and the folder and branch - each section only while
+  it has something in it. It never reaches the scrollback. `/set SIDEBAR off`
+  turns it off; see `docs/configuration.md`.
+- **Long output opens in a viewer.** A report taller than the terminal -
+  `/help all`, `/diff`, `/context` and the like - opens in a scrolling viewer
+  (arrows, PgUp/PgDn, Home/End; `q` or Esc closes) and leaves one line behind.
+  Long `/skills`, `/mcp` and `/plugin` lists open as a list to move through;
+  `/plugins` works as `/plugin`.
+- **What a listing printed survives a resize and a resume.** The output of
+  commands that only report is kept beside the transcript and saved with the
+  session. Commands that can print a key or a token are never kept.
+- **`/sessions` and `/rewind` are lists.** At a terminal `/sessions` lists
+  every saved session to open, delete or rename with the arrows, and
+  `/rewind` with no number lists the prompts to go back to.
+- **`!` output shows its first lines.** Five lines and how many more, instead
+  of 600 characters; Ctrl+O shows all of it.
+- **`/mcp disable` and `/mcp enable`** turn one server off or on, kept in
+  `MCP_DISABLED` in `settings.json` rather than in the server's own file.
+- **Every skill is a slash command.** `/<skill>` and a plugin's
+  `/<plugin>:<skill>`, as in Claude Code, with what follows as `ARGUMENTS`. A
+  command file of the same name still wins.
+- **Claude Code's own skills and MCP servers.** Those in `~/.claude/skills`
+  and those added with `claude mcp add` are offered in the start-up trust
+  checklist, one row each, and used only after a yes.
+- **`v` in the trust checklist** shows a cut-short hook or MCP command in
+  full before you answer.
+- **Aider's polyglot benchmark.** `bench/polyglot.py` runs its 34 Python
+  exercises with Aider's prompts and two tries, and reports `pass_rate_1` and
+  `pass_rate_2`; see `docs/benchmarks.md`.
 - **Claude Code's run flags.** `--model`, `--max-turns`, `--allowedTools`,
   `--disallowedTools` and `--append-system-prompt`, for one run, with nothing
   saved. A bare disallowed tool name is taken out of the model's sight.
@@ -68,6 +100,10 @@ own, and out to a package of its own only when someone needs it there.
   refuse a bare `git push`, and `mcp__github` refused none of that server's
   tools. Both now mean what they mean in Claude Code, in permission files
   and in `--disallowedTools` alike.
+- **Unapproved fetches stay off tailnet addresses.** `get_url` and
+  `search_web` refused private addresses but not `100.64.0.0/10`, where a
+  Tailscale tailnet's machines answer. Anything that is not global is now
+  refused; `call_api`, which asks, still reaches it.
 - **An instructions file cannot bring in the rest of the machine.** A cloned
   `CLAUDE.md` (or the personal local one) that is a symlink to a file
   outside the project is not read - git keeps symlinks, and the text went to
