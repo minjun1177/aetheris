@@ -116,6 +116,16 @@ narrow = sidebar.lines(5, 16)[-1][1]
 check("a long folder loses its start, not its branch",
       narrow.startswith("…") and narrow.endswith(":spike/sidebar") and len(narrow) <= 16, narrow)
 check("it stays when the panel is short", crowded[-1][1].endswith("sub:spike/sidebar"), str(crowded))
+gone = tempfile.mkdtemp(prefix="sidebar-gone-")
+os.chdir(gone)
+os.rmdir(gone)
+try:
+    rows, problem = sidebar.lines(10, config.SIDEBAR_WIDTH - 3), ""
+except OSError as e:
+    rows, problem = [], repr(e)
+os.chdir(here)
+check("a working folder deleted under it does not make the panel raise",
+      not problem and len(rows) == 10, problem)
 
 print("--- held while startup asks ---")
 from aetheris import screen                    # noqa: E402

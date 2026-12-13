@@ -210,7 +210,10 @@ def _footer(width: int) -> str:
     Too long, it loses its start rather than its end, which names the folder
     and the branch.
     """
-    cwd = os.getcwd()
+    try:
+        cwd = os.getcwd()
+    except OSError:     # deleted under the session: every print drew this panel
+        return "(folder deleted)" if width >= 16 else ""
     home = os.path.expanduser("~")
     shown = "~" + cwd[len(home):] if cwd == home or cwd.startswith(home + os.sep) else cwd
     branch = _branch()
