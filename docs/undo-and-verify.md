@@ -60,8 +60,10 @@ Outside a git repository, on a machine with no git installed, or with
 tool's files are copied to `~/.aetheris/checkpoints/<project>/` just before it
 runs (the newest 50 are kept), and `/undo` puts back this session's newest -
 never one another terminal in the same project made - with the same refusal
-when a file has changed since. A write through a symlink is put back in the
-file it points to. Inside a repository the same copy is kept for a write git
+when a file has changed since. If putting the files back fails partway - a
+full disk, a folder that cannot be written - it names the files already back
+and those still as the tool left them, and the next `/undo` finishes the rest.
+A write through a symlink is put back in the file it points to. Inside a repository the same copy is kept for a write git
 did not commit - an untracked file deleted, an ignored file edited, a commit
 refused because `user.name` is not set - and `/undo` takes that back first
 when it is the newest change. The first AI commit of a new repository can be

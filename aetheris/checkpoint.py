@@ -148,8 +148,15 @@ def newest_head() -> str | None:
     return str(manifest.get("head") or "")
 
 
+# Set by `undo_last` when it stopped halfway: the newest checkpoint now holds
+# only what is still to go back, so `/undo` keeps it in front to finish.
+unfinished = False
+
+
 def undo_last() -> tuple:
     """Put back this session's newest checkpoint. Returns (ok, message)."""
+    global unfinished
+    unfinished = False
     entries = _entries(mine=True)
     if not entries:
         return False, "There are no checkpoints from this session to undo."
@@ -191,7 +198,11 @@ def undo_last() -> tuple:
             if os.path.exists(temporary):
                 os.remove(temporary)
             manifest["files"] = manifest["files"][len(restored):]
-            _write_manifest(entry, manifest)
+            try:
+                _write_manifest(entry, manifest)
+                unfinished = True
+            except OSError:
+                pass        # the same full disk: still say what went back
             back = ", ".join(_shown(p) for p in restored) or "nothing"
             rest = ", ".join(_shown(r["path"]) for r in manifest["files"])
             return False, (f"Could not finish undoing {manifest['tool']}: {e.strerror or e}. "

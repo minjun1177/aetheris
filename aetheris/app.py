@@ -4207,7 +4207,7 @@ def _undo_from_checkpoint() -> bool:
 async def _cmd_undo(chat, user_input: str, cmd: str):
     if _undo_from_checkpoint():
         ok, message = checkpoint.undo_last()
-        if not ok and checkpoint.available():
+        if not ok and checkpoint.available() and not checkpoint.unfinished:
             # Refused because the file changed since: left in front, it would
             # be refused again on every /undo and hide every change below it.
             checkpoint.set_aside_newest()

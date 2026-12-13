@@ -110,21 +110,32 @@ if os.name != "nt" and os.geteuid() != 0:
         with open(os.path.join(name, "f.txt"), "w", encoding="utf-8") as f:
             f.write(f"{name} after\n")
     checkpoint.seal(entry)
+    import asyncio
+    import contextlib
+    import io
+    from aetheris import app
+
+    def slash_undo():
+        # The command itself, which sets a refused checkpoint aside.
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            asyncio.run(app._cmd_undo(None, "/undo", "/undo"))
+        return shown.getvalue()
+
     os.chmod("two", 0o500)          # the second file's folder can no longer be written
     try:
-        ok, message = checkpoint.undo_last()
-        raised = ""
+        said, raised = slash_undo(), ""
     except OSError as e:
-        ok, message, raised = None, "", repr(e)
+        said, raised = "", repr(e)
     finally:
         os.chmod("two", 0o700)
     check("it does not raise", not raised, raised)
     check("it is not a success, and names what went back and what did not",
-          ok is False and "one" in message and "two" in message, message)
-    ok, message = checkpoint.undo_last()
+          "Could not finish" in said and "one" in said and "two" in said, said)
+    check("and the rest is not set aside", "set aside" not in said, said)
+    said = slash_undo()
     check("once the folder can be written again, /undo finishes the rest",
-          ok and read("two/f.txt") == "two before\n" and read("one/f.txt") == "one before\n",
-          message)
+          read("two/f.txt") == "two before\n" and read("one/f.txt") == "one before\n", said)
 
 os.chdir(here)
 print()
