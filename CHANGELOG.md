@@ -63,6 +63,12 @@ own, and out to a package of its own only when someone needs it there.
   read as Claude Code reads them - imports from inside the project only, for
   a project's file. `/set READ_CLAUDE_MD off` leaves Claude Code's files to
   Claude Code. See `docs/configuration.md`.
+- **An instructions file cannot bring in the rest of the machine.** A cloned
+  `CLAUDE.md` (or the personal local one) that is a symlink to a file
+  outside the project is not read - git keeps symlinks, and the text went to
+  the provider. All `@path` imports together stop at 40 files and 80,000
+  characters, and a repository at the home folder (dotfiles) no longer makes
+  all of home the project a downloaded folder may import from.
 - **A long command output is kept whole.** The model is still shown the
   newest `CMD_OUTPUT_CHARS`, and is told where every line is saved, so it can
   `read_file` the start instead of running the command again.

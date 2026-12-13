@@ -212,8 +212,10 @@ control: it is read **beside** the directory's file, not instead of it.
 
 They are read broadest first, so where two disagree the one nearest the current
 directory comes last. Outside a git repository only the current directory's file
-is read. A file is cut at 20,000 characters. A change is picked up when the
-system prompt is next built, for example by `/clear`.
+is read, and the same goes inside a repository whose top is your home folder or
+above it (a dotfiles repository) - that is not a project. A file is cut at
+20,000 characters. A change is picked up when the system prompt is next built,
+for example by `/clear`.
 
 **Imports.** As in Claude Code, `@path` in an instructions file adds that file
 after it - relative to the file that names it, `~/` for your home, and an
@@ -224,4 +226,7 @@ left as written.
 **Important:** a project's file imports only from inside the project - it
 arrives with a clone, and an import would otherwise put any file on the machine
 into what is sent to the provider. Your own file in `~/.aetheris/` may import
-from anywhere. The harness's key files are never imported.
+from anywhere. The harness's key files are never imported. The same holds for
+the project's files themselves: a `CLAUDE.md` that is a symlink to a file
+outside the project is not read. All imports together stop at 40 files and
+80,000 characters, and the prompt says so when they do.

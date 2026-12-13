@@ -22,8 +22,10 @@ CONTEXT_FILES = ("CONVENTIONS.md", ".clauderc", "AGENTS.md", "CLAUDE.md",
 LOCAL_FILE = "CLAUDE.local.md"
 CONTEXT_FILE_MAX_CHARS = 20000      # per file; a pasted manual is not a convention
 IMPORT_DEPTH = 4                    # `@path` inside an import, as far as Claude Code follows
-# shortcut: no ceiling on how many files are imported, only on each one's size;
-# add a total if a project's imports start crowding a small context window.
+# All of one build's imports together: a cloned file naming a thousand others
+# must not turn every request into megabytes nobody can compact.
+IMPORT_MAX_FILES = 40
+IMPORT_MAX_CHARS = 4 * CONTEXT_FILE_MAX_CHARS
 
 
 def _claude_md(filename: str) -> bool:
@@ -57,11 +59,26 @@ def _project_root() -> str:
     except Exception:
         root = ""
     root = os.path.realpath(root) if root else here
+    # A repository at the home folder or above it (dotfiles) is not a
+    # project: it would let a downloaded folder's file reach `~/.ssh`.
+    home = os.path.realpath(os.path.expanduser("~"))
+    if root != here and _inside(home, root):
+        return here
+    return root if _inside(here, root) else here
+
+
+def _inside(path: str, root: str) -> bool:
+    """Whether `path` is `root` or below it. Both already resolved."""
     try:
-        inside = os.path.normcase(os.path.commonpath([root, here])) == os.path.normcase(root)
+        return os.path.normcase(os.path.commonpath([path, root])) == os.path.normcase(root)
     except ValueError:              # another drive, on Windows
-        inside = False
-    return root if inside else here
+        return False
+
+
+def _protected() -> set:
+    """The harness's own key files, which no instructions file may bring in."""
+    from aetheris import mcp_oauth, providers
+    return {os.path.realpath(providers.CONFIG_PATH), os.path.realpath(mcp_oauth.TOKEN_PATH)}
 
 
 def context_files() -> list:
@@ -105,18 +122,19 @@ _FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1", re.MULTILINE | re.DOTALL)
 _SPAN = re.compile(r"`[^`\n]*`")
 
 
-def _imports(text: str, owner: str, root: str, seen: set, depth: int = 1) -> list:
+def _imports(text: str, owner: str, root: str, seen: set, budget: dict,
+             depth: int = 1) -> list:
     """(path, text) for each file `text` imports with `@path`, and theirs.
 
     Relative to the file that names it. A project's file imports only from
     inside the project (`root`): it arrives with a clone, and an import is a
     way to put any file on the machine into what is sent to the provider. The
-    harness's own key files are never imported, from anywhere.
+    harness's own key files are never imported, from anywhere. `budget` is
+    what is left of the build's total; once spent, `budget["cut"]` is set.
     """
     if depth > IMPORT_DEPTH:
         return []
-    from aetheris import mcp_oauth, providers
-    protected = {os.path.realpath(providers.CONFIG_PATH), os.path.realpath(mcp_oauth.TOKEN_PATH)}
+    protected = _protected()
     plain = _SPAN.sub("", _FENCE.sub("", text))
     found = []
     for name in _IMPORT.findall(plain):
@@ -124,13 +142,13 @@ def _imports(text: str, owner: str, root: str, seen: set, depth: int = 1) -> lis
         path = os.path.realpath(os.path.join(os.path.dirname(owner), os.path.expanduser(name)))
         if path in seen or path in protected or not os.path.isfile(path):
             continue
-        try:
-            outside = bool(root) and os.path.commonpath([path, root]) != root
-        except ValueError:          # another drive, on Windows
-            outside = True
-        if outside:
+        if root and not _inside(path, root):
             continue
+        if budget["files"] <= 0 or budget["chars"] <= 0:
+            budget["cut"] = True
+            break
         seen.add(path)
+        budget["files"] -= 1
         try:
             with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
                 body = handle.read(CONTEXT_FILE_MAX_CHARS + 1)
@@ -138,8 +156,11 @@ def _imports(text: str, owner: str, root: str, seen: set, depth: int = 1) -> lis
             continue
         if len(body) > CONTEXT_FILE_MAX_CHARS:
             body = body[:CONTEXT_FILE_MAX_CHARS] + "\n... (cut here - the rest was too long)"
+        if len(body) > budget["chars"]:
+            body, budget["cut"] = body[:budget["chars"]], True
+        budget["chars"] -= len(body)
         found.append((path, body))
-        found += _imports(body, path, root, seen, depth + 1)
+        found += _imports(body, path, root, seen, budget, depth + 1)
     return found
 
 
@@ -153,7 +174,14 @@ def load_context_file() -> str:
     files = context_files()
     root = _project_root()
     seen = {os.path.realpath(path) for _, path in files}
+    protected = _protected()
+    budget = {"files": IMPORT_MAX_FILES, "chars": IMPORT_MAX_CHARS, "cut": False}
     for scope, path in files:
+        # A project's file arrives with a clone, and git keeps symlinks: one
+        # named CLAUDE.md can point at any file on the machine.
+        real = os.path.realpath(path)
+        if real in protected or (scope != "yours" and not _inside(real, root)):
+            continue
         try:
             with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
                 text = f.read(CONTEXT_FILE_MAX_CHARS + 1)
@@ -172,9 +200,12 @@ def load_context_file() -> str:
                 shown = path
             heading = f"### PROJECT CONVENTIONS ({shown})"
         sections.append(f"{heading}:\n{text.strip()}\n")
-        for imported, body in _imports(text, path, "" if scope == "yours" else root, seen):
+        for imported, body in _imports(text, path, "" if scope == "yours" else root, seen, budget):
             if body.strip():
                 sections.append(f"#### Imported by it ({imported}):\n{body.strip()}\n")
+    if budget["cut"]:
+        sections.append(f"... (more imports skipped: they are capped at {IMPORT_MAX_FILES} files "
+                        f"and {IMPORT_MAX_CHARS:,} characters in all)\n")
     return ("\n\n" + "\n".join(sections)) if sections else ""
 
 def summarizeprompt() -> str:

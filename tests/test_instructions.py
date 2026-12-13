@@ -133,6 +133,52 @@ check("but never the harness's key file", "sk-secret" not in systemprompt.load_c
       systemprompt.load_context_file())
 os.remove(os.path.join(HOME, "AGENTS.md"))
 
+print("\n--- a cloned instructions file cannot be a link to a file outside ---")
+outside = os.path.realpath(tempfile.mkdtemp(prefix="instructions-outside-"))
+write(os.path.join(outside, "id_rsa"), "PRIVATE KEY TEXT")
+linked = os.path.realpath(tempfile.mkdtemp(prefix="instructions-linked-"))
+subprocess.run(["git", "init", "-q", linked], check=True)
+for name in ("CLAUDE.md", "CLAUDE.local.md"):
+    os.symlink(os.path.join(outside, "id_rsa"), os.path.join(linked, name))
+write(os.path.join(linked, "kept.md"), "KEPT RULE")
+os.symlink(os.path.join(linked, "kept.md"), os.path.join(linked, "AGENTS.md"))
+os.chdir(linked)
+text = systemprompt.load_context_file()
+check("a symlinked CLAUDE.md or CLAUDE.local.md pointing outside is not read",
+      "PRIVATE KEY TEXT" not in text, text[:200])
+os.remove(os.path.join(linked, "CLAUDE.md"))
+check("a link that stays inside the project still is",
+      "KEPT RULE" in systemprompt.load_context_file())
+
+print("\n--- imports are capped in total, not only per file ---")
+fan = os.path.realpath(tempfile.mkdtemp(prefix="instructions-fan-"))
+subprocess.run(["git", "init", "-q", fan], check=True)
+write(os.path.join(fan, "AGENTS.md"), "\n".join(f"@f{i}.md" for i in range(200)))
+for i in range(200):
+    write(os.path.join(fan, f"f{i}.md"), "x" * 19000)
+os.chdir(fan)
+text = systemprompt.load_context_file()
+check("two hundred large imports do not all reach the system prompt",
+      len(text) <= systemprompt.IMPORT_MAX_CHARS + 2 * systemprompt.CONTEXT_FILE_MAX_CHARS,
+      f"{len(text)} characters")
+check("and the cut is said", "imports skipped" in text)
+
+print("\n--- a repository at the home folder does not make home the project ---")
+dotfiles = os.path.realpath(tempfile.mkdtemp(prefix="instructions-dotfiles-"))
+subprocess.run(["git", "init", "-q", dotfiles], check=True)
+write(os.path.join(dotfiles, ".ssh", "id_rsa"), "DOTFILES KEY")
+download = os.path.join(dotfiles, "dl", "proj")
+write(os.path.join(download, "CLAUDE.md"), "PROJ RULE @../../.ssh/id_rsa")
+os.chdir(download)
+saved_home = os.environ.get("HOME")
+os.environ["HOME"] = dotfiles
+try:
+    text = systemprompt.load_context_file()
+finally:
+    os.environ["HOME"] = saved_home
+check("a project inside a home-folder repository imports nothing from the rest of home",
+      "PROJ RULE" in text and "DOTFILES KEY" not in text, text[:200])
+
 os.chdir(origin)
 print()
 if failures:
