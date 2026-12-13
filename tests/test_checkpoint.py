@@ -121,6 +121,10 @@ if os.name != "nt" and os.geteuid() != 0:
     check("it does not raise", not raised, raised)
     check("it is not a success, and names what went back and what did not",
           ok is False and "one" in message and "two" in message, message)
+    ok, message = checkpoint.undo_last()
+    check("once the folder can be written again, /undo finishes the rest",
+          ok and read("two/f.txt") == "two before\n" and read("one/f.txt") == "one before\n",
+          message)
 
 os.chdir(here)
 print()

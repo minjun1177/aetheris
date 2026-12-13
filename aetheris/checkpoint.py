@@ -186,11 +186,14 @@ def undo_last() -> tuple:
                 os.replace(temporary, path)
         except OSError as e:
             # Half put back: say which, so nobody has to diff to find out. The
-            # checkpoint stays; the files already back no longer match it.
+            # checkpoint keeps only what is left, so the next /undo finishes it
+            # rather than refusing the files already back as "changed since".
             if os.path.exists(temporary):
                 os.remove(temporary)
+            manifest["files"] = manifest["files"][len(restored):]
+            _write_manifest(entry, manifest)
             back = ", ".join(_shown(p) for p in restored) or "nothing"
-            rest = ", ".join(_shown(r["path"]) for r in manifest["files"][len(restored):])
+            rest = ", ".join(_shown(r["path"]) for r in manifest["files"])
             return False, (f"Could not finish undoing {manifest['tool']}: {e.strerror or e}. "
                            f"Put back: {back}. Still as {manifest['tool']} left them: {rest}.")
         restored.append(record["path"])
