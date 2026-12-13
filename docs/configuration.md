@@ -231,6 +231,6 @@ left as written.
 arrives with a clone, and an import would otherwise put any file on the machine
 into what is sent to the provider. Your own file in `~/.aetheris/` may import
 from anywhere. The harness's key files are never imported. The same holds for
-the project's files themselves: a `CLAUDE.md` that is a symlink to a file
+the project's files themselves: an instructions file that is a symlink to a file
 outside the project is not read. All imports together stop at 40 files and
 80,000 characters, and the prompt says so when they do.

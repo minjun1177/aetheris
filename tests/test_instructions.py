@@ -170,12 +170,16 @@ write(os.path.join(dotfiles, ".ssh", "id_rsa"), "DOTFILES KEY")
 download = os.path.join(dotfiles, "dl", "proj")
 write(os.path.join(download, "CLAUDE.md"), "PROJ RULE @../../.ssh/id_rsa")
 os.chdir(download)
-saved_home = os.environ.get("HOME")
-os.environ["HOME"] = dotfiles
+saved_home = {key: os.environ.get(key) for key in ("HOME", "USERPROFILE")}
+os.environ["HOME"] = os.environ["USERPROFILE"] = dotfiles   # Windows reads USERPROFILE
 try:
     text = systemprompt.load_context_file()
 finally:
-    os.environ["HOME"] = saved_home
+    for key, value in saved_home.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 check("a project inside a home-folder repository imports nothing from the rest of home",
       "PROJ RULE" in text and "DOTFILES KEY" not in text, text[:200])
 
