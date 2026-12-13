@@ -170,18 +170,30 @@ def undo_last() -> tuple:
         if _digest(record["path"]) != record["after"]:
             return False, (f"{record['path']} changed after {manifest['tool']} "
                            "wrote it, so I will not overwrite it.")
+    restored = []
     for record in manifest["files"]:
         # Through a symlink to the file it names: replacing the link with a
         # plain file would leave the tool's text in the real one.
         path = os.path.realpath(record["path"])
-        if record["blob"] is None:
-            if os.path.isfile(path):
-                os.remove(path)
-            continue
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         temporary = path + ".aetheris-undo"
-        shutil.copy2(os.path.join(entry, record["blob"]), temporary)
-        os.replace(temporary, path)
+        try:
+            if record["blob"] is None:
+                if os.path.isfile(path):
+                    os.remove(path)
+            else:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                shutil.copy2(os.path.join(entry, record["blob"]), temporary)
+                os.replace(temporary, path)
+        except OSError as e:
+            # Half put back: say which, so nobody has to diff to find out. The
+            # checkpoint stays; the files already back no longer match it.
+            if os.path.exists(temporary):
+                os.remove(temporary)
+            back = ", ".join(_shown(p) for p in restored) or "nothing"
+            rest = ", ".join(_shown(r["path"]) for r in manifest["files"][len(restored):])
+            return False, (f"Could not finish undoing {manifest['tool']}: {e.strerror or e}. "
+                           f"Put back: {back}. Still as {manifest['tool']} left them: {rest}.")
+        restored.append(record["path"])
     shutil.rmtree(entry, ignore_errors=True)
     names = ", ".join(_shown(r["path"]) for r in manifest["files"])
     return True, f"Undid {manifest['tool']}: {names}"

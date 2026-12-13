@@ -99,6 +99,29 @@ if os.name != "nt":
     check("undo through a symlink puts the real file back and keeps the link",
           ok and os.path.islink("link.txt") and read("real.txt") == "real before\n", message)
 
+if os.name != "nt" and os.geteuid() != 0:
+    print("\n--- a restore that fails halfway says which files went back ---")
+    for name in ("one", "two"):
+        os.makedirs(name, exist_ok=True)
+        with open(os.path.join(name, "f.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{name} before\n")
+    entry = checkpoint.save(["one/f.txt", "two/f.txt"], "write_both")
+    for name in ("one", "two"):
+        with open(os.path.join(name, "f.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{name} after\n")
+    checkpoint.seal(entry)
+    os.chmod("two", 0o500)          # the second file's folder can no longer be written
+    try:
+        ok, message = checkpoint.undo_last()
+        raised = ""
+    except OSError as e:
+        ok, message, raised = None, "", repr(e)
+    finally:
+        os.chmod("two", 0o700)
+    check("it does not raise", not raised, raised)
+    check("it is not a success, and names what went back and what did not",
+          ok is False and "one" in message and "two" in message, message)
+
 os.chdir(here)
 print()
 if failures:
