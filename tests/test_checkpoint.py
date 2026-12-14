@@ -138,6 +138,36 @@ if os.name != "nt" and os.geteuid() != 0:
     check("once the folder can be written again, /undo finishes the rest",
           read("two/f.txt") == "two before\n" and read("one/f.txt") == "one before\n", said)
 
+    print("\n--- ...and when even what is left cannot be noted, it is set aside ---")
+    for name in ("three", "four"):
+        os.makedirs(name, exist_ok=True)
+        with open(os.path.join(name, "f.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{name} before\n")
+    entry = checkpoint.save(["three/f.txt", "four/f.txt"], "write_both")
+    for name in ("three", "four"):
+        with open(os.path.join(name, "f.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{name} after\n")
+    checkpoint.seal(entry)
+    from aetheris import atomic
+
+    def full_disk(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    write_json = atomic.write_json
+    atomic.write_json = full_disk
+    os.chmod("four", 0o500)
+    try:
+        said = slash_undo()
+    finally:
+        os.chmod("four", 0o700)
+        atomic.write_json = write_json
+    check("it does not promise a retry", "/undo again to finish" not in said, said)
+    check("it says the checkpoint is set aside", "set aside" in said, said)
+    check("the checkpoint is gone, the file it reached back, the other not",
+          entry not in checkpoint._entries(mine=True)
+          and read("three/f.txt") == "three before\n" and read("four/f.txt") == "four after\n",
+          said)
+
 os.chdir(here)
 print()
 if failures:

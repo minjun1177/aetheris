@@ -118,7 +118,8 @@ own, and out to a package of its own only when someone needs it there.
 - **An `/undo` that fails halfway says where it stopped.** A full disk or a
   read-only folder used to leave some files back and some not, with nothing
   said. It now names both, and the next `/undo` finishes the rest - unless
-  the disk is too full even to note what is left; then it is set aside.
+  what is left cannot even be noted (a full disk, a checkpoint folder that
+  cannot be written); then it is set aside.
 - **`--max-turns` holds for the whole run.** A Stop hook or a deepthink stage
   started the count again, and a run cut short could print the previous
   prompt's answer with `-c`. The ceiling now covers every turn of the run,

@@ -63,8 +63,9 @@ never one another terminal in the same project made - with the same refusal
 when a file has changed since. If putting the files back fails partway - a
 full disk, a folder that cannot be written - it names the files already back
 and those still as the tool left them, and the next `/undo` finishes the rest.
-If the disk is too full even to note what is left, the checkpoint is set aside
-instead and the files it names have to be put back by hand. A write through a
+If what is left cannot even be noted - the disk is full, or the checkpoint's
+folder cannot be written - the checkpoint is set aside instead, and the files
+still as the tool left them have to be put back by hand. A write through a
 symlink is put back in the file it points to. Inside a repository the same
 copy is kept for a write git did not commit - an untracked file deleted, an
 ignored file edited, a commit refused because `user.name` is not set - and
