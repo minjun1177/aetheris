@@ -32,7 +32,7 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
-## Unreleased
+## 1.5.0 - 2026-12-14
 
 - **Sub-agents side by side.** Two or more `spawn_agent` calls at the start
   of one reply run at the same time and report back in the order they were
