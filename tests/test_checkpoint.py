@@ -133,6 +133,7 @@ if os.name != "nt" and os.geteuid() != 0:
     check("it is not a success, and names what went back and what did not",
           "Could not finish" in said and "one" in said and "two" in said, said)
     check("and the rest is not set aside", "set aside" not in said, said)
+    check("it says the next /undo finishes the rest", "/undo again" in said, said)
     said = slash_undo()
     check("once the folder can be written again, /undo finishes the rest",
           read("two/f.txt") == "two before\n" and read("one/f.txt") == "one before\n", said)

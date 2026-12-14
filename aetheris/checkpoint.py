@@ -205,8 +205,9 @@ def undo_last() -> tuple:
                 pass        # the same full disk: still say what went back
             back = ", ".join(_shown(p) for p in restored) or "nothing"
             rest = ", ".join(_shown(r["path"]) for r in manifest["files"])
+            then = " Run /undo again to finish." if unfinished else ""
             return False, (f"Could not finish undoing {manifest['tool']}: {e.strerror or e}. "
-                           f"Put back: {back}. Still as {manifest['tool']} left them: {rest}.")
+                           f"Put back: {back}. Still as {manifest['tool']} left them: {rest}.{then}")
         restored.append(record["path"])
     shutil.rmtree(entry, ignore_errors=True)
     names = ", ".join(_shown(r["path"]) for r in manifest["files"])
