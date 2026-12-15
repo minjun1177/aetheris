@@ -68,12 +68,20 @@ ollama pull gemma4:e4b                                    # Pull a local model (
 aetheris                                                  # Run it in the folder you want it to work in
 ```
 
-#### Windows
+#### Windows (cmd)
 
-```cmd
-powershell -ExecutionPolicy Bypass -c "irm https://aetheris.delzb.app/install.ps1 | iex"     # Install aetheris from powershell
-ollama pull gemma4:e4b                                                                       # Pull a local model (needs Ollama)
-aetheris                                                                                     # Run it in the folder you want it to work in
+```bat
+powershell -ExecutionPolicy Bypass -c "irm https://aetheris.delzb.app/install.ps1 | iex"   & REM Install aetheris
+ollama pull gemma4:e4b                                                                     & REM Pull a local model (needs Ollama)
+aetheris                                                                                   & REM Run it in the folder you want it to work in
+```
+
+#### Windows (PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://aetheris.delzb.app/install.ps1 | iex"   # Install aetheris
+ollama pull gemma4:e4b                                                                     # Pull a local model (needs Ollama)
+aetheris                                                                                   # Run it in the folder you want it to work in
 ```
 
 ### Option B - from PyPI
