@@ -58,7 +58,25 @@ Inside, these six cover most sessions - `/help` shows them, `/help all` shows th
 
 ## Installation / Usage
 
-### Option A - from PyPI
+### Option A - via curl
+
+#### Linux / macOS
+
+```bash
+curl -fsSL https://aetheris.delzb.app/install.sh | sh     # Install aetheris (pipx -> uv -> private venv, optional features on the way)
+ollama pull gemma4:e4b                                    # Pull a local model (needs Ollama)
+aetheris                                                  # Run it in the folder you want it to work in
+```
+
+#### Windows
+
+```cmd
+powershell -ExecutionPolicy Bypass -c "irm https://aetheris.delzb.app/install.ps1 | iex"     # Install aetheris from powershell
+ollama pull gemma4:e4b                                                                       # Pull a local model (needs Ollama)
+aetheris                                                                                     # Run it in the folder you want it to work in
+```
+
+### Option B - from PyPI
 
 ```bash
 pip install aetheris                 # the `aetheris` command
@@ -67,7 +85,7 @@ pip install "aetheris[attacca]"      # + the packages /connect attacca needs
 pip install "aetheris[keyring]"      # + keep API keys in the OS keyring
 ```
 
-### Option B - from a checkout
+### Option C - from a checkout
 
 ```bash
 # 1. Clone the project
