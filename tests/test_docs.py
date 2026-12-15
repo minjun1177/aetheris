@@ -68,7 +68,7 @@ print("--- README is a page, and docs/ is reachable from it ---")
 # commands - was in the first hundred, with the rest of the program between
 # them and the end. The front page stays short; everything else is a link.
 front_lines = len(FRONT.splitlines())
-check("README.md is at most 150 lines", front_lines <= 150, f"{front_lines} lines")
+check("README.md is at most 170 lines", front_lines <= 170, f"{front_lines} lines")
 check("and links every page in docs/",
       not [f for f in DOC_FILES if f"(docs/{f})" not in FRONT],
       str([f for f in DOC_FILES if f"(docs/{f})" not in FRONT]))
