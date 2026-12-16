@@ -121,6 +121,7 @@ class Ledger:
         self._sgr = ""            # the colour in force
         self._opened = ""         # ... as it was when this row began
         self._pending = ""        # an escape cut in two by the end of a write
+        self._before_cr = None    # the row as it was before a bare CR, for CR LF
         self.count = 0            # rows ever ended: a place that survives `maxlen`
         self._out = None          # what `feed` is collecting for the terminal
 
@@ -147,14 +148,21 @@ class Ledger:
                 for piece in _TOKEN.split(text):
                     if not piece:
                         continue
+                    before_cr, self._before_cr = self._before_cr, None
                     if piece == "\n":
+                        if before_cr is not None:
+                            # CR LF - a Windows command's line end: the cursor went
+                            # back, nothing was drawn over, and the row stays.
+                            self._raw, self._used, self._opened = before_cr
                         self._emit(piece)
                         self._end_row()
                         self._soft = False
                     elif piece == "\r":
                         # Back to the margin to draw over the row: a spinner frame,
-                        # a line about to be erased. What was there is gone.
+                        # a line about to be erased. What was there is gone -
+                        # unless a newline comes next (above).
                         self._emit(piece)
+                        self._before_cr = (self._raw, self._used, self._opened)
                         self._raw, self._used, self._opened = "", 0, self._sgr
                     elif piece == "\t":
                         self._write(" " * (8 - self._used % 8), width)
@@ -381,6 +389,7 @@ def restore(rows: list, out) -> None:
         ledger.rows.extend(rows)
         ledger._raw, ledger._used, ledger._soft = "", 0, False
         ledger._pending = ""
+        ledger._before_cr = None
     out.write("\033[2J\033[3J\033[H\033[0m"
               + "".join(row.raw + "\033[0m\n" for row in rows))
     out.flush()

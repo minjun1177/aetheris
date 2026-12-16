@@ -717,6 +717,18 @@ check("it does not say 'copied' for an escape the terminal may have refused",
       "copied" not in promptkeys.note() and "sent to the terminal" in promptkeys.note(),
       promptkeys.note())
 
+print("\n--- a row ended by CR LF ---")
+crlf = screen.Ledger()
+crlf.feed("  │  foo\r")
+crlf.feed("\n")
+crlf.feed("  │  bar\r\n")
+check("a row ended by CR LF keeps its text, across writes too",
+      [r.plain for r in crlf.rows] == ["  │  foo", "  │  bar"], str([r.plain for r in crlf.rows]))
+crlf = screen.Ledger()
+crlf.feed("  ⠋ working\r\033[K  done\n")
+check("CR then more text still draws over the row",
+      [r.plain for r in crlf.rows] == ["  done"], str([r.plain for r in crlf.rows]))
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s)")
