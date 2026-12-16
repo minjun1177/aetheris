@@ -8,11 +8,12 @@ the reasoning behind a strange call. The conversation history does not have it
 either: thinking is never kept there, and compression rewrites the rest.
 
 So each turn is recorded here as it happens, whole, and Ctrl+O at the prompt
-is a toggle: it redraws the whole conversation expanded - every thought, every
-argument and result in full, answers as markdown - and pressed again puts the
-screen back the way it was before (`app._toggle_transcript`, from the rows
-`screen` kept). The collapsed drawing here is only for when there is no such
-screen to put back.
+is a toggle. The rows a cut entry was drawn on name it (`screen.tag`), and
+expanding swaps just those rows for the entry in full (`expand`), leaving the
+rest of the screen as it was; pressed again it puts the screen back the way it
+was before (`app._toggle_transcript`, from the rows `screen` kept). Drawing the
+whole conversation (`show`) is for a screen with nothing marked, and for
+when there is no screen to put back.
 
 Every turn of this conversation, not only the last: `/clear` starts the
 record again (`reset`). It is saved with the session (`export`), so a session

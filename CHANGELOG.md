@@ -39,6 +39,13 @@ own, and out to a package of its own only when someone needs it there.
   `/update` offers to finish after you quit: a new window waits for Aetheris
   to close, moves the launcher aside and runs pip, and stays open on failure
   with the command to run again.
+- **Ctrl+O opens only what was cut.** At the prompt it no longer clears the
+  screen and draws the conversation again: each hidden thought, cut argument
+  and cut result opens where it is, and everything else - the logo, MCP
+  lines, token lines - stays as it was. The status line says it is expanded.
+- **Windows command output no longer vanishes after Ctrl+O.** Lines ending in
+  CR LF were recorded as blank rows, so collapsing put blanks where the
+  output had been.
 
 ## 1.5.0 - 2026-12-14
 

@@ -201,6 +201,31 @@ screen.ledger.rows.clear()
 transcript.reset()
 transcript.start("a new message")
 
+print("\n--- Ctrl+O on a screen with cut blocks: only they open ---")
+transcript.reset()
+screen.ledger.rows.clear()
+transcript.start("run it")
+screen.ledger.feed("  LOGO\n  ─ tokens: 10 in\n")
+_real_stdout = sys.stdout
+sys.stdout = screen.Recorder(io.StringIO())
+try:
+    tui._fmt_tool_result("run_cmd", "y" * 700 + "THE END")
+finally:
+    sys.stdout = _real_stdout
+on_screen = [row.raw for row in screen.ledger.rows]
+expanded_view = press()
+check("expanding keeps the logo and token lines, and opens the cut result",
+      "LOGO" in expanded_view and "─ tokens: 10 in" in expanded_view
+      and "THE END" in expanded_view and "◆ expanded" not in expanded_view, expanded_view)
+check("the toolbar says it is expanded", "Ctrl+O collapses" in app._toolbar())
+press()
+check("collapsing gives back exactly the rows from before",
+      [row.raw for row in screen.ledger.rows] == on_screen)
+check("the toolbar no longer says so", "Ctrl+O collapses" not in app._toolbar())
+screen.ledger.rows.clear()
+transcript.reset()
+transcript.start("a new message")
+
 print("\n--- a redraw records nothing; /clear and a loaded session start again ---")
 before = len(transcript.turns())
 with transcript.paused():

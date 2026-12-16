@@ -545,7 +545,7 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                 print(f"\n  {S.MUTED}${S.R} {S.WHITE}{command}{S.R}")
                 ref = transcript.shell(command, output) if record else None
                 with transcript.paused():
-                    _fmt_tool_result(command, output, tui.SHELL_LINES, ref)
+                    _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES, ref=ref)
                 print()
                 continue
             if content.startswith(_NOT_TYPED):
@@ -1423,7 +1423,10 @@ def _report_agents(agent_id: str) -> None:
 def _toolbar() -> str:
     """Under the prompt: the person's status line, if any, over the mode line."""
     line = statusline.current()
-    return f"  {line}\n{modes.status_line()}" if line else modes.status_line()
+    status = modes.status_line()
+    if transcript.expanded:
+        status += f"  {S.MUTED}◆ expanded · Ctrl+O collapses{S.R}"
+    return f"  {line}\n{status}" if line else status
 
 
 def _status_info(chat) -> dict:
@@ -2139,9 +2142,12 @@ _before_expanding: list | None = None
 
 
 def _toggle_transcript() -> None:
-    """Ctrl+O: the whole conversation expanded, and pressed again, as it was.
+    """Ctrl+O: the cut blocks opened, and pressed again, as it was.
 
-    Expanding draws every turn again from the top, in full. Collapsing does not
+    Expanding swaps the rows of each cut thought, call or result for the whole
+    of it (`transcript.expand`) and leaves every other row on screen as it was;
+    only when no row says what it shows is every turn drawn again in full.
+    Collapsing does not
     draw anything again: it puts back the rows that were on screen before, so
     the token lines, the commits, the verify results and the spacing are what
     they were, and nothing appears that was not there. Re-rendering the
@@ -2156,8 +2162,14 @@ def _toggle_transcript() -> None:
     try:
         if transcript.toggle():
             _before_expanding = screen.snapshot()
-            _clear_screen()
-            transcript.show(full=True)
+            opened = transcript.expand(_before_expanding)
+            if opened is None:
+                # Nothing on screen says where a cut block is - a session from
+                # an older version, or rows long scrolled out: drawn again whole.
+                _clear_screen()
+                transcript.show(full=True)
+            else:
+                screen.restore(opened, screen.beneath(sys.stdout))
         else:
             _collapse_transcript()
         sys.stdout.flush()
@@ -4844,7 +4856,7 @@ async def main(resume_id: str = "") -> None:
                 _stoppable = False
             ref = transcript.shell(command, output)
             with transcript.paused():
-                _fmt_tool_result(command, output, tui.SHELL_LINES, ref)
+                _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES, ref=ref)
             print()
             if await _settle_caught(pressed_at):
                 _shut_down()
