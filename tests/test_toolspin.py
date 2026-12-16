@@ -124,6 +124,7 @@ check("nor a command already started in the background",
 def asks_then_works():
     time.sleep(0.4)
     print("Allow? [y/n]")
+    time.sleep(1.2)           # the person reading the question
     toolspin.resume()
     time.sleep(1.3)
 
@@ -131,9 +132,10 @@ def asks_then_works():
 screen = Terminal()
 under(screen, "run_cmd", asks_then_works, {"command": "make test"})
 _, _, after_question = plain(screen.getvalue()).partition("Allow? [y/n]")
-check("after the question is answered the spinner comes back, still counting",
-      re.search(r"Running[^()\n]* \(1s\)", after_question) is not None,
-      repr(after_question[-80:]))
+check("after the question is answered the spinner comes back, counting the run "
+      "from the answer, not the time the question waited",
+      re.search(r"Running[^()\n]* \(1s\)", after_question) is not None
+      and "(2s)" not in after_question, repr(after_question[-80:]))
 
 print()
 if failures:

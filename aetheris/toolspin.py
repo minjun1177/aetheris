@@ -197,13 +197,15 @@ _current = None          # the spinner of the tool running now, for `resume`
 
 def resume() -> None:
     """Draw the spinner again after something the tool printed stopped it - an
-    approval question, answered. Its time goes on from the tool's start."""
+    approval question, answered. The time starts again here: how long the
+    question waited for a person is not how long the tool has run."""
     spinner = _current
     if spinner is None or not spinner.stopped.is_set() or spinner.done:
         return
     with spinner.lock:
         spinner.stopped.clear()
         spinner.drawn = False
+        spinner.started = time.time()
     threading.Thread(target=spinner.run, daemon=True).start()
 
 

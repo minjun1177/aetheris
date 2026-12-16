@@ -16,7 +16,8 @@ slow part after approval shows nothing.
   `mcp__*`, `search_web`, `get_url`, `call_api`, when `background.movable()`),
   the line ends `· Ctrl+B to background`.
 - After an approval question is answered yes, the spinner comes back, the
-  time still counted from the start.
+  time counted from the answer (changed while building: counted from the
+  tool's start, a 3 s command read 9 s after a 6 s wait at the question).
 - A call that moved: its result block ends `╰─ running in background (b3)`
   instead of `╰─ done`.
 

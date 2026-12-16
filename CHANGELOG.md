@@ -45,7 +45,7 @@ own, and out to a package of its own only when someone needs it there.
   its limits), falling back to a direct fetch. Off by default.
 - **How long a tool has run.** The spinner says `Running (12s)`, offers
   `Ctrl+B to background` where the call can move, and comes back after an
-  approval; a moved call's result ends `running in background (b3)`.
+  approval, counting from the answer; a moved call's result ends `running in background (b3)`.
 - **Long tool calls move to the background.** A `run_cmd`, MCP, `search_web`,
   `get_url` or `call_api` call still running after `AUTO_BACKGROUND_SECONDS`
   (30) becomes a background job - or at once, on Ctrl+B - and the turn goes
