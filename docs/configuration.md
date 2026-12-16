@@ -90,6 +90,7 @@ The settings worth knowing:
 | `BACKGROUND_MAX_JOBS` | 4 | Background commands running at once; one more is refused |
 | `BACKGROUND_OUTPUT_CHARS` | 200000 | Of one background command's output, the newest kept |
 | `BACKGROUND_WAKE` | on | A background command that ends while the prompt is empty starts a turn |
+| `AUTO_BACKGROUND_SECONDS` | 30 | A `run_cmd`, MCP, `search_web`, `get_url` or `call_api` call still running after this long becomes a background job and the turn goes on; Ctrl+B does it at once. 0 leaves only the key |
 | `SHOW_THINKING` | `False` | Show a reasoning model's scratch work |
 | `STORE_THINKING` | `False` | Keep it in the history too. Expensive on a local model |
 | `CHANNEL_ENABLED` | `True` | Join the board other harnesses in this project share |
@@ -125,6 +126,7 @@ The settings worth knowing:
 | `MCP_ENABLED` | `True` | Attach MCP servers on startup |
 | `MCP_LAZY_TOOLS` | `True` | Announce a big MCP server by name; send its tools when asked |
 | `MCP_LAZY_MIN_TOOLS` | 6 | Tools a server needs before it is announced rather than described |
+| `MCP_BACKGROUND_TIMEOUT` | 3600 | Seconds an MCP call waits for its result once it has moved to the background (`MCP_CALL_TIMEOUT` before that) |
 | `MEMORY_IMPORTANT_MAX` | 20 | Memories marked `important` that the system prompt will carry |
 | `MEMORY_IMPORTANT_CHARS` | 600 | Characters of each one before it is cut, with a note saying to `read_memory` for the rest |
 | `IMAGE_MAX_EDGE` | 1568 | Long edge an attached image is resized to, which is what the hosted providers scale to anyway |

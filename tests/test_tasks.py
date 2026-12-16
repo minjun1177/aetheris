@@ -418,6 +418,29 @@ try:
 finally:
     del os.environ["GH_TOKEN"]
 
+print("\n--- a long call may move to the background: where, and with room ---")
+import threading   # noqa: E402
+check("the settings exist with their defaults",
+      config.AUTO_BACKGROUND_SECONDS == 30 and config.MCP_BACKGROUND_TIMEOUT == 3600)
+check("the main conversation's calls may move", background.movable())
+config.SUBAGENT_DEPTH = 1
+check("a sub-agent's calls may not", not background.movable())
+config.SUBAGENT_DEPTH = 0
+config.UNATTENDED = True
+check("nor a turn nobody is watching", not background.movable())
+config.UNATTENDED = False
+seen = []
+worker = threading.Thread(target=lambda: seen.append(background.movable()))
+worker.start()
+worker.join()
+check("nor a call made from another thread", seen == [False])
+check("there is room while fewer than BACKGROUND_MAX_JOBS run", background.room())
+tools.safe_run_cmd(SLEEP, "", "true")
+config.BACKGROUND_MAX_JOBS = len(background.running())
+check("and none at the limit", not background.room())
+config.BACKGROUND_MAX_JOBS = 4
+background.stop(background.running()[-1].id)
+
 background.shutdown()
 print()
 if failures:

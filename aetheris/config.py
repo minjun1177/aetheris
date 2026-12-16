@@ -427,6 +427,9 @@ CMD_SESSION_LIFETIME = 900  # seconds a live command may sit idle before it is k
 BACKGROUND_MAX_JOBS = 4         # running at once; a fifth is refused, not queued
 BACKGROUND_OUTPUT_CHARS = 200000  # of one job's output, the newest kept in memory
 BACKGROUND_WAKE = True          # a job that ends while the prompt is empty starts a turn
+# A run_cmd, MCP or web call still running after this many seconds becomes a
+# background job, and the turn goes on; Ctrl+B does it at once. 0: only the key.
+AUTO_BACKGROUND_SECONDS = 30
 
 # run_python: one Python process kept alive beside the harness, so the model can
 # work something out - a calculation, a regex, what a function really returns -
@@ -644,6 +647,7 @@ STORE_THINKING = False
 MCP_ENABLED = True
 MCP_STARTUP_TIMEOUT = 30        # seconds to wait for a server's initialize
 MCP_CALL_TIMEOUT = 120          # seconds to wait for a tools/call result
+MCP_BACKGROUND_TIMEOUT = 3600   # ... once that call has moved to the background
 MCP_HTTP_TIMEOUT = 60           # per-request timeout for http/sse transports
 MCP_RESULT_CHARS = 8000         # ceiling on a single MCP result handed to the model
 MCP_MAX_TOOLS_PER_SERVER = 40   # keeps one chatty server from flooding the prompt
