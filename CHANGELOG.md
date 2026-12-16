@@ -32,6 +32,14 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
+## Unreleased
+
+- **`/update` on Windows when the launcher is held.** When Windows will not
+  let the running `aetheris.exe` be moved aside even after a few tries,
+  `/update` offers to finish after you quit: a new window waits for Aetheris
+  to close, moves the launcher aside and runs pip, and stays open on failure
+  with the command to run again.
+
 ## 1.5.0 - 2026-12-14
 
 - **Sub-agents side by side.** Two or more `spawn_agent` calls at the start

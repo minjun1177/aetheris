@@ -245,6 +245,19 @@ print("Aetheris updated.")
 pause()
 '''.replace("PACKAGE", PACKAGE).replace("WAIT", str(AFTER_EXIT_WAIT))
 
+RENAME_TRIES = 3            # the rename is tried this often before giving up on it
+RENAME_PAUSE = 0.5          # seconds between tries
+
+
+def start_after_exit(command: list, scripts_dir: str) -> None:
+    """Start the helper that runs `command` once this session has ended.
+    Raises OSError when it cannot be started."""
+    subprocess.Popen(
+        [sys.executable, "-I", "-c", AFTER_EXIT, str(os.getpid()), scripts_dir,
+         json.dumps(command)],
+        cwd=paths.ensure_home(), close_fds=True,
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
 
 # ---------------------------------------------------------------------------
 # the check at start-up
@@ -336,11 +349,28 @@ def run(ask, windows: bool = os.name == "nt", scripts_dir: str = "") -> None:
         return
     moved = []
     if windows and kind == "pip":
-        try:
-            moved = move_launchers_aside(scripts_dir or _scripts_dir())
-        except OSError as error:
+        scripts_dir = scripts_dir or _scripts_dir()
+        for attempt in range(RENAME_TRIES):
+            try:
+                moved = move_launchers_aside(scripts_dir)
+                break
+            except OSError as error:
+                refused = error
+                if attempt + 1 < RENAME_TRIES:
+                    time.sleep(RENAME_PAUSE)      # a scanner may let go of it
+        else:
             print(f"  {S.ERR}✗ Windows will not let the running {PACKAGE}.exe be "
-                  f"moved aside ({error}), so pip could not replace it.{S.R}")
+                  f"moved aside ({refused}), so pip cannot replace it now.{S.R}")
+            later = (ask(f"  {S.INFO}Update when Aetheris exits? (Y/n) ›{S.R} ")
+                     or "").strip().lower()
+            if later in ("", "y", "yes"):
+                try:
+                    start_after_exit(command, scripts_dir)
+                    print(f"  {S.OK}✓ Quit Aetheris - the update runs in a new window."
+                          f"{S.R}\n")
+                    return
+                except OSError as error:
+                    print(f"  {S.ERR}✗ Could not start the update window: {error}{S.R}")
             print(f"  {S.GRAY}Quit Aetheris and run it from a new terminal:{S.R} "
                   f"{S.WHITE}{' '.join(command)}{S.R}\n")
             return

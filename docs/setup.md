@@ -43,8 +43,10 @@ a hosted model that reports its window gets that one without being told.
 **Updating.** `/update` asks PyPI for the newest version and, if you say yes,
 runs `pip install --upgrade aetheris` - or `pipx upgrade aetheris` or
 `uv tool upgrade aetheris` when that is how it was installed. From a git checkout it names `git pull` instead of
-running anything. Once a day the program also checks on its own and says so
-once; `/set UPDATE_CHECK off` stops that.
+running anything. On Windows, if the running `aetheris.exe` cannot be moved out
+of pip's way, it offers to finish after you quit, in a window of its own.
+Once a day the program also checks on its own and says so once;
+`/set UPDATE_CHECK off` stops that.
 
 Measured on this project's own test tasks - creating a file, and fixing a
 function halfway down a 5,700-character file - on the machine it was written

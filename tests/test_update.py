@@ -235,14 +235,54 @@ try:
     ran = []
     subprocess.run = pip_that(0)
 
+    tries = []
+
     def locked(src, dst):
+        tries.append(src)
         raise PermissionError(32, "in use by another process")
+
+    def answers(*given):
+        given = list(given)
+        return lambda question: given.pop(0)
+
+    popened = []
+
+    class Started:
+        def __init__(self, args, **k):
+            popened.append(dict(k, args=args))
+
+    real_popen, real_pause = subprocess.Popen, update.RENAME_PAUSE
+    subprocess.Popen, update.RENAME_PAUSE = Started, 0
     os.replace = locked
-    said = said_by(update.run, lambda question: "y", True, scripts)
-    os.replace = real_replace
-    check("a launcher that will not move: pip is not run, the command is shown",
-          ran == [] and read(launcher) == "old" and "Quit Aetheris" in said
-          and "pip install --upgrade aetheris" in said, said)
+    try:
+        said = said_by(update.run, answers("y", "y"), True, scripts)
+        check("a launcher that will not move is tried again before giving up",
+              len(tries) == update.RENAME_TRIES, str(tries))
+        check("then the upgrade is offered for after exit, and the helper started",
+              ran == [] and read(launcher) == "old" and len(popened) == 1
+              and popened[0]["args"][:3] == [sys.executable, "-I", "-c"]
+              and popened[0]["args"][3] == update.AFTER_EXIT
+              and popened[0]["args"][4:6] == [str(os.getpid()), scripts]
+              and json.loads(popened[0]["args"][6])[-1] == "aetheris"
+              and "new window" in said, said)
+        check("the helper runs from the home, in a window of its own",
+              popened[0]["cwd"] == paths.home()
+              and popened[0]["creationflags"] == getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+              str(popened[0]))
+        said = said_by(update.run, answers("y", "n"), True, scripts)
+        check("declined: nothing started, the command to run by hand is shown",
+              len(popened) == 1 and "Quit Aetheris" in said
+              and "pip install --upgrade aetheris" in said, said)
+
+        def refuses(args, **k):
+            raise OSError("no console")
+        subprocess.Popen = refuses
+        said = said_by(update.run, answers("y", "y"), True, scripts)
+        check("a helper that will not start: said so, with the command to run by hand",
+              "no console" in said and "pip install --upgrade aetheris" in said, said)
+    finally:
+        os.replace = real_replace
+        subprocess.Popen, update.RENAME_PAUSE = real_popen, real_pause
 
     ran = []
     subprocess.run = pip_that(0)
