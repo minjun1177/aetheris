@@ -41,14 +41,18 @@ place a running tool is drawn.
 the model would have to choose correctly, or an automatic fallback only,
 which would not give markdown for ordinary pages.
 
-## 3. `/export` and `/import`
+## 3. `/backup` and `/restore`
+
+(Named `/export`/`/import` when approved; `/export` already writes the
+conversation out, and an existing command keeps its meaning - CHANGELOG
+Compatibility - so these are `/backup` and `/restore`.)
 
 **Intent.** Move one's Aetheris setup to another PC easily, choosing what goes.
 
 **Design.**
-- `/export [file]` and `/import <file>`; both show a checklist of the parts
+- `/backup [file]` and `/restore <file>`; both show a checklist of the parts
   (`picker.checklist`), and only what is checked is written or read. Default
-  file `aetheris-export-<date>.zip` in the working directory.
+  file `aetheris-backup-<date>.zip` in the working directory.
 - Parts: settings (`settings.json`), providers and models without keys
   (`providers.json`), API keys, MCP servers (`mcp.json`), MCP login tokens
   (`mcp-oauth.json`), permissions (`permissions.json`), hooks (`hooks.json`),

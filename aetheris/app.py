@@ -3792,6 +3792,29 @@ async def _cmd_record(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+def _choose_parts(question: str, confirm: str):
+    """`picker.checklist` as `transfer` asks for it: labels in, rows out."""
+    def choose(labels, descriptions):
+        from aetheris import picker
+        try:
+            return picker.checklist(question, labels, descriptions, confirm=confirm)
+        except RuntimeError as error:
+            print(f"  {S.ERR}✗ The list could not be shown: {error}{S.R}\n")
+            return None
+    return choose
+
+
+async def _cmd_backup(chat, user_input: str, cmd: str):
+    """`/backup [file]`: the chosen parts of the home, into one zip."""
+    from aetheris import transfer
+    written = transfer.export(connect._ask, _choose_parts("Back up which parts?", "Back up"),
+                              user_input[len("/backup"):].strip())
+    if written:
+        print(f"  {S.OK}✓ Written to {written}{S.R} {S.GRAY}- /restore it on the other "
+              f"machine.{S.R}\n")
+    return _HANDLED
+
+
 async def _cmd_export(chat, user_input: str, cmd: str):
     # `user_input`, not `cmd`: see `_export_command`.
     _export_command(user_input[len("/export"):], chat.messages)
@@ -4592,6 +4615,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/fullcontent" or cmd.startswith("/fullcontent "), _cmd_fullcontent),
     (lambda cmd: cmd == "/record" or cmd.startswith("/record "), _cmd_record),
     (lambda cmd: cmd == "/export" or cmd.startswith("/export "), _cmd_export),
+    (lambda cmd: cmd == "/backup" or cmd.startswith("/backup "), _cmd_backup),
     (lambda cmd: cmd == "/system" or cmd.startswith("/system "), _cmd_system),
     (lambda cmd: cmd == "/planmode" or cmd.startswith("/planmode "), _cmd_planmode),
     (lambda cmd: cmd == "/artifacts" or cmd.startswith("/artifacts "), _cmd_artifacts),

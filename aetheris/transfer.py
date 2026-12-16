@@ -124,3 +124,40 @@ def write(path: str, keys: list) -> list:
         archive.writestr(MANIFEST, json.dumps({"aetheris": __version__, "parts": written},
                                               indent=2))
     return written
+
+
+def _yes(answer) -> bool:
+    return str(answer or "").strip().lower() in ("y", "yes")
+
+
+def export(ask, choose, path: str = "") -> "str | None":
+    """`/export`: the parts to take, chosen from a list; the secrets among them
+    warned about and confirmed twice; then the file. Returns the path written,
+    or None when nothing was. `choose(labels, descriptions)` returns the
+    checked row numbers, or None for Esc; `ask` puts a question."""
+    import datetime
+    from aetheris.config import S
+    offered = present()
+    if not offered:
+        print(f"  {S.GRAY}There is nothing in {paths.home()} to export yet.{S.R}\n")
+        return None
+    picked = choose([part.label for part in offered],
+                    [" + ".join(part.paths) if part.paths else "from the keyring or "
+                     "providers.json" for part in offered])
+    if not picked:
+        return None
+    keys = [offered[index].key for index in picked]
+    path = path or os.path.abspath(
+        f"aetheris-backup-{datetime.date.today():%Y-%m-%d}.zip")
+    secrets = [BY_KEY[key].label for key in keys if BY_KEY[key].secret]
+    if secrets:
+        named = " and ".join(secrets)
+        if not _yes(ask(f"  {S.WARN}⚠ This file will hold your {named} in plain text. Keep it "
+                        f"private and delete it after importing. Go on? (y/N) ›{S.R} ")):
+            print(f"  {S.GRAY}Nothing was written.{S.R}\n")
+            return None
+        if not _yes(ask(f"  {S.WARN}Write the {named} to {path} now? (y/N) ›{S.R} ")):
+            print(f"  {S.GRAY}Nothing was written.{S.R}\n")
+            return None
+    write(path, keys)
+    return path
