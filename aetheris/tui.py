@@ -92,21 +92,39 @@ def _get_mcp_info() -> str:
         return "disabled"
     return mcp_client.status_summary()
 
+# The mascot: three rows, the height of the short wordmark, so standing next
+# to either face it costs the banner no row - and a row is what scrolls the
+# art off a short terminal.
+_MASCOT = """\
+ ▄███████▄
+ ██▄███▄██
+  ▀▀   ▀▀"""
+
+
+def _beside(art: str, word: str) -> str:
+    """`art` to the left of `word`, centred on it top to bottom."""
+    left, right = art.splitlines(), textwrap.dedent(word).splitlines()
+    width = max(len(row) for row in left)
+    top = (len(right) - len(left)) // 2
+    left = [""] * top + left + [""] * (len(right) - len(left) - top)
+    return "\n".join(f"  {a.ljust(width)}  {b}".rstrip() for a, b in zip(left, right))
+
+
 # "AETHERIS" fits on one line in this face, at 64 columns. On a terminal too
 # narrow even for that, a three-row face carries the same name rather than
 # wrapping into nonsense.
-_LOGO_WIDE = """\
+_LOGO_WIDE = _beside(_MASCOT, """\
      █████╗ ███████╗████████╗██╗  ██╗███████╗██████╗ ██╗███████╗
     ██╔══██╗██╔════╝╚══██╔══╝██║  ██║██╔════╝██╔══██╗██║██╔════╝
     ███████║█████╗     ██║   ███████║█████╗  ██████╔╝██║███████╗
     ██╔══██║██╔══╝     ██║   ██╔══██║██╔══╝  ██╔══██╗██║╚════██║
     ██║  ██║███████╗   ██║   ██║  ██║███████╗██║  ██║██║███████║
-    ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝╚══════╝"""
+    ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝╚══════╝""")
 
-_LOGO_NARROW = """\
+_LOGO_NARROW = _beside(_MASCOT, """\
     ╔═╗╔═╗╔╦╗╦ ╦╔═╗╦═╗╦╔═╗
     ╠═╣║╣  ║ ╠═╣║╣ ╠╦╝║╚═╗
-    ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╩╚═╩╚═╝"""
+    ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╩╚═╩╚═╝""")
 
 # Derived rather than written down. It was a literal 66 until the rename
 # narrowed the face to 64, and a threshold that outlives the art it measures
