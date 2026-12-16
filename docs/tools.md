@@ -252,6 +252,8 @@ that says what went wrong.
 - `get_url`: Fetch web page contents and strip raw HTML down to readable text. It runs without asking, so it only goes to **public addresses** - never this machine, its network or a cloud metadata address, checked again at every redirect - and an address over `GET_URL_QUIET_CHARS` (300) characters is asked about first. Use `call_api`, which asks, for anything local.
 - `call_api`: Execute HTTP requests (GET, POST, PUT, PATCH, DELETE) with custom headers and JSON/text payloads. The approval shows the URL, method, headers and payload. A redirect is not followed - it comes back with its `Location`, so a filled-in key never goes on to a host that was not approved.
 
+`search_web`, `get_url` and `call_api` - like `run_cmd` and MCP calls - move to the background when still running after `AUTO_BACKGROUND_SECONDS` (30), or on Ctrl+B: the model is told the job id and the turn goes on; the result arrives when the call ends. Time spent at an approval question does not count.
+
 ### File System & Workspace Tools
 - `read_file`: Read contents of a local file formatted with line numbers and line MD5 hashes.
 - `write_file`: Create new files or overwrite existing file content. The body comes in a `<content>` raw block.

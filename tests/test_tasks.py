@@ -544,6 +544,74 @@ check("the person's own !command is waited for, never moved",
       "all mine" in mine and len(background.jobs()) == before, mine)
 config.AUTO_BACKGROUND_SECONDS = 30
 
+print("\n--- web calls move too; the clock starts after approval ---")
+from aetheris import netguard   # noqa: E402
+import requests                 # noqa: E402
+
+
+class Page:
+    is_redirect, status_code, encoding, reason = False, 200, "utf-8", "OK"
+    headers = {"Content-Type": "text/plain"}
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size=1):
+        yield b"the page text"
+
+    def close(self):
+        pass
+
+
+def slow_get(*args, **kwargs):
+    time.sleep(2)
+    return Page()
+
+
+real_get, real_refusal = requests.get, netguard.refusal
+real_prompt = tools._approval_prompt
+requests.get, netguard.refusal = slow_get, (lambda url: "")
+config.AUTO_BACKGROUND_SECONDS = 1
+try:
+    said = tools.handle_get_url("https://example.com/")
+    job = background.jobs()[-1]
+    check("a slow get_url moves to the background",
+          said.startswith("[Background] 'get_url' is still running") and job.id in said, said)
+    job.wait(10)
+    check("and its job ends with the page", job.output() == "the page text", job.output())
+    background.take_finished()
+    requests.get = lambda *a, **k: Page()
+    tools._approval_prompt = lambda *a, **k: (time.sleep(2), True)[1]
+    long_url = "https://example.com/?" + "q" * (config.GET_URL_QUIET_CHARS + 1)
+    check("time spent at the approval question does not count",
+          tools.handle_get_url(long_url) == "the page text")
+    requests.get = slow_get
+    said = tools.handle_call_api("https://example.com/api", "GET")
+    job = background.jobs()[-1]
+    check("a slow call_api moves, though its question took longer than the threshold",
+          "'call_api' is still running" in said, said)
+    job.wait(10)
+    check("and its job ends with the response",
+          "[API Response]" in job.output() and "the page text" in job.output(), job.output())
+    background.take_finished()
+finally:
+    requests.get, netguard.refusal = real_get, real_refusal
+    tools._approval_prompt = real_prompt
+    config.AUTO_BACKGROUND_SECONDS = 30
+real_pipeline = tools.search_pipeline
+tools.search_pipeline = lambda query: (time.sleep(2), "found it")[1]
+config.AUTO_BACKGROUND_SECONDS = 1
+try:
+    said = tools.handle_search_web("slow query")
+    job = background.jobs()[-1]
+    check("a slow search_web moves too", "'search_web' is still running" in said, said)
+    job.wait(10)
+    check("and its job ends with what was found", job.output() == "found it")
+    background.take_finished()
+finally:
+    tools.search_pipeline = real_pipeline
+    config.AUTO_BACKGROUND_SECONDS = 30
+
 background.shutdown()
 print()
 if failures:

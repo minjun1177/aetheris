@@ -34,6 +34,14 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Long tool calls move to the background.** A `run_cmd`, MCP, `search_web`,
+  `get_url` or `call_api` call still running after `AUTO_BACKGROUND_SECONDS`
+  (30) becomes a background job - or at once, on Ctrl+B - and the turn goes
+  on, so you can ask for something else; the result arrives when it ends,
+  through the same `b1` jobs, `/tasks`, `read_background` and `end_process`.
+  A moved MCP call may run for `MCP_BACKGROUND_TIMEOUT` (an hour), and
+  stopping it sends the server `notifications/cancelled`. Your own `!command`
+  and a sub-agent's calls are never moved.
 - **`/update` on Windows when the launcher is held.** When Windows will not
   let the running `aetheris.exe` be moved aside even after a few tries,
   `/update` offers to finish after you quit: a new window waits for Aetheris

@@ -248,12 +248,13 @@ def waiting():
         stop()
 
 
-def run_or_move(tool: str, label: str, work, limit: float) -> str:
+def run_or_move(tool: str, label: str, work, limit: "float | None") -> str:
     """Run `work(cancel)` - the slow part of a tool, already approved - and
     return its result; or, when it is still running after
     `AUTO_BACKGROUND_SECONDS` or Ctrl+B was pressed (`MOVE`), hand it to a job
     and return `moved_text` instead. `limit` is the call's own time limit while
-    it is waited on: past it `cancel` is set and the call is a time-out.
+    it is waited on: past it `cancel` is set and the call is a time-out. None
+    is no limit of its own.
 
     The result is delivered once, whichever way: the worker and the waiter
     decide under one lock whether it is the tool result or the job's end.
@@ -282,7 +283,8 @@ def run_or_move(tool: str, label: str, work, limit: float) -> str:
 
     threading.Thread(target=contextvars.copy_context().run, args=(work_on,),
                      name=f"call-{tool}", daemon=True).start()
-    timed_out = f"{config.TOOL_ERROR_PREFIX} '{tool}' timed out after {limit:g}s."
+    timed_out = (f"{config.TOOL_ERROR_PREFIX} '{tool}' timed out after {limit:g}s."
+                 if limit is not None else "")
     if not movable():
         if finished.wait(limit):
             return state["result"]
@@ -312,7 +314,7 @@ def _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out) 
                     state["job"] = job
                     return moved_text(tool, job.id, by_key, int(auto))
         MOVE.clear()
-        if elapsed >= limit:
+        if limit is not None and elapsed >= limit:
             cancel.set()
             return timed_out
     return state["result"]

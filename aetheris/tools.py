@@ -50,7 +50,9 @@ def handle_search_web(query: str) -> str:
         return (f"{config.TOOL_ERROR_PREFIX} The search query is {len(query)} characters; "
                 f"keep it under {config.SEARCH_QUERY_MAX_CHARS} - a few key terms, never "
                 "file contents.")
-    return search_pipeline(query)
+    from aetheris import background
+    return background.run_or_move("search_web", f"search: {query[:60]}",
+                                  lambda cancel: search_pipeline(query), limit=None)
 
 
 # Where a command's whole output goes when the model is shown only its end:
@@ -2266,6 +2268,13 @@ def handle_get_url(url: str) -> str:
                                 rule=f"get_url({url})"):
             return (f"[System] User denied get_url for a URL of {len(url)} characters. "
                     "Do not put file contents or other data into a URL.")
+    from aetheris import background
+    return background.run_or_move("get_url", url[:80], lambda cancel: _fetch_url(url),
+                                  limit=None)
+
+
+def _fetch_url(url: str) -> str:
+    """`get_url` once it may go ahead: fetched, every hop checked, as text."""
     try:
         response = None
         for _hop in range(_MAX_REDIRECTS + 1):
@@ -2858,7 +2867,14 @@ def handle_call_api(url: str, method: str, headers: str = "", payload: str = "")
     approved = _approval_prompt("API Call", details, rule=f"call_api({url})")
     if not approved:
         return "[System] User denied API call."
+    from aetheris import background
+    return background.run_or_move(
+        "call_api", f"{method} {url[:80]}",
+        lambda cancel: _send_api_call(url, method, headers, payload), limit=None)
 
+
+def _send_api_call(url: str, method: str, headers, payload) -> str:
+    """`call_api` once it is approved: sent, and its answer as text."""
     try:
         req_headers = {"User-Agent": "Aetheris/1.0"}
         if headers:
