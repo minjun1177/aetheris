@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 tempfile.tempdir = tempfile.mkdtemp(prefix="update-run-")  # every temp path below lands here
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
@@ -252,6 +253,49 @@ try:
 finally:
     os.replace = real_replace
     subprocess.run, update.latest, update.how_installed = real_run, real_latest, real_how
+
+print("\n--- /update on Windows: after exit ---")
+
+
+def run_helper(pid, folder, command):
+    """The helper as `/update` starts it, run here for real and answered."""
+    return subprocess.run([sys.executable, "-I", "-c", update.AFTER_EXIT, str(pid), folder,
+                           json.dumps(command)], input="\n", capture_output=True,
+                          text=True, timeout=60)
+
+
+def set_aside(folder):
+    return [n for n in os.listdir(folder) if n.endswith(update.OLD_SUFFIX)]
+
+
+dead = subprocess.Popen([sys.executable, "-c", "pass"])
+dead.wait()
+folder = tempfile.mkdtemp(prefix="update after exit ")     # a space, as Windows paths have
+held = os.path.join(folder, "aetheris.exe")
+write(held, "old")
+done = run_helper(dead.pid, folder, [sys.executable, "-c", f"open({held!r}, 'w').write('new')"])
+check("after exit: pip runs with the launcher out of the way and leaves the new one",
+      done.returncode == 0 and read(held) == "new" and len(set_aside(folder)) == 1,
+      f"{done.returncode} {os.listdir(folder)} {done.stdout} {done.stderr}")
+for name in set_aside(folder):
+    os.remove(os.path.join(folder, name))
+write(held, "old")
+done = run_helper(dead.pid, folder, [sys.executable, "-c", "import sys; sys.exit(3)"])
+check("after exit: a failed pip puts the launcher back and names the retry command",
+      done.returncode == 1 and read(held) == "old" and not set_aside(folder)
+      and "sys.exit(3)" in done.stdout, f"{done.returncode} {done.stdout} {done.stderr}")
+# Reaped the moment it ends: a child of ours left unreaped would still look
+# alive to the helper, as a zombie.
+waiting = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+threading.Thread(target=waiting.wait, daemon=True).start()
+began = time.time()
+done = run_helper(waiting.pid, folder, [sys.executable, "-c", "pass"])
+check("it waits for the session to end before it touches anything",
+      time.time() - began >= 1.5 and done.returncode == 0, f"{time.time() - began:.1f}s")
+for name in os.listdir(folder):
+    os.remove(os.path.join(folder, name))
+done = run_helper(dead.pid, folder, [sys.executable, "-c", "pass"])
+check("no launcher to move: pip just runs", done.returncode == 0, done.stdout + done.stderr)
 
 print()
 if failures:

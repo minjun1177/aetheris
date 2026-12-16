@@ -170,6 +170,82 @@ def sweep_old_launchers(scripts_dir: str = "") -> None:
             pass
 
 
+# When even the rename is refused - the launcher, or a scanner, holds the file
+# open - nothing can be done while this session runs. So the upgrade is left
+# to a helper that outlives it: the interpreter itself (never the launcher, so
+# it holds nothing in Scripts), started in a window of its own, which waits for
+# this process to end, moves the launcher aside as `/update` would have, and
+# runs pip. Self-contained: it must not import aetheris, which pip replaces.
+# Run as `python -I -c AFTER_EXIT <pid> <scripts dir> <command as JSON>`.
+AFTER_EXIT_WAIT = 30        # seconds it keeps trying to move the launcher
+
+AFTER_EXIT = r'''
+import json, os, subprocess, sys, time
+
+pid, scripts, command = int(sys.argv[1]), sys.argv[2], json.loads(sys.argv[3])
+shown = subprocess.list2cmdline(command)
+
+
+def pause():
+    try:
+        input("Press Enter to close this window.")
+    except EOFError:
+        pass
+
+
+def wait_for(pid):
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE
+        if handle:                                               # else: already gone
+            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+            kernel.CloseHandle(handle)
+        return
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            pass
+        time.sleep(0.2)
+
+
+print("Waiting for Aetheris to close...", flush=True)
+wait_for(pid)
+launcher = os.path.join(scripts, "PACKAGE.exe")
+aside = f"{launcher}.{os.getpid()}.old"
+moved = False
+if os.path.exists(launcher):
+    deadline = time.time() + WAIT
+    while not moved:
+        try:
+            os.replace(launcher, aside)
+            moved = True
+        except OSError as error:
+            if time.time() >= deadline:
+                print(f"PACKAGE.exe is still in use ({error}) - another Aetheris may "
+                      f"still be running. Close it, then run:\n  {shown}")
+                pause()
+                sys.exit(1)
+            time.sleep(0.5)
+print(f"Running: {shown}", flush=True)
+code = subprocess.call(command)
+if code:
+    if moved and not os.path.exists(launcher):
+        try:
+            os.replace(aside, launcher)
+        except OSError:
+            pass
+    print(f"The update failed (exit {code}). To try again, run:\n  {shown}")
+    pause()
+    sys.exit(1)
+print("Aetheris updated.")
+pause()
+'''.replace("PACKAGE", PACKAGE).replace("WAIT", str(AFTER_EXIT_WAIT))
+
+
 # ---------------------------------------------------------------------------
 # the check at start-up
 # ---------------------------------------------------------------------------
