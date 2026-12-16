@@ -55,9 +55,13 @@ is B for those two already.
 
 ### Which calls
 
-`run_cmd`, MCP tool calls (`mcp__*`), `spawn_agent` without `background`,
-`search_web`, `get_url`, `call_api`. Everything else always runs in the
-foreground.
+`run_cmd`, MCP tool calls (`mcp__*`), `search_web`, `get_url`, `call_api`.
+Everything else always runs in the foreground.
+
+`spawn_agent` without `background` is left out (found while planning,
+2026-12-16): a foreground sub-agent draws its work on the screen and asks the
+person for approvals as it goes, so it cannot be moved mid-run without cutting
+a question in half. `spawn_agent` with `background` already covers it.
 
 Only the main conversation's turns move calls. A sub-agent's own calls, a
 remote/channel-driven turn and a provider whose loop runs elsewhere
@@ -89,8 +93,7 @@ The tool's result, in place of the real one:
 > read_background b3 shows progress; end_process b3 stops it. Go on with
 > other work, or end your turn.`
 
-On the screen, the call's row gets the same in one muted line
-(`↷ moved to background as b3`).
+On the screen it is the call's result, drawn as any result is.
 
 ### The job
 
