@@ -335,6 +335,41 @@ check("loading a session draws it from its record, or seeds one",
 check("Ctrl+O is in /help all", any(key == "Ctrl+O" for key, _ in tui.KEYS))
 
 
+print("\n--- which entry each row shows ---")
+transcript.reset()
+transcript.start("q")
+ref = transcript.result("run_cmd", "x" * 700)
+check("an entry's ref is (turn, index)", ref == (0, 0), str(ref))
+check("the next one in the turn counts on", transcript.call("ls", {}) == (0, 1))
+with transcript.paused():
+    check("paused records nothing and gives no ref", transcript.result("a", "b") is None)
+check("cut is decided as the formatters cut",
+      transcript.is_cut("result", "r", "x" * 601)
+      and not transcript.is_cut("result", "r", "short")
+      and transcript.is_cut("shell", "ls", "\n".join(["l"] * 6))
+      and not transcript.is_cut("shell", "ls", "l\nl")
+      and transcript.is_cut("call", "read_file", {"filepath": "p" * 121})
+      and not transcript.is_cut("call", "read_file", {"filepath": "p"})
+      and transcript.is_cut("call", "write_file", {"filepath": "a", "content": "b"})
+      and transcript.is_cut("thinking", "", "why"))
+config.SHOW_THINKING = True
+check("a thought shown in full is not cut", not transcript.is_cut("thinking", "", "why"))
+config.SHOW_THINKING = False
+from aetheris import screen     # noqa: E402
+screen.ledger.rows.clear()
+mark = screen.written()
+screen.ledger.feed("a\nb\n")
+screen.tag(mark, (0, 0))
+screen.ledger.feed("c\n")
+check("tag marks the rows printed since the mark, and only those",
+      [r.ref for r in screen.ledger.rows] == [(0, 0), (0, 0), None])
+check("a Row made without a ref has none", screen.Row("x", "", False, None).ref is None)
+rows = screen.rows_of(lambda: print("off screen"))
+check("rows_of renders without touching the ledger or the terminal",
+      [r.plain for r in rows] == ["off screen"] and len(screen.ledger.rows) == 3)
+screen.ledger.rows.clear()
+transcript.reset()
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

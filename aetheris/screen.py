@@ -29,6 +29,7 @@ is shown, even where the account and the screen had drifted apart.
 import base64
 import collections
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -63,13 +64,14 @@ OSC52_LIMIT = 100_000         # bytes of text; terminals refuse far less than th
 class Row:
     """One row of the screen: what was written on it, and what it is part of."""
 
-    __slots__ = ("raw", "kind", "soft", "glue")
+    __slots__ = ("raw", "kind", "soft", "glue", "ref")
 
-    def __init__(self, raw: str, kind: str, soft: bool, glue):
+    def __init__(self, raw: str, kind: str, soft: bool, glue, ref=None):
         self.raw = raw            # the row as printed, colour included
         self.kind = kind          # "thinking", "answer", or "" for everything else
         self.soft = soft          # the terminal wrapped the row before into this one
         self.glue = glue          # what joins it to the row before; None is a new line
+        self.ref = ref            # the transcript entry it shows cut (`tag`), or None
 
     @property
     def plain(self) -> str:
@@ -393,6 +395,30 @@ def restore(rows: list, out) -> None:
     out.write("\033[2J\033[3J\033[H\033[0m"
               + "".join(row.raw + "\033[0m\n" for row in rows))
     out.flush()
+
+
+def tag(start: int, ref: tuple) -> None:
+    """Mark the rows printed since `start` (a `written` mark) as showing the
+    transcript entry `ref` cut short - what Ctrl+O swaps for the whole of it.
+    Rows no longer on record are passed over."""
+    with ledger.lock:
+        since = min(ledger.count - start, len(ledger.rows))
+        for index in range(len(ledger.rows) - since, len(ledger.rows)):
+            ledger.rows[index].ref = ref
+
+
+def rows_of(draw) -> list:
+    """The rows `draw()` prints, laid out as the screen would, without
+    printing them or touching the ledger: for a drawing put in place later."""
+    global ledger
+    kept, real = ledger, sys.stdout
+    ledger = Ledger()
+    sys.stdout = Recorder(io.StringIO())
+    try:
+        draw()
+        return list(ledger.rows)
+    finally:
+        ledger, sys.stdout = kept, real
 
 
 def written() -> int:

@@ -100,18 +100,23 @@ def paused():
         _paused -= 1
 
 
-def _add(kind: str, name: str, body) -> None:
+def _add(kind: str, name: str, body) -> "tuple | None":
+    """Record an entry. Returns where it is - (turn, index), the turn counted
+    from the first ever, dropped ones included - for the screen's rows that
+    show it (`screen.tag`); None while paused."""
     if _paused:
-        return
+        return None
     if not _turns:
         _turns.append({"prompt": "", "entries": []})
     _turns[-1]["entries"].append((kind, name, body))
+    return _dropped + len(_turns) - 1, len(_turns[-1]["entries"]) - 1
 
 
-def thought(text: str, seconds: float = 0.0) -> None:
+def thought(text: str, seconds: float = 0.0) -> "tuple | None":
     """Reasoning, whole. Its name is how long it took, in seconds, or ""."""
     if text.strip():
-        _add("thinking", f"{seconds:.1f}" if seconds else "", text.strip("\n"))
+        return _add("thinking", f"{seconds:.1f}" if seconds else "", text.strip("\n"))
+    return None
 
 
 def _took(seconds: float) -> str:
@@ -136,18 +141,37 @@ def said(text: str) -> None:
         _add("answer", "", text.strip("\n"))
 
 
-def call(name: str, arguments: dict) -> None:
-    _add("call", name, dict(arguments or {}))
+def call(name: str, arguments: dict) -> "tuple | None":
+    return _add("call", name, dict(arguments or {}))
 
 
-def result(name: str, text: str) -> None:
-    _add("result", name, str(text))
+def result(name: str, text: str) -> "tuple | None":
+    return _add("result", name, str(text))
 
 
-def shell(command: str, output: str) -> None:
+def shell(command: str, output: str) -> "tuple | None":
     """A `!command` the person ran: its own turn, with what it printed."""
     start(f"!{command}")
-    _add("shell", command, str(output))
+    return _add("shell", command, str(output))
+
+
+def is_cut(kind: str, name: str, body) -> bool:
+    """Whether the ordinary drawing of this entry leaves part of it out - the
+    same tests `tui`'s formatters make. Only such an entry has a fuller form
+    for Ctrl+O to show."""
+    from aetheris import tui
+    if kind == "thinking":
+        return not config.SHOW_THINKING
+    if kind == "call":
+        return any((name in tui._DIFFED and key in tui._DIFFED_KEYS) or len(str(value)) > 120
+                   for key, value in dict(body or {}).items())
+    if kind == "result":
+        return len(str(body)) > 600
+    if kind == "shell":
+        lines = str(body).rstrip("\n").split("\n")
+        return (len(lines) > tui.SHELL_LINES
+                or len("\n".join(lines[:tui.SHELL_LINES])) > tui.SHELL_LINES * 400)
+    return False
 
 
 def _size(turn: dict) -> int:
