@@ -143,6 +143,7 @@ The settings worth knowing:
 | `SEARCH_QUERY_MAX_CHARS` | 200 | Longest `search_web` query. A query leaves the machine without a question, so data does not ride in one |
 | `URL_ALLOW_PRIVATE` | `False` | Let `get_url` and the pages `search_web` reads reach this machine and its network. Off, they reach public addresses only; `call_api`, which asks, reaches anything |
 | `GET_URL_QUIET_CHARS` | 300 | A `get_url` address longer than this is asked about first - a long URL is how data leaves inside one |
+| `GET_URL_READER` | `direct` | `jina`: `get_url` reads pages as markdown through r.jina.ai - every URL it fetches is sent there - and fetches directly when that fails. `JINA_API_KEY` in the environment raises its limits |
 
 The rest are tuning knobs for search, MCP and command sessions; they are
 documented in the sections above, commented where they are defined, and all of

@@ -328,6 +328,10 @@ SEARCH_QUERY_MAX_CHARS = 200    # a query leaves the machine unasked; data does 
 # since a long URL is how data leaves inside one.
 URL_ALLOW_PRIVATE = False
 GET_URL_QUIET_CHARS = 300
+# "jina": `get_url` reads pages as markdown through r.jina.ai (every URL it
+# fetches is then sent there; JINA_API_KEY in the environment raises its limits),
+# falling back to fetching directly. "direct": never.
+GET_URL_READER = "direct"
 
 # Point this at a self-hosted SearXNG (e.g. "http://localhost:8080") to make
 # candidate generation fully local. Empty = use the keyless public sources only.

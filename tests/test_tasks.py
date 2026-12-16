@@ -661,6 +661,73 @@ check("it ends 'running in background', not 'done'",
       "running in background (b9)" in out.getvalue() and "╰─ done" not in out.getvalue(),
       out.getvalue()[-120:])
 
+print("\n--- get_url through r.jina.ai, when set ---")
+asked = []
+
+
+class Reply(Page):
+    def __init__(self, body=b"the page text", status=200):
+        self.body, self.status_code = body, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code}")
+
+    def iter_content(self, chunk_size=1):
+        yield self.body
+
+
+def answering(*replies):
+    replies = list(replies)
+
+    def get(url, **kwargs):
+        asked.append((url, dict(kwargs.get("headers") or {})))
+        return replies.pop(0)
+    return get
+
+
+real_get, real_refusal = requests.get, netguard.refusal
+netguard.refusal = lambda url: ""
+os.environ.pop("JINA_API_KEY", None)
+try:
+    config.GET_URL_READER = "jina"
+    requests.get = answering(Reply(b"# Title\n\nclean markdown"))
+    said = tools.handle_get_url("https://example.com/")
+    check("jina is asked for the page, as markdown",
+          asked[-1][0] == "https://r.jina.ai/https://example.com/"
+          and asked[-1][1].get("X-Respond-With") == "markdown"
+          and "Authorization" not in asked[-1][1] and "clean markdown" in said, str(asked[-1]))
+    os.environ["JINA_API_KEY"] = "jina-test-key"
+    requests.get = answering(Reply(b"md"))
+    tools.handle_get_url("https://example.com/")
+    check("with JINA_API_KEY set it is sent as a bearer token",
+          asked[-1][1].get("Authorization") == "Bearer jina-test-key")
+    os.environ.pop("JINA_API_KEY")
+    asked.clear()
+    requests.get = answering(Reply(b"slow down", 429), Reply(b"the direct text"))
+    said = tools.handle_get_url("https://example.com/")
+    check("a refusal from jina falls back to fetching the page directly",
+          [url for url, _ in asked] == ["https://r.jina.ai/https://example.com/",
+                                        "https://example.com/"]
+          and "the direct text" in said, f"{asked} {said}")
+    asked.clear()
+    requests.get = answering(Reply(b"   "), Reply(b"the direct text"))
+    said = tools.handle_get_url("https://example.com/")
+    check("so does an empty answer", "the direct text" in said, said)
+    asked.clear()
+    netguard.refusal = lambda url: "a private address"
+    said = tools.handle_get_url("http://10.0.0.1/")
+    check("an address get_url refuses is never handed to jina",
+          asked == [] and said.startswith(config.TOOL_REFUSAL_PREFIX), said)
+    netguard.refusal = lambda url: ""
+    config.GET_URL_READER = "direct"
+    requests.get = answering(Reply(b"the direct text"))
+    tools.handle_get_url("https://example.com/")
+    check("set to direct, jina is never asked", asked == [("https://example.com/", asked[-1][1])])
+finally:
+    requests.get, netguard.refusal = real_get, real_refusal
+    config.GET_URL_READER = "direct"
+
 background.shutdown()
 print()
 if failures:

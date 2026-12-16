@@ -2275,6 +2275,10 @@ def handle_get_url(url: str) -> str:
 
 def _fetch_url(url: str) -> str:
     """`get_url` once it may go ahead: fetched, every hop checked, as text."""
+    if str(config.GET_URL_READER).strip().lower() == "jina" and not netguard.refusal(url):
+        text = _fetch_jina(url)
+        if text:
+            return text
     try:
         response = None
         for _hop in range(_MAX_REDIRECTS + 1):
@@ -2310,6 +2314,36 @@ def _fetch_url(url: str) -> str:
         return content
     except Exception as e:
         return f"[Error] Cannot fetch URL: {e}"
+
+JINA_READER = "https://r.jina.ai/"
+
+
+def _fetch_jina(url: str) -> "str | None":
+    """The page as markdown from r.jina.ai, or None when that did not work -
+    any status, an error, an empty answer - so the direct fetch can."""
+    headers = {"X-Respond-With": "markdown"}
+    key = os.environ.get("JINA_API_KEY", "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        response = requests.get(JINA_READER + url, headers=headers, timeout=30, stream=True)
+        try:
+            response.raise_for_status()
+            text, cut = _bounded_text(response)
+        finally:
+            response.close()
+    except Exception:
+        return None
+    text = text.strip()
+    if not text:
+        return None
+    if cut:
+        text += (f"\n...[the page is larger than {NETWORK_MAX_BYTES // (1024 * 1024)}MB; "
+                 "only the beginning was read]")
+    if not config.RETURN_ALL_FILE_CONTENT and len(text) > config.FILE_MAX_DISPLAY_LENGTH:
+        text = text[:config.FILE_MAX_DISPLAY_LENGTH] + "\n...[Too long]..."
+    return text
+
 
 def _as_option_list(value) -> list[dict]:
     """Options as [{label, description}]; plain strings are labels."""
