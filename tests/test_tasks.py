@@ -649,6 +649,18 @@ check("whatever it returns later is dropped, not announced",
       "sent" not in job.output() and background.take_finished() == [])
 config.AUTO_BACKGROUND_SECONDS = 30
 
+print("\n--- a moved call's result says where it went ---")
+from aetheris import tui   # noqa: E402
+out, real_out = io.StringIO(), sys.stdout
+sys.stdout = out
+try:
+    tui._fmt_tool_result("get_url", background.moved_text("get_url", "b9", False, 30))
+finally:
+    sys.stdout = real_out
+check("it ends 'running in background', not 'done'",
+      "running in background (b9)" in out.getvalue() and "╰─ done" not in out.getvalue(),
+      out.getvalue()[-120:])
+
 background.shutdown()
 print()
 if failures:

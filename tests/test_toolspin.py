@@ -2,6 +2,7 @@
 and never drawn where nobody is watching a terminal."""
 import io
 import os
+import re
 import sys
 import threading
 import time
@@ -95,6 +96,44 @@ check("a Hangul command fits the row, so the next frame redraws it", cells <= 60
       f"{cells} cells: {shown!r}")
 check("and is cut with an ellipsis", shown.rstrip().endswith("…"), repr(shown))
 config._WIDTH_OVERRIDE = 0
+
+print("\n--- how long it has run, and Ctrl+B ---")
+check("elapsed time reads as a person writes it",
+      toolspin.elapsed(0.5) == "" and toolspin.elapsed(12.4) == "12s"
+      and toolspin.elapsed(65) == "1m 05s", f"{toolspin.elapsed(65)!r}")
+plain = lambda text: re.sub(r"\033\[[0-9;]*[A-Za-z]", "", text)   # noqa: E731
+screen = Terminal()
+under(screen, "run_cmd", lambda: time.sleep(1.3), {"command": "make test"})
+check("a tool running over a second says for how long",
+      re.search(r"Running[^()\n]* \(1s\)", plain(screen.getvalue())) is not None,
+      repr(plain(screen.getvalue())[-80:]))
+check("one that can move says Ctrl+B does it",
+      "· Ctrl+B to background" in plain(screen.getvalue()))
+screen = Terminal()
+under(screen, "mcp__s__t", lambda: time.sleep(0.5))
+check("so does an MCP call", "Ctrl+B to background" in plain(screen.getvalue()))
+screen = Terminal()
+under(screen, "read_file", lambda: time.sleep(0.5), {"filepath": "a.py"})
+check("a tool that cannot move does not", "Ctrl+B" not in plain(screen.getvalue()))
+screen = Terminal()
+under(screen, "run_cmd", lambda: time.sleep(0.5), {"command": "x", "background": "true"})
+check("nor a command already started in the background",
+      "Ctrl+B" not in plain(screen.getvalue()))
+
+
+def asks_then_works():
+    time.sleep(0.4)
+    print("Allow? [y/n]")
+    toolspin.resume()
+    time.sleep(1.3)
+
+
+screen = Terminal()
+under(screen, "run_cmd", asks_then_works, {"command": "make test"})
+_, _, after_question = plain(screen.getvalue()).partition("Allow? [y/n]")
+check("after the question is answered the spinner comes back, still counting",
+      re.search(r"Running[^()\n]* \(1s\)", after_question) is not None,
+      repr(after_question[-80:]))
 
 print()
 if failures:

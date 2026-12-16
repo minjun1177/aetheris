@@ -18,6 +18,7 @@ Two rules keep it from ever getting in the way:
 import re
 import sys
 import threading
+import time
 from contextlib import contextmanager
 
 from aetheris import config
@@ -115,21 +116,42 @@ def _detail(arguments) -> str:
     return ""
 
 
+# Calls that move to the background after a while, or on Ctrl+B
+# (`background.run_or_move`, and `run_cmd`'s own wait) - and every `mcp__` one.
+MOVABLE = {"run_cmd", "search_web", "get_url", "call_api"}
+HINT = "· Ctrl+B to background"
+
+
+def elapsed(seconds: float) -> str:
+    """How long, as the spinner says it: nothing under a second."""
+    seconds = int(seconds)
+    if seconds < 1:
+        return ""
+    if seconds < 60:
+        return f"{seconds}s"
+    return f"{seconds // 60}m {seconds % 60:02d}s"
+
+
 class _Spinner:
-    def __init__(self, stream, word: str, frames: tuple, detail: str):
+    def __init__(self, stream, word: str, frames: tuple, detail: str, hint: str = ""):
         self.real = stream
-        self.word, self.frames, self.detail = word, frames, detail
+        self.word, self.frames, self.detail, self.hint = word, frames, detail, hint
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.drawn = False
+        self.started = time.time()
 
     def _line(self, frame: str) -> str:
         # In cells: a line wider than the screen wraps, and `\r` then returns
         # to the wrapped row, so every frame after it started a new row.
         width = config.tw()
-        taken = sum(config.cell_width(char) for char in frame + self.word)
+        took = elapsed(time.time() - self.started)
+        word = f"{self.word} ({took})" if took else self.word
+        hint = f"  {self.hint}" if self.hint else ""
+        taken = sum(config.cell_width(char) for char in frame + word + hint)
         detail = config.clip_cells(self.detail, max(0, width - taken - 8))
-        return f"\r  {S.ACCENT}{frame}{S.R} {self.word}  {S.GRAY}{detail}{S.R}\033[K"
+        return (f"\r  {S.ACCENT}{frame}{S.R} {word}  {S.GRAY}{detail}{S.R}"
+                f"{S.MUTED}{hint}{S.R}\033[K")
 
     def run(self) -> None:
         if self.stopped.wait(DELAY):
@@ -170,6 +192,31 @@ class _Guard:
         return getattr(self._spinner.real, name)
 
 
+_current = None          # the spinner of the tool running now, for `resume`
+
+
+def resume() -> None:
+    """Draw the spinner again after something the tool printed stopped it - an
+    approval question, answered. Its time goes on from the tool's start."""
+    spinner = _current
+    if spinner is None or not spinner.stopped.is_set() or spinner.done:
+        return
+    with spinner.lock:
+        spinner.stopped.clear()
+        spinner.drawn = False
+    threading.Thread(target=spinner.run, daemon=True).start()
+
+
+def _hint(tool: str, arguments) -> str:
+    from aetheris import background
+    if not (tool in MOVABLE or tool.startswith("mcp__")):
+        return ""
+    if tool == "run_cmd" and isinstance(arguments, dict) and \
+            str(arguments.get("background") or "").strip().lower() in ("true", "1", "yes", "on"):
+        return ""
+    return HINT if background.movable() else ""
+
+
 @contextmanager
 def running(tool: str, arguments=None):
     """Spin, for the kind of work `tool` does, while the body runs."""
@@ -182,14 +229,19 @@ def running(tool: str, arguments=None):
             or not getattr(stream, "isatty", lambda: False)()):
         yield
         return
+    global _current
     word, frames = word_for(tool, arguments)
-    spinner = _Spinner(stream, word, frames, _detail(arguments))
+    spinner = _Spinner(stream, word, frames, _detail(arguments), _hint(tool, arguments))
+    spinner.done = False
     thread = threading.Thread(target=spinner.run, daemon=True)
     sys.stdout = _Guard(spinner)
+    _current = spinner
     thread.start()
     try:
         yield
     finally:
+        spinner.done = True
+        _current = None
         spinner.stop()
         if isinstance(sys.stdout, _Guard) and sys.stdout._spinner is spinner:
             sys.stdout = stream

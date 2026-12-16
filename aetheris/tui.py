@@ -917,7 +917,11 @@ def _draw_tool_result(name: str, result: str, max_lines: int | None):
     # discusses one, a file whose source raises one, a `run_cmd` grep that
     # matched the word. Searching the whole body put a red "error" under output
     # that was perfectly good, and did it more often the better the tool worked.
-    if result.startswith(config.TOOL_ERROR_PREFIX):
+    moved = re.match(r"\[Background\] '[^']*' is still running and was moved to the "
+                     r"background as job (\w+)", result)
+    if moved:
+        print(f"  {S.INFO}╰─ running in background ({moved.group(1)}){S.R}")
+    elif result.startswith(config.TOOL_ERROR_PREFIX):
         print(f"  {S.ERR}╰─ error{S.R}")
     elif result.startswith(config.TOOL_REFUSAL_PREFIX):
         # A refusal is not a failure and not a success: a deny rule, a read-only
@@ -1634,7 +1638,19 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
 
 def _approval_prompt(action_label: str, details: list[tuple[str, str]], rule: str = "",
                      **extra) -> bool | str:
-    """True or False - or "hunks" when `hunks=True` offered that and it was picked."""
+    """True or False - or "hunks" when `hunks=True` offered that and it was picked.
+
+    A yes puts the tool's spinner back: the question stopped it, and the slow
+    part of the tool is what comes next."""
+    answer = _decide_approval(action_label, details, rule, **extra)
+    if answer:
+        from aetheris import toolspin
+        toolspin.resume()
+    return answer
+
+
+def _decide_approval(action_label: str, details: list[tuple[str, str]], rule: str = "",
+                     **extra) -> bool | str:
     # A permission rule already said yes, or /automode is on.
     if config.AUTO_ALLOW or config.POLICY_AUTO_ALLOW:
         return True
