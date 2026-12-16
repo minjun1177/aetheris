@@ -3807,8 +3807,13 @@ def _choose_parts(question: str, confirm: str):
 async def _cmd_backup(chat, user_input: str, cmd: str):
     """`/backup [file]`: the chosen parts of the home, into one zip."""
     from aetheris import transfer
-    written = transfer.export(connect._ask, _choose_parts("Back up which parts?", "Back up"),
-                              user_input[len("/backup"):].strip())
+    path = os.path.expanduser(user_input[len("/backup"):].strip())
+    try:
+        written = transfer.export(connect._ask, _choose_parts("Back up which parts?", "Back up"),
+                                  path)
+    except (OSError, ValueError) as error:
+        print(f"  {S.ERR}✗ Could not back up: {error}{S.R}\n")
+        return _HANDLED
     if written:
         print(f"  {S.OK}✓ Written to {written}{S.R} {S.GRAY}- /restore it on the other "
               f"machine.{S.R}\n")

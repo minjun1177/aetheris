@@ -184,11 +184,17 @@ empty_home()
 check("the parts an archive holds are read from it",
       [p.key for p in transfer.read_parts(moving)]
       == ["settings", "providers", "api_keys", "mcp", "skills"])
-ask, asked = scripted()
+ask, asked = scripted("n")
+check("parts that run code here are warned about first, and a no brings nothing",
+      transfer.import_(ask, chosen_from(moving, "settings", "skills"), moving) == []
+      and len(asked) == 1 and "skills" in asked[0].lower() and "run" in asked[0]
+      and not os.path.exists(os.path.join(HOME, "settings.json")), str(asked))
+ask, asked = scripted("y")
 done = transfer.import_(ask, chosen_from(moving, "settings", "providers", "api_keys", "skills"),
                         moving)
-check("the chosen parts arrive, nothing asked in an empty home",
-      done == ["settings", "providers", "api_keys", "skills"] and asked == []
+check("the chosen parts arrive; in an empty home only that warning is asked",
+      done == ["settings", "providers", "api_keys", "skills"] and len(asked) == 1
+      and "providers" in asked[0].lower()
       and os.path.isfile(os.path.join(HOME, "settings.json"))
       and os.path.isfile(os.path.join(HOME, "skills", "review", "SKILL.md")), str(done))
 check("what was not chosen stays behind", not os.path.exists(os.path.join(HOME, "mcp.json")))
@@ -204,11 +210,11 @@ print("\n--- /restore: over what is already there ---")
 make("settings.json", '{"VIM_MODE": false}')
 make("skills/mine/SKILL.md", "# mine")
 os.remove(os.path.join(HOME, "skills", "review", "SKILL.md"))
-ask, asked = scripted("n", "n")
+ask, asked = scripted("y", "n", "n")
 transfer.import_(ask, chosen_from(moving, "settings", "skills"), moving)
 with open(os.path.join(HOME, "settings.json"), encoding="utf-8") as handle:
     kept = handle.read()
-check("an existing part is asked about, and no keeps it", "false" in kept and len(asked) >= 1,
+check("an existing part is asked about, and no keeps it", "false" in kept and len(asked) >= 2,
       str(asked))
 check("a folder is merged file by file: what was there stays, what is new arrives",
       os.path.isfile(os.path.join(HOME, "skills", "mine", "SKILL.md"))
@@ -240,6 +246,38 @@ with zipfile.ZipFile(odd, "w") as archive:
 check("an entry that is no part is passed over",
       [p.key for p in transfer.read_parts(odd)] == ["settings"])
 
+print("\n--- what a backup or a restore must not do ---")
+if os.name != "nt":
+    loose = os.path.join(WORK, "loose.zip")
+    with open(loose, "w") as handle:
+        handle.write("old")
+    os.chmod(loose, 0o644)
+    transfer.write(loose, ["api_keys"])
+    check("a backup written over a file anyone can read is owner-only after all",
+          stat.S_IMODE(os.stat(loose).st_mode) == 0o600, oct(os.stat(loose).st_mode))
+broken = os.path.join(WORK, "broken-keys.zip")
+with zipfile.ZipFile(broken, "w") as archive:
+    archive.writestr("manifest.json", "{}")
+    archive.writestr("settings.json", '{"FROM_BROKEN": 1}')
+    archive.writestr("api-keys.json", "{not json")
+empty_home()
+try:
+    transfer.import_(scripted("y")[0], chosen_from(broken, "settings", "api_keys"), broken)
+    raised = False
+except ValueError:
+    raised = True
+check("an archive with a part that will not read writes nothing at all",
+      raised and not os.path.exists(os.path.join(HOME, "settings.json")))
+real_cap = transfer.MAX_RESTORE_BYTES
+transfer.MAX_RESTORE_BYTES = 10
+try:
+    transfer.read_parts(moving)
+    capped = False
+except ValueError as error:
+    capped = "large" in str(error)
+transfer.MAX_RESTORE_BYTES = real_cap
+check("an archive that unpacks larger than the limit is refused", capped)
+
 print("\n--- the /restore command ---")
 empty_home()
 picker.checklist = lambda question, labels, descriptions=None, **k: [0]
@@ -259,6 +297,24 @@ check("/restore <file> brings the chosen part in and says a restart applies it",
 check("without a file it says how it is used", "/restore <file>" in said, said)
 check("a file that is not there, or not safe, is said so - not a crash",
       "nope.zip" in said and "outside its own folder" in said, said)
+make("providers.json", "{not json")
+providers._state = {}
+failing = os.path.join(WORK, "failing.zip")
+picker.checklist = lambda question, labels, descriptions=None, **k: [
+    [p.key for p in transfer.present()].index("providers")]
+printed, real_out = io.StringIO(), sys.stdout
+sys.stdout = printed
+try:
+    asyncio.run(app._cmd_backup(None, f"/backup {failing}", "/backup"))
+    asyncio.run(app._cmd_backup(None, "/backup /no/such/folder/x.zip", "/backup"))
+finally:
+    sys.stdout = real_out
+    picker.checklist = real_checklist
+said = printed.getvalue()
+check("a backup that fails says so and leaves no half-written file",
+      "Could not back up" in said and not os.path.exists(failing), said)
+check("so does one to a folder that is not there", "/no/such/folder" in said, said)
+os.remove(os.path.join(HOME, "providers.json"))
 check("/restore is in the command table",
       "/restore" in {row[0].split()[0] for row in app.tui.COMMANDS})
 

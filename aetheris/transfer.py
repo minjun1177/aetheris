@@ -44,6 +44,12 @@ PARTS = [
 ]
 BY_KEY = {part.key: part for part in PARTS}
 KEYS_FILE = "api-keys.json"
+# Parts whose contents run programs here, or decide where a key is sent: hooks,
+# MCP servers, skills, commands and plugins start things; a provider's address
+# is where its key goes. Restoring one from somebody else's archive is handing
+# them this machine, so it is said first.
+RUNS_CODE = ("providers", "mcp", "hooks", "skills", "commands", "plugins")
+MAX_RESTORE_BYTES = 4 * 1024 ** 3     # unpacked: a backup is never near this; a zip bomb is
 MANIFEST = "manifest.json"
 
 
@@ -102,6 +108,18 @@ def write(path: str, keys: list) -> list:
     written = []
     # Created owner-only: chmodding afterwards leaves a moment it is readable.
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(descriptor, 0o600)    # a file already there kept its own mode
+    try:
+        _write_parts(descriptor, chosen, written)
+    except BaseException:
+        os.remove(path)                 # half a backup - maybe with keys in it
+        raise
+    return written
+
+
+def _write_parts(descriptor: int, chosen: list, written: list) -> None:
+    import zipfile
     with os.fdopen(descriptor, "wb") as raw, \
             zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as archive:
         for part in chosen:
@@ -123,7 +141,6 @@ def write(path: str, keys: list) -> list:
                 written.append(part.key)
         archive.writestr(MANIFEST, json.dumps({"aetheris": __version__, "parts": written},
                                               indent=2))
-    return written
 
 
 def _yes(answer) -> bool:
@@ -175,7 +192,10 @@ def _members(path: str) -> list:
     that would leave the home - before anything is read, let alone written."""
     import zipfile
     with zipfile.ZipFile(path) as archive:
-        names = [name for name in archive.namelist() if not name.endswith("/")]
+        infos = [info for info in archive.infolist() if not info.filename.endswith("/")]
+    if sum(info.file_size for info in infos) > MAX_RESTORE_BYTES:
+        raise ValueError("the archive unpacks too large to be a backup")
+    names = [info.filename for info in infos]
     for name in names:
         if not _safe(name):
             raise ValueError(f"the archive has an entry outside its own folder: {name!r}")
@@ -204,7 +224,17 @@ def _write_file(target: str, data: bytes, secret: bool) -> None:
         handle.write(data)
 
 
-def _restore_providers(archive, keys: list, ask) -> bool:
+def _read_json(archive, name: str) -> dict:
+    try:
+        data = json.loads(archive.read(name))
+    except ValueError as error:
+        raise ValueError(f"{name} in the archive is not valid JSON: {error}") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{name} in the archive is not a JSON object")
+    return data
+
+
+def _restore_providers(read: dict, keys: list, ask) -> bool:
     """Providers and keys go through the provider store, so a key lands in
     this machine's keyring where it has one. Returns whether anything changed."""
     from aetheris import providers
@@ -212,7 +242,7 @@ def _restore_providers(archive, keys: list, ask) -> bool:
     state = providers.load_state(force=True)
     changed = False
     if "providers" in keys:
-        imported = json.loads(archive.read("providers.json"))
+        imported = read["providers.json"]
         incoming = imported.get("providers") or {}
         clash = [name for name in incoming if name in state["providers"]]
         if not clash or _yes(ask(f"  {S.WARN}Replace your settings for {', '.join(clash)}? "
@@ -228,7 +258,7 @@ def _restore_providers(archive, keys: list, ask) -> bool:
                 state["active"] = imported["active"]
             changed = True
     if "api_keys" in keys:
-        incoming = json.loads(archive.read(KEYS_FILE))
+        incoming = read[KEYS_FILE]
         clash = [name for name in incoming
                  if (state["providers"].get(name) or {}).get("api_key")]
         if not clash or _yes(ask(f"  {S.WARN}Replace the API keys you have for "
@@ -259,11 +289,23 @@ def import_(ask, choose, path: str) -> list:
         return []
     keys = [offered[index].key for index in picked]
     names = _members(path)
+    risky = [BY_KEY[key].label for key in keys if key in RUNS_CODE]
+    if risky and not _yes(ask(
+            f"  {S.WARN}⚠ {', '.join(risky)} run programs or decide where your keys go on "
+            f"this machine - only restore a backup you made yourself. Go on? (y/N) ›{S.R} ")):
+        print(f"  {S.GRAY}Nothing was restored.{S.R}\n")
+        return []
     paths.ensure_home()
     done = []
     with zipfile.ZipFile(path) as archive:
+        # Read before anything is written: a part that will not parse stops it all.
+        read = {}
+        if "providers" in keys:
+            read["providers.json"] = _read_json(archive, "providers.json")
+        if "api_keys" in keys:
+            read[KEYS_FILE] = _read_json(archive, KEYS_FILE)
         stored = [key for key in keys if key in ("providers", "api_keys")]
-        if stored and _restore_providers(archive, stored, ask):
+        if stored and _restore_providers(read, stored, ask):
             done.extend(stored)
         for key in keys:
             part = BY_KEY[key]
