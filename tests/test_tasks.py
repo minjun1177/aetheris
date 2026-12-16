@@ -511,6 +511,39 @@ check("a call that ends just as it moves reaches the model exactly once",
       seen == [1] * 20, str(seen))
 config.AUTO_BACKGROUND_SECONDS = 30
 
+print("\n--- a long run_cmd hands its running session over ---")
+from aetheris import shell_session   # noqa: E402
+background.take_finished()
+config.AUTO_BACKGROUND_SECONDS = 1
+said = tools.safe_run_cmd(py("import time; print('first', flush=True); time.sleep(3); "
+                             "print('second')"), "", "")
+job = background.jobs()[-1]
+check("a long command moves to the background",
+      said.startswith("[Background] 'run_cmd' is still running") and job.id in said
+      and "(after 1s)" in said, said)
+job.wait(10)
+check("the output from before the move and after it are both in the job",
+      "first" in job.output() and "second" in job.output(), repr(job.output()))
+check("its end is handed out once",
+      [j.id for j in background.take_finished()] == [job.id] and background.take_finished() == [])
+asked = tools.safe_run_cmd(py("x = input('name? '); print(x)"), "", "")
+check("a command asking for input in time is still reported as waiting, not moved",
+      "[Waiting]" in asked and "is still running and was moved" not in asked, asked)
+for waiting_session in shell_session.active():
+    waiting_session.close()
+config.AUTO_BACKGROUND_SECONDS = 0
+threading.Timer(0.3, background.MOVE.set).start()      # Ctrl+B, while it runs
+said = tools.safe_run_cmd(py("import time; time.sleep(2)"), "", "")
+check("Ctrl+B moves it at once, even with the automatic move off", "(by the user)" in said, said)
+background.jobs()[-1].wait(5)
+background.take_finished()
+config.AUTO_BACKGROUND_SECONDS = 1
+before = len(background.jobs())
+mine = tools.run_user_cmd(py("import time; time.sleep(2); print('all mine')"))
+check("the person's own !command is waited for, never moved",
+      "all mine" in mine and len(background.jobs()) == before, mine)
+config.AUTO_BACKGROUND_SECONDS = 30
+
 background.shutdown()
 print()
 if failures:

@@ -48,7 +48,7 @@ def _cfg(name):
 class Job:
     """One command running with nobody waiting on it."""
 
-    def __init__(self, command: str, session):
+    def __init__(self, command: str, session, earlier: str = ""):
         self.id = f"b{next(_counter)}"
         self.command = command
         self.session = session
@@ -57,7 +57,7 @@ class Job:
         self.code = None            # the exit status, once it has one
         self.stopped = False        # ended by `stop`, not on its own
         self.reported = False       # the model has been told it ended
-        self._text = ""
+        self._text = earlier        # what it printed before it was a job
         self._dropped = 0           # characters let go of off the front
         self._read_to = 0           # how much `read_background` has handed over
         self._done = threading.Event()
@@ -345,6 +345,19 @@ def start(command: str, env: dict | None = None, confined: bool = True) -> Job:
     job = Job(command, session)
     _jobs[job.id] = job
     return job
+
+
+def hand_over(command: str, session, earlier: str) -> Job:
+    """A command already running in the foreground, made a job as it is: the
+    output so far kept, the rest collected from here on, and its stdin closed,
+    as a job started in the background has it. Raises RuntimeError when full."""
+    try:
+        if session.process.stdin is not None:
+            session.process.stdin.close()
+    except Exception:
+        pass
+    shell_session._sessions.pop(session.id, None)     # no longer send_input's
+    return adopt(Job(command, session, earlier))
 
 
 def stop(job_id: str) -> "Job | None":

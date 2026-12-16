@@ -37,6 +37,13 @@ when it ends, with the end of its output.
 A job that is stopped on purpose is not announced. Every job still running is
 killed when the harness exits. `/tasks` lists them with the loops and schedules.
 
+**A command that runs long moves there on its own.** A `run_cmd` still running
+after `AUTO_BACKGROUND_SECONDS` (30) becomes a job the same way, with what it
+has printed so far, and the turn goes on; Ctrl+B while it runs does it at once
+(press it twice under tmux, whose prefix key it is). A command that is waiting
+for input is reported as waiting, not moved. Your own `!command` is never
+moved. `/set AUTO_BACKGROUND_SECONDS 0` leaves only the key.
+
 ### Answering a program while it runs
 
 `run_cmd` does not wait for the command to finish. It stays connected, draining

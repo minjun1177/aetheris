@@ -219,13 +219,44 @@ def safe_run_cmd(command_string: str, stdin_text: str = "", background="",
     if stdin_text.strip():
         session.send(stdin_text)
 
-    try:
-        output, ended, timed_out = session.read_until_idle(
-            config.CMD_IDLE_TIMEOUT, time.time() + config.CMD_TIMEOUT)
-    except KeyboardInterrupt:
-        session.close()
-        return "[System] The command was cancelled by the user."
+    from aetheris import background
+    # The person's own `!command` is theirs to wait for, or stop with Ctrl+C.
+    if _keep_keys or not background.movable():
+        try:
+            output, ended, timed_out = session.read_until_idle(
+                config.CMD_IDLE_TIMEOUT, time.time() + config.CMD_TIMEOUT)
+        except KeyboardInterrupt:
+            session.close()
+            return "[System] The command was cancelled by the user."
+        return _session_result(session, output, ended, timed_out)
 
+    # It may move to the background: the wait ends early at
+    # AUTO_BACKGROUND_SECONDS, or on Ctrl+B (`background.MOVE`).
+    hard = time.time() + config.CMD_TIMEOUT
+    auto = float(config.AUTO_BACKGROUND_SECONDS or 0)
+    with background.waiting():
+        try:
+            output, ended, timed_out = session.read_until_idle(
+                config.CMD_IDLE_TIMEOUT, min(hard, time.time() + auto) if auto > 0 else hard,
+                stop=background.MOVE)
+        except KeyboardInterrupt:
+            session.close()
+            return "[System] The command was cancelled by the user."
+        by_key = background.MOVE.is_set()
+    if timed_out and (by_key or time.time() < hard) and background.room():
+        try:
+            job = background.hand_over(command, session, output)
+            return background.moved_text("run_cmd", job.id, by_key, int(auto))
+        except RuntimeError:
+            pass
+    if timed_out and time.time() < hard:
+        # Not moved after all - no room: wait out the rest as before.
+        try:
+            more, ended, timed_out = session.read_until_idle(config.CMD_IDLE_TIMEOUT, hard)
+        except KeyboardInterrupt:
+            session.close()
+            return "[System] The command was cancelled by the user."
+        output += more
     return _session_result(session, output, ended, timed_out)
 
 

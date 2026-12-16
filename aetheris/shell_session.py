@@ -250,7 +250,7 @@ class Session:
         return pids
 
     def read_until_idle(self, idle: float, deadline: float,
-                        patience: float = None) -> tuple[str, bool, bool]:
+                        patience: float = None, stop=None) -> tuple[str, bool, bool]:
         """Collect output until the command is waiting, ends, or time runs out.
 
         Going quiet is not enough on its own - a program that is merely busy
@@ -273,6 +273,8 @@ class Session:
         when the exit was seen, not from before it: the last thing a program
         prints can still be on its way through the pump when it exits.
 
+        `stop`, an Event, ends the wait as the deadline does once it is set.
+
         Returns (text, ended, timed_out).
         """
         if patience is None:
@@ -286,7 +288,7 @@ class Session:
 
         while True:
             now = time.time()
-            if now >= deadline:
+            if now >= deadline or (stop is not None and stop.is_set()):
                 return "".join(chunks), False, True
             try:
                 item = self._queue.get(timeout=min(idle, deadline - now))
