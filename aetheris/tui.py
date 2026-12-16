@@ -238,6 +238,8 @@ COMMANDS = (
     ("/backup [file]", "Choose parts of ~/.aetheris - settings, models, keys, MCP, "
                        "permissions, skills, sessions - and write them to one zip, "
                        "to /restore on another machine"),
+    ("/restore <file>", "Bring in the parts of a /backup you choose; asks before "
+                        "replacing what is already here"),
     ("/rewind [n]", "Take back the last prompt and everything after it - or the last n - "
                     "and put it back in the box to edit. Files stay; /undo is for those"),
     ("/compact [focus]", "Summarise the conversation now, keeping the last exchange - "

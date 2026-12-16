@@ -3815,6 +3815,27 @@ async def _cmd_backup(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+async def _cmd_restore(chat, user_input: str, cmd: str):
+    """`/restore <file>`: the chosen parts of a /backup, into this home."""
+    import zipfile
+    from aetheris import transfer
+    path = os.path.expanduser(user_input[len("/restore"):].strip())
+    if not path:
+        print(f"  {S.ERR}✗ Usage: /restore <file>{S.R} {S.GRAY}- a zip /backup wrote.{S.R}\n")
+        return _HANDLED
+    try:
+        done = transfer.import_(connect._ask, _choose_parts("Restore which parts?", "Restore"),
+                                path)
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        print(f"  {S.ERR}✗ Could not restore {path}: {error}{S.R}\n")
+        return _HANDLED
+    if done:
+        labels = ", ".join(transfer.BY_KEY[key].label.lower() for key in done)
+        print(f"  {S.OK}✓ Restored {labels}.{S.R} {S.GRAY}Restart Aetheris to use the "
+              f"restored settings, providers and MCP servers.{S.R}\n")
+    return _HANDLED
+
+
 async def _cmd_export(chat, user_input: str, cmd: str):
     # `user_input`, not `cmd`: see `_export_command`.
     _export_command(user_input[len("/export"):], chat.messages)
@@ -4616,6 +4637,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/record" or cmd.startswith("/record "), _cmd_record),
     (lambda cmd: cmd == "/export" or cmd.startswith("/export "), _cmd_export),
     (lambda cmd: cmd == "/backup" or cmd.startswith("/backup "), _cmd_backup),
+    (lambda cmd: cmd == "/restore" or cmd.startswith("/restore "), _cmd_restore),
     (lambda cmd: cmd == "/system" or cmd.startswith("/system "), _cmd_system),
     (lambda cmd: cmd == "/planmode" or cmd.startswith("/planmode "), _cmd_planmode),
     (lambda cmd: cmd == "/artifacts" or cmd.startswith("/artifacts "), _cmd_artifacts),

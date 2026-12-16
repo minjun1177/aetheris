@@ -161,6 +161,107 @@ check("/backup is in the command table, /export still the conversation's",
       "/backup" in {row[0].split()[0] for row in app.tui.COMMANDS}
       and app._cmd_export.__code__ is not app._cmd_backup.__code__)
 
+print("\n--- /restore: into a home with nothing in it ---")
+moving = os.path.join(WORK, "moving.zip")
+transfer.write(moving, ["settings", "providers", "api_keys", "skills", "mcp"])
+
+
+def empty_home():
+    for name in os.listdir(HOME):
+        target = os.path.join(HOME, name)
+        shutil.rmtree(target) if os.path.isdir(target) else os.remove(target)
+    providers._state = {}
+
+
+def chosen_from(path, *keys):
+    def choose(labels, descriptions):
+        offered = [p.key for p in transfer.read_parts(path)]
+        return [offered.index(key) for key in keys]
+    return choose
+
+
+empty_home()
+check("the parts an archive holds are read from it",
+      [p.key for p in transfer.read_parts(moving)]
+      == ["settings", "providers", "api_keys", "mcp", "skills"])
+ask, asked = scripted()
+done = transfer.import_(ask, chosen_from(moving, "settings", "providers", "api_keys", "skills"),
+                        moving)
+check("the chosen parts arrive, nothing asked in an empty home",
+      done == ["settings", "providers", "api_keys", "skills"] and asked == []
+      and os.path.isfile(os.path.join(HOME, "settings.json"))
+      and os.path.isfile(os.path.join(HOME, "skills", "review", "SKILL.md")), str(done))
+check("what was not chosen stays behind", not os.path.exists(os.path.join(HOME, "mcp.json")))
+state = providers.load_state(force=True)
+check("the provider comes back with its model and its key",
+      state["providers"].get("anthropic", {}).get("model") == "claude-x"
+      and state["providers"]["anthropic"].get("api_key") == "sk-test", str(state))
+if os.name != "nt":
+    check("and the key is kept owner-only (no keyring here)",
+          stat.S_IMODE(os.stat(os.path.join(HOME, "providers.json")).st_mode) == 0o600)
+
+print("\n--- /restore: over what is already there ---")
+make("settings.json", '{"VIM_MODE": false}')
+make("skills/mine/SKILL.md", "# mine")
+os.remove(os.path.join(HOME, "skills", "review", "SKILL.md"))
+ask, asked = scripted("n", "n")
+transfer.import_(ask, chosen_from(moving, "settings", "skills"), moving)
+with open(os.path.join(HOME, "settings.json"), encoding="utf-8") as handle:
+    kept = handle.read()
+check("an existing part is asked about, and no keeps it", "false" in kept and len(asked) >= 1,
+      str(asked))
+check("a folder is merged file by file: what was there stays, what is new arrives",
+      os.path.isfile(os.path.join(HOME, "skills", "mine", "SKILL.md"))
+      and os.path.isfile(os.path.join(HOME, "skills", "review", "SKILL.md")))
+ask, asked = scripted("y")
+transfer.import_(ask, chosen_from(moving, "settings"), moving)
+with open(os.path.join(HOME, "settings.json"), encoding="utf-8") as handle:
+    check("yes replaces it", "true" in handle.read())
+
+print("\n--- /restore: an archive that would leave the home ---")
+outside = os.path.join(os.path.dirname(HOME), "evil-" + os.path.basename(HOME))
+for bad in ("../" + os.path.basename(outside), "/tmp/absolute-evil", "skills/../../evil"):
+    hostile = os.path.join(WORK, "hostile.zip")
+    with zipfile.ZipFile(hostile, "w") as archive:
+        archive.writestr("manifest.json", "{}")
+        archive.writestr(bad, "x")
+    try:
+        transfer.read_parts(hostile)
+        refused = False
+    except ValueError:
+        refused = True
+    check(f"an entry named {bad!r} is refused before anything is written",
+          refused and not os.path.exists(outside) and not os.path.exists("/tmp/absolute-evil"))
+odd = os.path.join(WORK, "odd.zip")
+with zipfile.ZipFile(odd, "w") as archive:
+    archive.writestr("manifest.json", "{}")
+    archive.writestr("settings.json", "{}")
+    archive.writestr("something-else.txt", "x")
+check("an entry that is no part is passed over",
+      [p.key for p in transfer.read_parts(odd)] == ["settings"])
+
+print("\n--- the /restore command ---")
+empty_home()
+picker.checklist = lambda question, labels, descriptions=None, **k: [0]
+printed, real_out = io.StringIO(), sys.stdout
+sys.stdout = printed
+try:
+    asyncio.run(app._cmd_restore(None, f"/restore {moving}", "/restore"))
+    asyncio.run(app._cmd_restore(None, "/restore", "/restore"))
+    asyncio.run(app._cmd_restore(None, f"/restore {os.path.join(WORK, 'nope.zip')}", "/restore"))
+    asyncio.run(app._cmd_restore(None, f"/restore {hostile}", "/restore"))
+finally:
+    sys.stdout = real_out
+    picker.checklist = real_checklist
+said = printed.getvalue()
+check("/restore <file> brings the chosen part in and says a restart applies it",
+      os.path.isfile(os.path.join(HOME, "settings.json")) and "restart" in said.lower(), said)
+check("without a file it says how it is used", "/restore <file>" in said, said)
+check("a file that is not there, or not safe, is said so - not a crash",
+      "nope.zip" in said and "outside its own folder" in said, said)
+check("/restore is in the command table",
+      "/restore" in {row[0].split()[0] for row in app.tui.COMMANDS})
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

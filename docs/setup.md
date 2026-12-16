@@ -40,6 +40,12 @@ will have its conversation compressed early and often; 32k is workable, below
 window of its own - e.g. `/context 16k` for a small model on a small GPU - and
 a hosted model that reports its window gets that one without being told.
 
+**Moving to another PC.** `/backup` writes the parts of `~/.aetheris` you choose
+- settings, models, API keys, MCP servers and tokens, permissions, skills,
+sessions - to one zip; `/restore <file>` on the other machine brings in the
+parts you choose from it. Keys and tokens are in that file in plain text, so
+choosing them asks twice; delete the file once it is restored.
+
 **Updating.** `/update` asks PyPI for the newest version and, if you say yes,
 runs `pip install --upgrade aetheris` - or `pipx upgrade aetheris` or
 `uv tool upgrade aetheris` when that is how it was installed. From a git checkout it names `git pull` instead of

@@ -161,3 +161,122 @@ def export(ask, choose, path: str = "") -> "str | None":
             return None
     write(path, keys)
     return path
+
+
+def _safe(name: str) -> bool:
+    """An entry name that stays inside the folder it is unpacked into."""
+    if not name or name.startswith(("/", "\\")) or "\\" in name or ":" in name:
+        return False
+    return ".." not in name.split("/")
+
+
+def _members(path: str) -> list:
+    """The archive's entry names, every one checked. Raises ValueError for one
+    that would leave the home - before anything is read, let alone written."""
+    import zipfile
+    with zipfile.ZipFile(path) as archive:
+        names = [name for name in archive.namelist() if not name.endswith("/")]
+    for name in names:
+        if not _safe(name):
+            raise ValueError(f"the archive has an entry outside its own folder: {name!r}")
+    return names
+
+
+def _entries(part: Part, names: list) -> list:
+    if part.key == "api_keys":
+        return [name for name in names if name == KEYS_FILE]
+    return [name for name in names for relative in part.paths
+            if name == relative or name.startswith(relative + "/")]
+
+
+def read_parts(path: str) -> list:
+    """The parts the archive at `path` holds. Raises ValueError for an unsafe
+    entry name, and the zipfile's own errors for what is not an archive."""
+    names = _members(path)
+    return [part for part in PARTS if _entries(part, names)]
+
+
+def _write_file(target: str, data: bytes, secret: bool) -> None:
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    mode = 0o600 if secret else 0o644
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
+
+
+def _restore_providers(archive, keys: list, ask) -> bool:
+    """Providers and keys go through the provider store, so a key lands in
+    this machine's keyring where it has one. Returns whether anything changed."""
+    from aetheris import providers
+    from aetheris.config import S
+    state = providers.load_state(force=True)
+    changed = False
+    if "providers" in keys:
+        imported = json.loads(archive.read("providers.json"))
+        incoming = imported.get("providers") or {}
+        clash = [name for name in incoming if name in state["providers"]]
+        if not clash or _yes(ask(f"  {S.WARN}Replace your settings for {', '.join(clash)}? "
+                                 f"(y/N) ›{S.R} ")):
+            for name, settings in incoming.items():
+                if not isinstance(settings, dict):
+                    continue
+                kept = (state["providers"].get(name) or {}).get("api_key")
+                state["providers"][name] = dict(settings)
+                if kept:
+                    state["providers"][name]["api_key"] = kept
+            if imported.get("active"):
+                state["active"] = imported["active"]
+            changed = True
+    if "api_keys" in keys:
+        incoming = json.loads(archive.read(KEYS_FILE))
+        clash = [name for name in incoming
+                 if (state["providers"].get(name) or {}).get("api_key")]
+        if not clash or _yes(ask(f"  {S.WARN}Replace the API keys you have for "
+                                 f"{', '.join(clash)}? (y/N) ›{S.R} ")):
+            for name, key in incoming.items():
+                if isinstance(key, str) and key.strip():
+                    state["providers"].setdefault(name, {})["api_key"] = key
+            changed = True
+    if changed:
+        providers.save_state()
+    return changed
+
+
+def import_(ask, choose, path: str) -> list:
+    """`/restore`: the parts to bring in, chosen from those the archive holds.
+    A part that is already here is asked about first; a folder is merged, a no
+    keeping every file already there. Returns the keys of the parts brought in."""
+    import zipfile
+    from aetheris.config import S
+    offered = read_parts(path)
+    if not offered:
+        print(f"  {S.GRAY}There is nothing in {path} to restore.{S.R}\n")
+        return []
+    picked = choose([part.label for part in offered],
+                    [" + ".join(part.paths) if part.paths else "into the keyring or "
+                     "providers.json" for part in offered])
+    if not picked:
+        return []
+    keys = [offered[index].key for index in picked]
+    names = _members(path)
+    paths.ensure_home()
+    done = []
+    with zipfile.ZipFile(path) as archive:
+        stored = [key for key in keys if key in ("providers", "api_keys")]
+        if stored and _restore_providers(archive, stored, ask):
+            done.extend(stored)
+        for key in keys:
+            part = BY_KEY[key]
+            if key in ("providers", "api_keys"):
+                continue
+            entries = _entries(part, names)
+            there = [name for name in entries if os.path.exists(paths.state(*name.split("/")))]
+            replace = not there or _yes(ask(f"  {S.WARN}Replace your {part.label.lower()} "
+                                            f"({len(there)} file{'s' if len(there) != 1 else ''}"
+                                            f" already here)? (y/N) ›{S.R} "))
+            for name in entries:
+                if name in there and not replace:
+                    continue
+                _write_file(paths.state(*name.split("/")), archive.read(name), part.secret)
+            done.append(key)
+    return [key for key in keys if key in done]
