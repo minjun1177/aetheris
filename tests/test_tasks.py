@@ -612,6 +612,43 @@ finally:
     tools.search_pipeline = real_pipeline
     config.AUTO_BACKGROUND_SECONDS = 30
 
+print("\n--- Ctrl+C while a call waits; stopping one that cannot be interrupted ---")
+import _thread   # noqa: E402
+seen_cancel = threading.Event()
+
+
+def until_cancelled(cancel):
+    cancel.wait(10)
+    seen_cancel.set()
+    return "stopped"
+
+
+threading.Timer(0.3, _thread.interrupt_main).start()
+try:
+    background.run_or_move("mcp__s__t", "t", until_cancelled, limit=60)
+    interrupted = False
+except KeyboardInterrupt:
+    interrupted = True
+check("Ctrl+C while it waits reaches the caller and cancels the call",
+      interrupted and seen_cancel.wait(2))
+background.take_finished()
+config.AUTO_BACKGROUND_SECONDS = 1
+release = threading.Event()
+said = background.run_or_move("call_api", "GET x", lambda cancel: (release.wait(10), "sent")[1],
+                              limit=None)
+job = background.jobs()[-1]
+began = time.time()
+stopped = tools.handle_end_process(job.id)
+check("a moved call that cannot be interrupted is let go of at once",
+      not job.running and time.time() - began < 2 and "Stopped" in stopped,
+      f"{job.state()} {stopped}")
+check("and the job says its result is dropped", "dropped" in job.output(), job.output())
+release.set()
+time.sleep(0.3)
+check("whatever it returns later is dropped, not announced",
+      "sent" not in job.output() and background.take_finished() == [])
+config.AUTO_BACKGROUND_SECONDS = 30
+
 background.shutdown()
 print()
 if failures:

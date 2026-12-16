@@ -272,7 +272,9 @@ def run_or_move(tool: str, label: str, work, limit: "float | None") -> str:
                 state["result"] = text
                 finished.set()
                 return
-        job.finish(text, failed=text.startswith(config.TOOL_ERROR_PREFIX))
+            if not job.running:
+                return          # stopped already: what it says now is dropped
+            job.finish(text, failed=text.startswith(config.TOOL_ERROR_PREFIX))
 
     def work_on() -> None:
         try:
@@ -285,13 +287,30 @@ def run_or_move(tool: str, label: str, work, limit: "float | None") -> str:
                      name=f"call-{tool}", daemon=True).start()
     timed_out = (f"{config.TOOL_ERROR_PREFIX} '{tool}' timed out after {limit:g}s."
                  if limit is not None else "")
-    if not movable():
-        if finished.wait(limit):
-            return state["result"]
+    try:
+        if not movable():
+            if finished.wait(limit):
+                return state["result"]
+            cancel.set()
+            return timed_out
+        with waiting():
+            return _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out)
+    except BaseException:
+        cancel.set()        # Ctrl+C: nobody is waiting for it any more
+        raise
+
+
+def _letting_go(job, cancel, hand):
+    """`kill` for a moved call: asked to stop, and let go of at once. Not every
+    call can be interrupted where it is - a request already sent goes on - so
+    the job ends now and whatever the call returns later is dropped."""
+    def kill() -> None:
         cancel.set()
-        return timed_out
-    with waiting():
-        return _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out)
+        with hand:
+            if job.running:
+                job.finish("Stopped. The call may still finish on the other side; its "
+                           "result is dropped, not waited for.")
+    return kill
 
 
 def _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out) -> str:
@@ -306,6 +325,7 @@ def _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out) 
                     break
                 job = AgentJob(label)
                 job.cancel = cancel
+                job.kill = _letting_go(job, cancel, hand)
                 try:
                     adopt(job)
                 except RuntimeError:
