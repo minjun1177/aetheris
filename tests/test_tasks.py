@@ -441,6 +441,76 @@ check("and none at the limit", not background.room())
 config.BACKGROUND_MAX_JOBS = 4
 background.stop(background.running()[-1].id)
 
+print("\n--- run_or_move: a long in-process call becomes a job ---")
+background.take_finished()          # what earlier sections left
+config.AUTO_BACKGROUND_SECONDS = 1
+quick = background.run_or_move("t", "t", lambda cancel: "fast", limit=10)
+check("a quick call is just its result", quick == "fast")
+gate = threading.Event()
+said = background.run_or_move("mcp__s__slow", "s.slow",
+                              lambda cancel: (gate.wait(5), "late")[1], limit=10)
+job = background.running()[-1]
+check("a slow call is moved and the model told so, word for word",
+      said == background.moved_text("mcp__s__slow", job.id, False, 1)
+      and said.startswith("[Background] 'mcp__s__slow' is still running and was moved to the "
+                          f"background as job {job.id} (after 1s).")
+      and f"read_background {job.id} shows progress; end_process {job.id} stops it." in said,
+      said)
+check("the job is named for the call", job.command == "s.slow")
+gate.set()
+job.wait(5)
+check("its result is the job's end, handed out once",
+      [j.output() for j in background.take_finished()] == ["late"]
+      and background.take_finished() == [])
+config.AUTO_BACKGROUND_SECONDS = 0
+threading.Timer(0.1, background.MOVE.set).start()      # Ctrl+B, pressed while it waits
+said = background.run_or_move("get_url", "u", lambda cancel: (time.sleep(0.5), "x")[1], limit=10)
+check("the key moves it at once, and says by the user", "(by the user)" in said, said)
+background.running()[-1].wait(5)
+background.take_finished()
+said = background.run_or_move("mcp__s__t", "t", lambda cancel: (cancel.wait(5), "stopped")[1],
+                              limit=0.5)
+check("with the automatic move off, the call's own limit still ends it",
+      said == "[Error] 'mcp__s__t' timed out after 0.5s.", said)
+config.AUTO_BACKGROUND_SECONDS = 1
+
+
+def broken(cancel):
+    raise ValueError("no such page")
+
+
+check("a call that raises is an error result",
+      background.run_or_move("get_url", "u", broken, limit=5).startswith("[Error]")
+      and "no such page" in background.run_or_move("get_url", "u", broken, limit=5))
+config.BACKGROUND_MAX_JOBS = len(background.running())
+tools.safe_run_cmd(SLEEP, "", "true") if not background.running() else None
+config.BACKGROUND_MAX_JOBS = max(1, len(background.running()))
+full = background.run_or_move("t", "t", lambda cancel: (time.sleep(1.5), "waited")[1], limit=10)
+check("with no room the call stays in the foreground and gives its own result",
+      full == "waited", full)
+config.BACKGROUND_MAX_JOBS = 4
+for running_job in background.running():
+    background.stop(running_job.id)
+background.take_finished()
+failed = background.run_or_move(
+    "t", "t", lambda cancel: (time.sleep(1.5), "[Error] the server went away")[1], limit=10)
+moved_job = background.jobs()[-1]
+moved_job.wait(5)
+check("a moved call that ends in an error is a failed job",
+      "moved to the background" in failed and "failed" in moved_job.state()
+      and "the server went away" in moved_job.output(), moved_job.state())
+background.take_finished()
+seen = []
+for attempt in range(20):           # a call ending as it is moved: told once, never twice
+    said = background.run_or_move("t", "t", lambda cancel: (time.sleep(0.98), "edge")[1],
+                                  limit=10)
+    time.sleep(0.1)
+    ended = [j.output() for j in background.take_finished()]
+    seen.append((said == "edge") + ended.count("edge"))
+check("a call that ends just as it moves reaches the model exactly once",
+      seen == [1] * 20, str(seen))
+config.AUTO_BACKGROUND_SECONDS = 30
+
 background.shutdown()
 print()
 if failures:

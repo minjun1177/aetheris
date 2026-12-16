@@ -27,6 +27,7 @@ Stdlib only, like `shell_session`, whose `Session` this reuses.
 """
 
 import atexit
+import contextvars
 import itertools
 import threading
 import time
@@ -211,6 +212,81 @@ def movable() -> bool:
 def room() -> bool:
     """Whether one more job may run."""
     return len(running()) < max(1, int(_cfg("BACKGROUND_MAX_JOBS")))
+
+
+def moved_text(tool: str, job_id: str, by_key: bool, seconds: int) -> str:
+    """What the model is told in place of a call's result once it has moved."""
+    how = "by the user" if by_key else f"after {seconds}s"
+    return (f"[Background] '{tool}' is still running and was moved to the background as "
+            f"job {job_id} ({how}). Its result arrives when it ends. read_background "
+            f"{job_id} shows progress; end_process {job_id} stops it. Go on with other "
+            f"work, or end your turn.")
+
+
+def run_or_move(tool: str, label: str, work, limit: float) -> str:
+    """Run `work(cancel)` - the slow part of a tool, already approved - and
+    return its result; or, when it is still running after
+    `AUTO_BACKGROUND_SECONDS` or Ctrl+B was pressed (`MOVE`), hand it to a job
+    and return `moved_text` instead. `limit` is the call's own time limit while
+    it is waited on: past it `cancel` is set and the call is a time-out.
+
+    The result is delivered once, whichever way: the worker and the waiter
+    decide under one lock whether it is the tool result or the job's end.
+    """
+    from aetheris import config
+    cancel = threading.Event()
+    finished = threading.Event()
+    hand = threading.Lock()
+    state = {"result": None, "job": None}
+
+    def deliver(text: str) -> None:
+        with hand:
+            job = state["job"]
+            if job is None:
+                state["result"] = text
+                finished.set()
+                return
+        job.finish(text, failed=text.startswith(config.TOOL_ERROR_PREFIX))
+
+    def work_on() -> None:
+        try:
+            text = work(cancel)
+        except BaseException as error:      # a thread has nobody to raise to
+            text = f"{config.TOOL_ERROR_PREFIX} '{tool}' failed: {error}"
+        deliver(str(text))
+
+    threading.Thread(target=contextvars.copy_context().run, args=(work_on,),
+                     name=f"call-{tool}", daemon=True).start()
+    timed_out = f"{config.TOOL_ERROR_PREFIX} '{tool}' timed out after {limit:g}s."
+    if not movable():
+        if finished.wait(limit):
+            return state["result"]
+        cancel.set()
+        return timed_out
+    auto = float(_cfg("AUTO_BACKGROUND_SECONDS") or 0)
+    began = time.time()
+    MOVE.clear()
+    while not finished.wait(0.05):
+        elapsed = time.time() - began
+        by_key = MOVE.is_set()
+        if (by_key or (auto > 0 and elapsed >= auto)) and room():
+            with hand:
+                if finished.is_set():
+                    break
+                job = AgentJob(label)
+                job.cancel = cancel
+                try:
+                    adopt(job)
+                except RuntimeError:
+                    job = None
+                if job is not None:
+                    state["job"] = job
+                    return moved_text(tool, job.id, by_key, int(auto))
+        MOVE.clear()
+        if elapsed >= limit:
+            cancel.set()
+            return timed_out
+    return state["result"]
 
 
 def running() -> "list[Job]":
