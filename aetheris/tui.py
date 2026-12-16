@@ -1144,6 +1144,95 @@ def watch_keys(on_ctrl_o, on_escape=None):
     return stop
 
 
+
+def watch_move_key(on_ctrl_b):
+    """Read the keyboard while a tool call waits; returns the call that stops it.
+
+    A tool runs on the main thread, so the event loop `watch_keys` reads
+    through is blocked meanwhile: a thread of its own reads here. Ctrl+B calls
+    `on_ctrl_b`; anything else typed is kept for the next prompt, as during a
+    reply. While a question is on screen (`_ASKING` held elsewhere) nothing is
+    read, so its keys stay its own. Echo is off, Ctrl+C still interrupts.
+    """
+    import threading
+    try:
+        if (config.SUBAGENT_DEPTH
+                or threading.current_thread() is not threading.main_thread()
+                or not sys.stdin or not sys.stdin.isatty()):
+            return lambda: None
+    except Exception:
+        return lambda: None
+    done = threading.Event()
+
+    def take(text: str) -> None:
+        if "\x02" in text:
+            on_ctrl_b()
+        rest = text.replace("\x02", "")
+        if rest:
+            _typed(rest, lambda: None, None)
+
+    if config.CURRENT_OS == "Windows":
+        import msvcrt
+
+        def watch():
+            while not done.is_set():
+                keys = ""
+                if _ASKING.acquire(blocking=False):
+                    try:
+                        while msvcrt.kbhit():
+                            key = msvcrt.getwch()
+                            if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
+                                msvcrt.getwch()
+                                continue
+                            keys += key
+                    finally:
+                        _ASKING.release()
+                if keys:
+                    take(keys)
+                done.wait(0.05)
+        restore = lambda: None      # noqa: E731
+    else:
+        try:
+            import codecs
+            import select
+            import termios
+            fd = sys.stdin.fileno()
+            before = termios.tcgetattr(fd)
+            quiet = termios.tcgetattr(fd)
+            quiet[3] &= ~(termios.ICANON | termios.ECHO)
+            quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+            termios.tcsetattr(fd, termios.TCSANOW, quiet)
+        except Exception:
+            return lambda: None     # no terminal to read is not a failure
+        decoder = codecs.getincrementaldecoder("utf-8")("ignore")
+
+        def watch():
+            while not done.is_set():
+                if not _ASKING.acquire(blocking=False):
+                    done.wait(0.1)
+                    continue
+                try:
+                    ready = select.select([fd], [], [], 0.1)[0]
+                    data = os.read(fd, 1024) if ready else b""
+                except OSError:
+                    return
+                finally:
+                    _ASKING.release()
+                if data:
+                    take(decoder.decode(data))
+
+        def restore():
+            termios.tcsetattr(fd, termios.TCSADRAIN, before)
+
+    reader = threading.Thread(target=watch, name="move-key", daemon=True)
+    reader.start()
+
+    def stop():
+        done.set()
+        reader.join(1)
+        restore()
+    return stop
+
 # The start of an escape sequence at the very end of a read: over ssh or tmux
 # an arrow key can arrive as `\x1b` then `[A`, and taken alone the first half
 # is the Esc key - the turn stopped, and `[A` typed into the next prompt.

@@ -27,6 +27,7 @@ Stdlib only, like `shell_session`, whose `Session` this reuses.
 """
 
 import atexit
+import contextlib
 import contextvars
 import itertools
 import threading
@@ -223,6 +224,30 @@ def moved_text(tool: str, job_id: str, by_key: bool, seconds: int) -> str:
             f"work, or end your turn.")
 
 
+@contextlib.contextmanager
+def waiting():
+    """While a call that may move is waited on: no key pressed yet, and
+    Ctrl+B read (`tui.watch_move_key`). With no room for another job the key
+    says so, once, and the call stays."""
+    from aetheris import tui
+    from aetheris.config import S
+    MOVE.clear()
+    told = []
+
+    def pressed() -> None:
+        if room():
+            MOVE.set()
+        elif not told:
+            told.append(True)
+            print(f"\r\033[K  {S.WARN}↷ {_cfg('BACKGROUND_MAX_JOBS')} background jobs are "
+                  f"running - this one stays{S.R}")
+    stop = tui.watch_move_key(pressed)
+    try:
+        yield
+    finally:
+        stop()
+
+
 def run_or_move(tool: str, label: str, work, limit: float) -> str:
     """Run `work(cancel)` - the slow part of a tool, already approved - and
     return its result; or, when it is still running after
@@ -263,9 +288,13 @@ def run_or_move(tool: str, label: str, work, limit: float) -> str:
             return state["result"]
         cancel.set()
         return timed_out
+    with waiting():
+        return _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out)
+
+
+def _wait_or_move(tool, label, limit, cancel, finished, hand, state, timed_out) -> str:
     auto = float(_cfg("AUTO_BACKGROUND_SECONDS") or 0)
     began = time.time()
-    MOVE.clear()
     while not finished.wait(0.05):
         elapsed = time.time() - began
         by_key = MOVE.is_set()
