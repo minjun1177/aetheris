@@ -674,7 +674,10 @@ class MCPServer:
             text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
             self.logs.append(f"[{params.get('level', 'info')}] {text[:300]}")
 
-    def request(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
+    def request(self, method: str, params: dict | None = None, timeout: float | None = None,
+                cancel: threading.Event | None = None) -> dict:
+        """Send `method` and wait for its reply. Setting `cancel` gives up on
+        it: the server is sent `notifications/cancelled` for this request."""
         transport = self.transport
         if transport is None:
             raise MCPError("not connected")
@@ -697,12 +700,22 @@ class MCPServer:
             raise
 
         wait_for = timeout if timeout is not None else self.timeout
-        try:
-            reply = waiter.get(timeout=wait_for)
-        except queue.Empty:
-            with self._lock:
-                self._pending.pop(mid, None)
-            raise MCPError(f"'{method}' timed out after {wait_for:g}s")
+        deadline = time.monotonic() + wait_for
+        while True:
+            try:
+                reply = waiter.get(timeout=min(0.2, max(0.0, deadline - time.monotonic())))
+                break
+            except queue.Empty:
+                cancelled = cancel is not None and cancel.is_set()
+                if not cancelled and time.monotonic() < deadline:
+                    continue
+                with self._lock:
+                    self._pending.pop(mid, None)
+                if cancelled:
+                    self.notify("notifications/cancelled",
+                                {"requestId": mid, "reason": "Cancelled by the user"})
+                    raise MCPError("cancelled")
+                raise MCPError(f"'{method}' timed out after {wait_for:g}s")
 
         if "_exited" in reply:
             raise MCPError(reply["_exited"])
@@ -928,8 +941,9 @@ class MCPServer:
                 return tool
         return None
 
-    def call_tool(self, tool_name: str, arguments: dict) -> dict:
-        return self.request("tools/call", {"name": tool_name, "arguments": arguments or {}})
+    def call_tool(self, tool_name: str, arguments: dict, cancel=None, timeout=None) -> dict:
+        return self.request("tools/call", {"name": tool_name, "arguments": arguments or {}},
+                            timeout=timeout, cancel=cancel)
 
     def read_resource(self, uri: str) -> dict:
         return self.request("resources/read", {"uri": uri})
@@ -1685,9 +1699,10 @@ def auto_approved(server: MCPServer, tool_name: str) -> bool:
     return False
 
 
-def call_tool(server: MCPServer, tool_name: str, arguments: dict) -> str:
+def call_tool(server: MCPServer, tool_name: str, arguments: dict,
+              cancel: threading.Event | None = None, timeout: float | None = None) -> str:
     try:
-        result = server.call_tool(tool_name, arguments)
+        result = server.call_tool(tool_name, arguments, cancel=cancel, timeout=timeout)
     except MCPError as e:
         return f"[Error] MCP server '{server.name}' failed to run '{tool_name}': {e}"
     except Exception as e:

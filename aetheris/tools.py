@@ -3313,7 +3313,16 @@ def handle_mcp_tool_call(function_name: str, arguments: dict) -> str:
         if not _approval_prompt("MCP Tool Call", details):
             return f"[System] User denied the MCP call '{tool_name}' on server '{server.name}'."
 
-    return mcp_client.call_tool(server, tool_name, arguments)
+    from aetheris import background
+    # Asked for with the long timeout from the start: once moved to the
+    # background it has to outlast `MCP_CALL_TIMEOUT`, which still bounds the
+    # wait in the foreground (`limit`).
+    return background.run_or_move(
+        function_name, f"{server.name}.{tool_name}",
+        lambda cancel: mcp_client.call_tool(
+            server, tool_name, arguments, cancel=cancel,
+            timeout=max(server.timeout, float(config.MCP_BACKGROUND_TIMEOUT))),
+        limit=server.timeout)
 
 
 def handle_list_mcp_resources(server_name: str = "") -> str:

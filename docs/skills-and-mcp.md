@@ -278,6 +278,15 @@ was pruned away.
 announcement costs about what the schemas cost, so those servers are shown
 outright. `MCP_LAZY_TOOLS = False` restores the old behaviour exactly.
 
+**A long call goes on in the background.** An MCP call still running after
+`AUTO_BACKGROUND_SECONDS` (30), or when you press Ctrl+B while it runs, becomes
+a background job (`b3`): the model is told so, the turn goes on, and you can
+ask for something else. The result arrives when the call ends, the same way a
+background command's does; `/tasks`, `read_background` and `end_process` work
+on it. Once moved it may run for `MCP_BACKGROUND_TIMEOUT` (an hour) rather
+than `MCP_CALL_TIMEOUT`. Stopping it sends the server `notifications/cancelled`
+for that request - a server that ignores it keeps working on its side.
+
 Tuning knobs live in `config.py`: `MCP_ENABLED`, `MCP_LAZY_TOOLS`,
 `MCP_LAZY_MIN_TOOLS`, `MCP_STARTUP_TIMEOUT`,
 `MCP_CALL_TIMEOUT`, `MCP_BACKGROUND_TIMEOUT`, `MCP_HTTP_TIMEOUT`, `MCP_RESULT_CHARS`,
