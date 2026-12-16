@@ -808,10 +808,28 @@ HOOK_DENIAL = contextvars.ContextVar("aetheris_hook_denial", default="")
 _ASKING = threading.RLock()
 
 
-def _fmt_tool_call(name: str, arguments: dict):
+def _fmt_tool_call(name: str, arguments: dict, ref=None):
+    """`ref` is the transcript entry this shows, when it was recorded earlier;
+    the rows of a call cut to fit are marked with it, for Ctrl+O."""
     if config.SUBAGENT_QUIET:        # one of several at once: its calls are its own
         return
-    transcript.call(name, arguments)
+    ref = transcript.call(name, arguments) or ref
+    with _tagged(ref, "call", name, arguments):
+        _draw_tool_call(name, arguments)
+
+
+@contextlib.contextmanager
+def _tagged(ref, kind: str, name: str, body):
+    """The rows printed inside, marked as showing entry `ref` - when what they
+    show of it is cut, so that Ctrl+O has more of it to put in their place."""
+    from aetheris import screen
+    mark = screen.written()
+    yield
+    if ref and transcript.is_cut(kind, name, body):
+        screen.tag(mark, ref)
+
+
+def _draw_tool_call(name: str, arguments: dict):
     print()
     print(f"  {S.INFO}▸{S.R} {S.BOLD}{name}{S.R}")
     if arguments:
@@ -849,15 +867,21 @@ def _fmt_tool_call(name: str, arguments: dict):
 SHELL_LINES = 5
 
 
-def _fmt_tool_result(name: str, result: str, max_lines: int | None = None):
+def _fmt_tool_result(name: str, result: str, max_lines: int | None = None, ref=None):
     """A tool's result under its call: cut to 600 characters, or to `max_lines` lines.
 
     `max_lines` is for the person's own `!` command, whose output they asked
-    for and mostly glance at; Ctrl+O shows all of it either way.
+    for and mostly glance at; Ctrl+O shows all of it either way. `ref` is as
+    for `_fmt_tool_call`.
     """
     if config.SUBAGENT_QUIET:
         return
-    transcript.result(name, result)
+    ref = transcript.result(name, result) or ref
+    with _tagged(ref, "result" if max_lines is None else "shell", name, result):
+        _draw_tool_result(name, result, max_lines)
+
+
+def _draw_tool_result(name: str, result: str, max_lines: int | None):
     max_preview = 600
     if max_lines is not None:
         lines = result.rstrip("\n").split("\n")

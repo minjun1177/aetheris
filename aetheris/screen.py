@@ -397,13 +397,14 @@ def restore(rows: list, out) -> None:
     out.flush()
 
 
-def tag(start: int, ref: tuple) -> None:
-    """Mark the rows printed since `start` (a `written` mark) as showing the
-    transcript entry `ref` cut short - what Ctrl+O swaps for the whole of it.
-    Rows no longer on record are passed over."""
+def tag(start: int, ref: tuple, count: int | None = None) -> None:
+    """Mark the rows printed from `start` (a `written` mark) on - `count` of
+    them, or all since - as showing the transcript entry `ref` cut short: what
+    Ctrl+O swaps for the whole of it. Rows no longer on record are passed over."""
     with ledger.lock:
-        since = min(ledger.count - start, len(ledger.rows))
-        for index in range(len(ledger.rows) - since, len(ledger.rows)):
+        first = len(ledger.rows) - (ledger.count - start)
+        last = len(ledger.rows) if count is None else min(first + count, len(ledger.rows))
+        for index in range(max(first, 0), last):
             ledger.rows[index].ref = ref
 
 

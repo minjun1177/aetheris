@@ -370,6 +370,109 @@ check("rows_of renders without touching the ledger or the terminal",
 screen.ledger.rows.clear()
 transcript.reset()
 
+print("\n--- expanding swaps only the cut blocks ---")
+
+
+def recorded(function, *args):
+    """Print as the live screen does: through the recorder, into the ledger."""
+    out, real = io.StringIO(), sys.stdout
+    sys.stdout = screen.Recorder(out)
+    try:
+        return function(*args)
+    finally:
+        sys.stdout = real
+
+
+transcript.reset()
+screen.ledger.rows.clear()
+transcript.start("q")
+screen.ledger.feed("  LOGO\n  ─ tokens: 10 in\n")
+recorded(tui._fmt_tool_call, "read_file", {"filepath": "p" * 300})
+recorded(tui._fmt_tool_result, "run_cmd", "y" * 700 + "THE END")
+recorded(tui._fmt_tool_result, "read_file", "short")
+before = screen.snapshot()
+after = transcript.expand(before)
+
+
+def untagged(rows):
+    return [(r.raw, r.kind, r.soft, r.glue) for r in rows if r.ref is None]
+
+
+check("rows outside cut blocks are unchanged", after is not None
+      and untagged(after) == untagged(before))
+check("the cut result is whole", any("THE END" in r.plain for r in after or []))
+check("the cut argument is whole",
+      "p" * 300 in "".join(r.plain.strip(" │├─") for r in after or []))
+check("an uncut result is left untagged and untouched",
+      not [r for r in before if "short" in r.plain and r.ref]
+      and [r.raw for r in before if "short" in r.plain]
+      == [r.raw for r in after or [] if "short" in r.plain])
+check("the swapped-in rows still name their entry, so a second expand finds nothing new",
+      all(r.ref for r in after or [] if "THE END" in r.plain))
+check("nothing tagged: expand says so",
+      transcript.expand([screen.Row("x", "", False, None)]) is None)
+
+lines = "\n".join(f"line {n}" for n in range(9))
+screen.ledger.rows.clear()
+shell_ref = transcript.shell("ls", lines)
+with transcript.paused():
+    recorded(tui._fmt_tool_result, "ls", lines, tui.SHELL_LINES, shell_ref)
+opened = transcript.expand(screen.snapshot()) or []
+check("a shell result expands once, with no second $ header",
+      not any(r.plain.lstrip().startswith("$ ") for r in opened)
+      and any("line 8" in r.plain for r in opened), str([r.plain for r in opened]))
+
+screen.ledger.rows.clear()
+transcript.start("why")
+thought_ref = transcript.thought("because of a reason\nand another", 2.0)
+recorded(transcript._draw, "thinking", "2.0", "because of a reason\nand another", False,
+         thought_ref)
+opened = transcript.expand(screen.snapshot()) or []
+check("a folded thought opens into rows that are a thought, for selecting",
+      any("and another" in r.plain and r.kind == "thinking" for r in opened),
+      str([(r.plain, r.kind) for r in opened]))
+
+screen.ledger.rows.clear()
+ref = transcript.result("run_cmd", "z" * 700)
+recorded(tui._fmt_tool_result, "run_cmd", "z" * 700)
+transcript._dropped += 50       # as if its turn had been let go of
+gone = screen.snapshot()
+check("a run whose turn was dropped is left as it is",
+      [r.raw for r in transcript.expand(gone) or gone] == [r.raw for r in gone])
+transcript._dropped -= 50
+screen.ledger.rows.clear()
+transcript.reset()
+tools._handlers()["write_file"] = lambda filepath, content: RESULT
+saved, providers._active = providers._active, Scripted()
+transcript.start("write it")
+try:
+    recorded(lambda: asyncio.run(llm_client.chat_turn(
+        [{"role": "system", "content": "s"}, {"role": "user", "content": "write it"}])))
+finally:
+    providers._active = saved
+    tools._handlers()["write_file"] = real_write
+live = screen.snapshot()
+opened = transcript.expand(live) or []
+check("live: the folded thought opens where its line was, as a thought",
+      any("written whole" in r.plain and r.kind == "thinking" for r in opened)
+      and not any("written whole" in r.plain for r in live),
+      str([r.plain for r in live][:8]))
+check("live: the write_file call and its long result open too",
+      any("row 60 of a file" in r.plain for r in opened)
+      and any("THE END" in r.plain for r in opened))
+check("live: the answer rows are untouched", [r.raw for r in live if "Done." in r.plain]
+      == [r.raw for r in opened if "Done." in r.plain] != [])
+screen.ledger.rows.clear()
+transcript.reset()
+loaded = [{"role": "system", "content": "s"},
+          {"role": "user", "content": "[Shell] $ ls\n" + lines}]
+recorded(app._replay_session, loaded, True)
+opened = transcript.expand(screen.snapshot()) or []
+check("a loaded session's !command output opens too",
+      any("line 8" in r.plain for r in opened), str([r.plain for r in screen.snapshot()]))
+screen.ledger.rows.clear()
+transcript.reset()
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

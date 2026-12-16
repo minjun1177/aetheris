@@ -298,13 +298,53 @@ def show(full: bool | None = None) -> None:
             if turn["prompt"]:
                 with screen.block(""):
                     print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {turn['prompt']}")
-            for kind, name, body in turn["entries"]:
-                _draw(kind, name, body, full)
+            for at, (kind, name, body) in enumerate(turn["entries"]):
+                _draw(kind, name, body, full, (index, at))
             print()
         for aside in waiting:
             _draw_aside(aside)
     if not full:
         print(f"  {S.MUTED}Ctrl+O expands every thought and tool output{S.R}\n")
+
+
+def full_rows(ref: tuple) -> "list | None":
+    """Entry `ref` drawn whole, as screen rows that still name it; None when
+    it is no longer on record. A `!command`'s `$ command` line is left out: on
+    screen it sits above the rows being replaced, not among them."""
+    from aetheris import screen
+    turn, at = ref
+    index = turn - _dropped
+    if not 0 <= index < len(_turns) or not 0 <= at < len(_turns[index]["entries"]):
+        return None
+    kind, name, body = _turns[index]["entries"][at]
+
+    def draw():
+        with paused():
+            _draw("result" if kind == "shell" else kind, name, body, True)
+    rows = screen.rows_of(draw)
+    for row in rows:
+        row.ref = ref
+    return rows
+
+
+def expand(rows: list) -> "list | None":
+    """`rows` with every run of rows showing a cut entry swapped for the whole
+    entry, and every other row as it is. None when no row shows one."""
+    out, found, i = [], False, 0
+    while i < len(rows):
+        ref = rows[i].ref
+        if ref is None:
+            out.append(rows[i])
+            i += 1
+            continue
+        j = i
+        while j < len(rows) and rows[j].ref == ref:
+            j += 1
+        found = True
+        whole = full_rows(ref)
+        out.extend(rows[i:j] if whole is None else whole)
+        i = j
+    return out if found else None
 
 
 def _draw_aside(aside: dict) -> None:
@@ -313,7 +353,9 @@ def _draw_aside(aside: dict) -> None:
     sys.stdout.write(aside["text"])
 
 
-def _draw(kind: str, name: str, body, full: bool) -> None:
+def _draw(kind: str, name: str, body, full: bool, ref=None) -> None:
+    """One entry, in full or as it scrolled past. `ref` is where it is in the
+    record, so the rows of a cut drawing can be found by Ctrl+O."""
     from aetheris import screen
     from aetheris.renderer import _render_full
     from aetheris import tui
@@ -324,7 +366,10 @@ def _draw(kind: str, name: str, body, full: bool) -> None:
                 seconds = float(name or 0)
             except ValueError:
                 seconds = 0.0
+            mark = screen.written()
             print(thought_note(seconds, body.count("\n") + 1))
+            if ref:
+                screen.tag(mark, ref)
             return
         print(f"\n  {S.MUTED}╭─ thinking{S.R}")
         took: list = []
@@ -343,7 +388,7 @@ def _draw(kind: str, name: str, body, full: bool) -> None:
             print(_render_full(body))
     elif kind == "call":
         if not full:
-            tui._fmt_tool_call(name, body)
+            tui._fmt_tool_call(name, body, ref)
             return
         print(f"\n  {S.INFO}▸{S.R} {S.BOLD}{name}{S.R}")
         for key, value in body.items():
@@ -356,9 +401,9 @@ def _draw(kind: str, name: str, body, full: bool) -> None:
                         print(f"  {S.MUTED}│{S.R}    {row}")
     elif kind == "shell" and not full:
         print(f"\n  {S.MUTED}${S.R} {S.WHITE}{name}{S.R}")
-        tui._fmt_tool_result(name, body, max_lines=tui.SHELL_LINES)
+        tui._fmt_tool_result(name, body, tui.SHELL_LINES, ref)
     elif kind == "result" and not full:
-        tui._fmt_tool_result(name, body)
+        tui._fmt_tool_result(name, body, None, ref)
     else:
         if kind == "shell":
             print(f"\n  {S.MUTED}${S.R} {S.WHITE}{name}{S.R}")

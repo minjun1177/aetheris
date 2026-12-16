@@ -530,7 +530,10 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
         # is what Ctrl+O is pressed to see.
         if think_began is not None and not think_noted:
             think_seconds = time.time() - think_began
-        transcript.thought(thinking_text, think_seconds)
+        thought_ref = transcript.thought(thinking_text, think_seconds)
+        if thought_ref and shown.get("rows") and not shown.get("open"):
+            # The one line left where the thought was folded: Ctrl+O opens it there.
+            screen.tag(shown["at"], thought_ref, shown["rows"])
         transcript.said(said_text)
 
     # A reply whose provider counted nothing records and prints nothing: a line

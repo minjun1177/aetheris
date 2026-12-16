@@ -543,10 +543,9 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                 command, output = shell.groups()
                 print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} !{command}")
                 print(f"\n  {S.MUTED}${S.R} {S.WHITE}{command}{S.R}")
-                if record:
-                    transcript.shell(command, output)
+                ref = transcript.shell(command, output) if record else None
                 with transcript.paused():
-                    _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
+                    _fmt_tool_result(command, output, tui.SHELL_LINES, ref)
                 print()
                 continue
             if content.startswith(_NOT_TYPED):
@@ -4843,9 +4842,9 @@ async def main(resume_id: str = "") -> None:
                 output = _run_user_command(command)
             finally:
                 _stoppable = False
-            transcript.shell(command, output)
+            ref = transcript.shell(command, output)
             with transcript.paused():
-                _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES)
+                _fmt_tool_result(command, output, tui.SHELL_LINES, ref)
             print()
             if await _settle_caught(pressed_at):
                 _shut_down()
