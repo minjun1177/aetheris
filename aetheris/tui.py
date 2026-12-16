@@ -92,44 +92,50 @@ def _get_mcp_info() -> str:
         return "disabled"
     return mcp_client.status_summary()
 
-# The mascot: three rows, the height of the short wordmark, so standing next
-# to either face it costs the banner no row - and a row is what scrolls the
-# art off a short terminal.
+# The mascot, a turtle: four rows, so it fits beside the wide face without
+# adding a row there. Beside the short face it costs one, which is why `_logo`
+# keeps the short face on its own for a terminal with no row to spare.
 _MASCOT = """\
- ▄███████▄
- ██▄███▄██
-  ▀▀   ▀▀"""
+  ▗▟██▙▖
+ ▗██████▖▛▙
+▗████████▀
+ ▟█   ▟█"""
 
 
 def _beside(art: str, word: str) -> str:
-    """`art` to the left of `word`, centred on it top to bottom."""
+    """`art` to the left of `word`, the shorter of the two centred on the other."""
     left, right = art.splitlines(), textwrap.dedent(word).splitlines()
+    rows = max(len(left), len(right))
+
+    def centred(lines):
+        top = (rows - len(lines)) // 2
+        return [""] * top + lines + [""] * (rows - len(lines) - top)
+
     width = max(len(row) for row in left)
-    top = (len(right) - len(left)) // 2
-    left = [""] * top + left + [""] * (len(right) - len(left) - top)
-    return "\n".join(f"  {a.ljust(width)}  {b}".rstrip() for a, b in zip(left, right))
+    return "\n".join(f"  {a.ljust(width)}  {b}".rstrip()
+                     for a, b in zip(centred(left), centred(right)))
 
 
 # "AETHERIS" fits on one line in this face, at 64 columns. On a terminal too
 # narrow even for that, a three-row face carries the same name rather than
 # wrapping into nonsense.
-_LOGO_WIDE = _beside(_MASCOT, """\
+_WORD_WIDE = """\
      █████╗ ███████╗████████╗██╗  ██╗███████╗██████╗ ██╗███████╗
     ██╔══██╗██╔════╝╚══██╔══╝██║  ██║██╔════╝██╔══██╗██║██╔════╝
     ███████║█████╗     ██║   ███████║█████╗  ██████╔╝██║███████╗
     ██╔══██║██╔══╝     ██║   ██╔══██║██╔══╝  ██╔══██╗██║╚════██║
     ██║  ██║███████╗   ██║   ██║  ██║███████╗██║  ██║██║███████║
-    ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝╚══════╝""")
+    ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝╚══════╝"""
 
-_LOGO_NARROW = _beside(_MASCOT, """\
+_WORD_NARROW = """\
     ╔═╗╔═╗╔╦╗╦ ╦╔═╗╦═╗╦╔═╗
     ╠═╣║╣  ║ ╠═╣║╣ ╠╦╝║╚═╗
-    ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╩╚═╩╚═╝""")
+    ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╩╚═╩╚═╝"""
 
-# Derived rather than written down. It was a literal 66 until the rename
-# narrowed the face to 64, and a threshold that outlives the art it measures
-# shows the narrow face on a terminal with room to spare for the wide one.
-_LOGO_WIDTH = max(len(row) for row in _LOGO_WIDE.splitlines())
+_LOGO_WIDE = _beside(_MASCOT, _WORD_WIDE)
+_LOGO_NARROW = _beside(_MASCOT, _WORD_NARROW)
+# The last resort: the fewest rows and columns any face can have.
+_LOGO_SHORT = _WORD_NARROW
 
 # What `_welcome` prints besides the logo: the eleven fact lines, the hint, the
 # rule under it, one blank line, and the prompt the person then types at - and
@@ -153,11 +159,20 @@ def _logo() -> str:
     shorter than that the whole banner scrolled off before the person could
     read it - the art went first, being at the top, so the one thing they
     were meant to see was the one thing they never did.
+
+    So the first face that fits is used, widest first, and the short one
+    when none does. Widths are measured from the art rather than written
+    down: a threshold that outlives the art it measures shows a smaller face
+    on a terminal with room to spare for the bigger one.
     """
-    rows = len(_LOGO_WIDE.splitlines()) + 2        # a blank line above and below
-    fits = (config.tw() >= _LOGO_WIDTH + 2
-            and th() >= rows + _welcome_chrome() + _tip_rows())
-    return f"{S.ACCENT}{S.BOLD}\n{_LOGO_WIDE if fits else _LOGO_NARROW}\n{S.R}"
+    for face in (_LOGO_WIDE, _LOGO_NARROW):
+        lines = face.splitlines()
+        if (config.tw() >= max(len(row) for row in lines) + 2
+                and th() >= len(lines) + 2 + _welcome_chrome() + _tip_rows()):
+            break                                   # +2: a blank line above and below
+    else:
+        face = _LOGO_SHORT
+    return f"{S.ACCENT}{S.BOLD}\n{face}\n{S.R}"
 
 
 def _welcome():
@@ -190,7 +205,7 @@ def _welcome():
     print(f"  {S.GRAY}memory{S.R}     {S.WHITE}{memory_count} item{'s' if memory_count != 1 else ''}{S.R}")
     print(f"  {S.GRAY}sessions{S.R}   {S.WHITE}{session_count} saved{S.R}")
     print(f"  {S.GRAY}Type {S.ACCENT}/help{S.GRAY} for commands · {S.ACCENT}/exit{S.GRAY} to quit{S.R}")
-    narrow = len(_LOGO_NARROW.splitlines()) + 2
+    narrow = len(_LOGO_SHORT.splitlines()) + 2
     if _tip_rows() and th() >= narrow + _welcome_chrome() + _tip_rows():
         # Only where it fits: on a terminal with no row to spare, the tip
         # pushed the logo off the top - the one thing meant to be seen.

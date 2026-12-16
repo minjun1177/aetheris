@@ -286,13 +286,13 @@ for columns, lines in ((100, 40), (100, 30), (100, 24), (100, 20), (50, 24)):
 
 rows, text = welcome_rows(100, 40)
 check("the wide face is used when there is room for it", "██╔══██╗" in text)
-check("with the mascot beside it", "██▄███▄██" in text)
-rows, text = welcome_rows(100, 20)
-check("and the short one when there is not", "██╔══██╗" not in text and "╔═╗" in text)
-check("the mascot beside that one too", "██▄███▄██" in text)
+check("with the mascot beside it", "▗██████▖▛▙" in text)
 rows, text = welcome_rows(60, 40)
-check("a terminal too narrow for the wide face and the mascot gets the short one",
-      "██╔══██╗" not in text and "╔═╗" in text)
+check("too narrow for that, the short face, the mascot still beside it",
+      "██╔══██╗" not in text and "╔═╗" in text and "▗██████▖▛▙" in text)
+rows, text = welcome_rows(100, 20)
+check("and with no row to spare, the short face on its own",
+      "██╔══██╗" not in text and "╔═╗" in text and "▗██████▖▛▙" not in text)
 check("with exactly one blank line under the rule",
       text.rstrip("\n").endswith("─") and text.endswith("\n\n"),
       repr(text[-30:]))
