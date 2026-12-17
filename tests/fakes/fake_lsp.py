@@ -12,7 +12,10 @@ Flags for the failure tests: `--banner` writes a line to stdout before
 anything else, `--silent M` never answers method M, `--crash M` exits on it,
 `--ask-config` asks for `fake.option` after `initialized`, `--slow-start S`
 sleeps before answering `initialize`, `--no-publish` never publishes
-diagnostics, `--echo-env` answers hover with the names in its environment.
+diagnostics, `--echo-env` answers hover with the names in its environment,
+`--ask-refresh` sends `workspace/diagnostic/refresh` after `initialized`, and
+`--progress-publish S` publishes [] at once, then the scripted list S seconds
+later inside a `$/progress` begin/end - as rust-analyzer does around cargo check.
 """
 import argparse
 import json
@@ -30,6 +33,8 @@ parser.add_argument("--ask-config", action="store_true")
 parser.add_argument("--slow-start", type=float, default=0.0)
 parser.add_argument("--no-publish", action="store_true")
 parser.add_argument("--echo-env", action="store_true")
+parser.add_argument("--ask-refresh", action="store_true")
+parser.add_argument("--progress-publish", type=float, default=0.0)
 opts = parser.parse_args()
 script = {}
 if opts.script:
@@ -67,8 +72,18 @@ def publish(uri: str) -> None:
     if opts.no_publish:
         return
     name = uri.rsplit("/", 1)[-1]
+    found = script.get("diagnostics", {}).get(name, [])
+    if opts.progress_publish:
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+              "params": {"uri": uri, "diagnostics": []}})
+        send({"jsonrpc": "2.0", "method": "$/progress",
+              "params": {"token": "check", "value": {"kind": "begin", "title": "check"}}})
+        time.sleep(opts.progress_publish)
     send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
-          "params": {"uri": uri, "diagnostics": script.get("diagnostics", {}).get(name, [])}})
+          "params": {"uri": uri, "diagnostics": found}})
+    if opts.progress_publish:
+        send({"jsonrpc": "2.0", "method": "$/progress",
+              "params": {"token": "check", "value": {"kind": "end"}}})
 
 
 if opts.banner:
@@ -103,6 +118,8 @@ while True:
             continue
     elif "id" in message:
         continue                            # a reply to our own request: logged above
+    elif method == "initialized" and opts.ask_refresh:
+        send({"jsonrpc": "2.0", "id": "rf-1", "method": "workspace/diagnostic/refresh", "params": None})
     elif method == "initialized" and opts.ask_config:
         send({"jsonrpc": "2.0", "id": "cfg-1", "method": "workspace/configuration",
               "params": {"items": [{"section": "fake.option"}, {"section": "fake.missing"}]}})

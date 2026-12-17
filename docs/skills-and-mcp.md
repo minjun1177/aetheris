@@ -103,8 +103,10 @@ A plugin may declare language servers in Claude Code's format - `.lsp.json` at i
 
 A server starts the first time a tool writes a file with one of its extensions, or `lsp` is called on one, from `PATH` - you install the binary. A missing one shows under the plugin in `/plugin` as `Executable not found in $PATH: "<binary>"` and is tried again on the next such file. Then:
 
-- **After each edit** the errors and warnings the server reports that were not there before come back with the tool's result, as `[Diagnostics] Found N new diagnostic issues in M files`. A write waits up to `LSP_DIAGNOSTICS_WAIT` seconds for them. Files no server handles, and files whose server will not start, get the linter as before; `"diagnostics": false` in a server's config turns this off for it.
-- **The `lsp` tool** looks symbols up through the server ([tools.md](tools.md)).
+- **After each edit** the errors and warnings the server reports that were not there before come back with the tool's result, as `[Diagnostics] Found N new diagnostic issues in M files`. A write waits for them up to `LSP_DIAGNOSTICS_WAIT` seconds, longer while the server says it is still working (rust-analyzer's `cargo check`) but never past that. What comes later - a server's first check after it indexes the project - is handed to the model once all of the reply's tool calls have run, after up to `LSP_DIAGNOSTICS_WAIT` more. Files no server handles, and files whose server will not start, get the linter as before; `"diagnostics": false` in a server's config turns this off for it.
+- **The `lsp` tool** looks symbols up through the server ([tools.md](tools.md)). A call waiting on a server that is starting or indexing moves to the background on `Ctrl+B` and stops on `Ctrl+C`, as other slow calls do.
+
+With `SANDBOX` on, a server runs in the sandbox, as the linter it stands in for does - rust-analyzer runs the project's build scripts. A sub-agent working in its own worktree gets servers rooted there, stopped once the worktree is gone.
 
 `requestTimeout` (default 60 s), `startupTimeout`, `restartOnCrash` (default on), `maxRestarts` (default 3) and `shutdownTimeout` work as in Claude Code, except that on quit a server without `shutdownTimeout` gets 5 seconds rather than 60. Two plugins claiming one extension: the first keeps it, and `/plugin` names the other as shadowed. `socket` transport is accepted and run over stdio, as Claude Code does.
 

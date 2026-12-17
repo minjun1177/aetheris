@@ -3201,8 +3201,15 @@ def handle_lsp(operation: str, file_path: str, line="", character="", query="") 
         line, character = int(line or 1), int(character or 1)
     except (TypeError, ValueError):
         return "[Error] line and character must be whole numbers, 1-based."
-    return lsp.operate(str(operation or "").strip(), file_path, line, character,
-                       str(query or "").strip())
+    from aetheris import background
+    operation, query = str(operation or "").strip(), str(query or "").strip()
+    # A first call can wait on a server that is starting or indexing: like any
+    # slow call it moves to the background on Ctrl+B, and stops on Ctrl+C.
+    # Its own limit is the server's requestTimeout.
+    return background.run_or_move(
+        "lsp", f"lsp {operation} {os.path.basename(file_path)}",
+        lambda cancel: lsp.operate(operation, file_path, line, character, query, cancel),
+        limit=None)
 
 
 def _lsp_unavailable(name: str) -> bool:

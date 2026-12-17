@@ -539,6 +539,162 @@ check("a definition outside the project is named without its line",
       "secret.nav:1:1" in said and "TOP-SECRET-LINE" not in said, said)
 lsp.shutdown()
 
+print("found with the real rust-analyzer")
+# It asks the client to refresh its diagnostics: a request, answered with null.
+spec, log = fake_spec("--ask-refresh")
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+time.sleep(0.3)
+reply = [c for c in calls(log) if c.get("id") == "rf-1"]
+check("a */refresh request is answered with null",
+      reply and "result" in reply[0] and reply[0]["result"] is None and "error" not in reply[0],
+      str(reply))
+server.close(1)
+
+# Its cargo check runs on save: a file opened for the first time is saved too.
+write(os.path.join(PROJECT, "first.dg"), "x\n")
+lsp.sync(os.path.join(PROJECT, "first.dg"))
+sent = [(c.get("method"), (c.get("params") or {}).get("textDocument", {}).get("uri"))
+        for c in calls(diag_log)]
+opened_at = sent.index(("textDocument/didOpen", lsp.uri(os.path.join(PROJECT, "first.dg"))))
+check("a first open is followed by didSave",
+      ("textDocument/didSave", lsp.uri(os.path.join(PROJECT, "first.dg"))) in sent[opened_at:],
+      str(sent[-3:]))
+
+# It publishes [] at once and the real errors when its check ends, a second later.
+prog_spec, prog_log = fake_spec("--progress-publish", "1.0",
+                                script={"diagnostics": {"late.pg": [ERROR]}})
+prog_spec["extensionToLanguage"] = {".pg": "pg"}
+progp = local_plugin("progress", {"prog": prog_spec})
+trust.remember_plugin(progp.key, True)
+lsp.sync(os.path.join(PROJECT, "first.dg"))     # warm nothing; the .pg server starts below
+result = tools.dispatch_tool("write_file", {"filepath": "late.pg", "content": "a\nb\nc x\n"})
+check("diagnostics that come when the server's work ends are waited for",
+      "late.pg:3:5: error: undefined: x" in result, result[-300:])
+config.LSP_DIAGNOSTICS_WAIT = 0.6
+started = time.monotonic()
+tools.dispatch_tool("write_file", {"filepath": "late.pg", "content": "changed\n"})
+took = time.monotonic() - started
+check("but no longer than LSP_DIAGNOSTICS_WAIT in all", took < 1.2, f"{took:.2f}s")
+config.LSP_DIAGNOSTICS_WAIT = 3.0
+
+print("fitting the existing flow")
+real_sync = lsp.sync
+lsp.sync = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+result = tools.dispatch_tool("write_file", {"filepath": "never.dg", "content": "x\n"})
+lsp.sync = real_sync
+check("a fault in the language server path never turns a write into an error",
+      isinstance(result, str) and result.startswith("[Success"), str(result)[:200])
+
+from aetheris import toolspin  # noqa: E402
+check("lsp can move to the background like other slow calls", "lsp" in toolspin.MOVABLE)
+spec, log = fake_spec("--silent", "textDocument/hover")
+spec["extensionToLanguage"] = {".cx": "cx"}
+cancelp = local_plugin("cancelling", {"cx": spec})
+trust.remember_plugin(cancelp.key, True)
+write(os.path.join(PROJECT, "c.cx"), "x\n")
+import threading  # noqa: E402
+stop = threading.Event()
+threading.Timer(0.4, stop.set).start()
+started = time.monotonic()
+said = lsp.operate("hover", os.path.join(PROJECT, "c.cx"), 1, 1, cancel=stop)
+took = time.monotonic() - started
+asked = [c for c in calls(log) if c.get("method") == "textDocument/hover"]
+time.sleep(0.2)
+cancelled = [c for c in calls(log) if c.get("method") == "$/cancelRequest"]
+check("a cancelled lsp call stops waiting", said.startswith("[Error]") and took < 1.5,
+      f"{took:.2f}s {said}")
+check("and tells the server", cancelled and asked
+      and cancelled[0]["params"]["id"] == asked[0]["id"], str(cancelled))
+
+from aetheris import sandbox  # noqa: E402
+launched = []
+real_popen = sandbox.popen
+sandbox.popen = lambda command, writable=None, env=None, **kw: (
+    launched.append(command) or real_popen(command, writable, env, **kw))
+spec, log = fake_spec()
+spec["extensionToLanguage"] = {".sb": "sb"}
+sbp = local_plugin("sandboxed", {"sb": spec})
+trust.remember_plugin(sbp.key, True)
+write(os.path.join(PROJECT, "s.sb"), "x\n")
+lsp.sync(os.path.join(PROJECT, "s.sb"))
+sandbox.popen = real_popen
+check("the server is started through the sandbox, as the linter is",
+      launched and launched[0][-1] == spec["args"][-1], str(launched))
+
+# A worktree sub-agent runs with the worktree as the working directory: its
+# files get a server rooted there, not the main project's.
+main_server = lsp.server_for(os.path.join(PROJECT, "a.fk"))
+TREE = tempfile.mkdtemp(prefix="lsp-tree-")
+os.chdir(TREE)
+tree_server = lsp.server_for(os.path.join(TREE, "a.fk"))
+os.chdir(PROJECT)
+check("another project root gets its own server",
+      tree_server is not main_server and tree_server.folder == os.path.realpath(TREE),
+      f"{tree_server.folder if tree_server else None}")
+shutil.rmtree(TREE)
+lsp.server_for(os.path.join(PROJECT, "a.fk"))
+check("and a server whose folder is gone is let go",
+      all(server is not tree_server for server in lsp._servers.values()))
+lsp.shutdown()
+
+print("diagnostics later than the write's wait")
+# rust-analyzer's first check comes after it indexes - seconds after a cold
+# start, past what one write waits. Those go to the model once the reply's
+# tool calls have run, before its next request.
+import asyncio  # noqa: E402
+from aetheris import llm_client, providers  # noqa: E402
+late_spec, late_log = fake_spec("--progress-publish", "1.2",
+                                script={"diagnostics": {"slow.lt": [ERROR], "turn.lt": [ERROR]}})
+late_spec["extensionToLanguage"] = {".lt": "lt"}
+latep = local_plugin("late", {"late": late_spec})
+trust.remember_plugin(latep.key, True)
+config.LSP_DIAGNOSTICS_WAIT = 0.5
+result = tools.dispatch_tool("write_file", {"filepath": "slow.lt", "content": "a\nb\nc x\n"})
+check("past the write's wait, the write comes back without them", "[Diagnostics]" not in result,
+      result[-200:])
+said = lsp.late(3.0)
+check("lsp.late gives them once they arrive", "slow.lt:3:5: error: undefined: x" in said, said)
+check("and only once", lsp.late(0.5) == "")
+
+
+
+class Scripted(providers.Provider):
+    name, label, needs_key = "scripted", "Scripted", False
+
+    def __init__(self, replies):
+        super().__init__({"model": "scripted-1"})
+        self.replies, self.seen = list(replies), []
+
+    def ready(self):
+        return ""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        self.seen.append([dict(m) for m in messages])
+        yield {"text": self.replies.pop(0) if self.replies else "done."}
+        yield {"done": True, "prompt_tokens": 1, "completion_tokens": 1,
+               "total_seconds": 0.0, "eval_seconds": 0.0}
+
+
+config.NATIVE_TOOLS = False
+config.AUTO_VERIFY = False
+config.LSP_DIAGNOSTICS_WAIT = 1.0   # the write misses the 1.2 s publish; the reply's end does not
+scripted = Scripted(['<tool_call>\n{"name": "write_file", "arguments": {"filepath": "turn.lt"}}\n'
+                     '<content>\nq\nq\nq x\n</content>\n</tool_call>', "done."])
+saved = providers._active
+providers._active = scripted
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        asyncio.run(llm_client.chat_turn([{"role": "user", "content": "write it"}]))
+finally:
+    providers._active = saved
+second = scripted.seen[1] if len(scripted.seen) > 1 else []
+check("in a turn, late diagnostics reach the model's next request",
+      any("turn.lt:3:5: error: undefined: x" in str(m.get("content")) for m in second),
+      str([str(m.get("content"))[:120] for m in second[-3:]]))
+config.LSP_DIAGNOSTICS_WAIT = 3.0
+lsp.shutdown()
+
 print("marketplace entries")
 # Claude Code's own *-lsp plugins install a folder with no plugin.json: the
 # marketplace entry ("strict": false) is the whole manifest.

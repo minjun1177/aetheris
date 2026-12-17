@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -49,7 +50,12 @@ CAPABILITIES = {
         "callHierarchy": {},
     },
     "workspace": {"configuration": True, "workspaceFolders": True, "symbol": {}},
+    # Servers then say when they are busy - rust-analyzer's cargo check - so a
+    # write can wait for the diagnostics that come when the work ends.
+    "window": {"workDoneProgress": True},
 }
+QUIET_SECONDS = 0.3             # after a publish, how long nothing more means done
+SILENT_SECONDS = 1.0            # with no publish at all, how long nothing means nothing to say
 
 
 class LSPError(Exception):
@@ -130,6 +136,8 @@ class Server:
         self._ready = threading.Event()
         self._stderr = None
         self._closing = False
+        self._busy: set = set()         # `$/progress` tokens begun and not ended
+        self._last_event = 0.0          # monotonic time of the last publish, progress or send
 
     # ---------------------------------------------------------------- timing
 
@@ -174,7 +182,7 @@ class Server:
             self.state = "idle"
             self.proc = None
             raise LSPError(self.problem)
-        from aetheris import mcp_client, providers
+        from aetheris import mcp_client, providers, sandbox
         env = providers.child_environment()
         env.update(self.spec.get("env") or {})
         env.update(self.spec["_exported"])
@@ -184,10 +192,13 @@ class Server:
         else:
             kwargs["start_new_session"] = True     # Ctrl+C is for the app, not its servers
         try:
-            proc = subprocess.Popen(mcp_client.stdio_argv(command, self.spec.get("args") or []),
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, cwd=self.folder, env=env, **kwargs)
-        except OSError as error:
+            # In the sandbox when it is on, as the linter it stands in for: a
+            # server such as rust-analyzer runs the project's build scripts.
+            proc = sandbox.popen(mcp_client.stdio_argv(command, self.spec.get("args") or []),
+                                 env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, cwd=self.folder, **kwargs)
+        except OSError as error:            # sandbox.Unavailable among them
+
             self.problem = f"{self.name} could not start: {error}"
             self.state = "idle"
             raise LSPError(self.problem) from error
@@ -285,11 +296,12 @@ class Server:
     def notify(self, method: str, params) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
 
-    def request(self, method: str, params):
-        """The server's answer to `method`, waited for up to `requestTimeout`."""
-        return self._call(method, params, self.request_seconds())
+    def request(self, method: str, params, cancel=None):
+        """The server's answer to `method`, waited for up to `requestTimeout`, or
+        until `cancel` (a threading.Event) is set - then the server is told."""
+        return self._call(method, params, self.request_seconds(), cancel)
 
-    def _call(self, method: str, params, timeout):
+    def _call(self, method: str, params, timeout, cancel=None):
         with self._ids:
             self._next_id += 1
             mid = self._next_id
@@ -300,18 +312,47 @@ class Server:
         except LSPError:
             self._pending.pop(mid, None)
             raise
-        if not slot["done"].wait(timeout):
-            self._pending.pop(mid, None)
-            raise LSPError(f"{self.name} did not answer {method} within {timeout:g}s")
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not slot["done"].is_set():
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                self._pending.pop(mid, None)
+                raise LSPError(f"{self.name} did not answer {method} within {timeout:g}s")
+            if cancel is not None and cancel.is_set():
+                self._pending.pop(mid, None)
+                try:
+                    self.notify("$/cancelRequest", {"id": mid})
+                except LSPError:
+                    pass
+                raise LSPError(f"{method} was cancelled")
+            slot["done"].wait(0.1 if cancel is not None else left)
         if "error" in slot:
             raise LSPError(f"{self.name}: {method} failed: {slot['error']}")
         return slot.get("result")
 
-    def published(self, file_uri: str, since: int, timeout: float) -> bool:
-        """Whether diagnostics for `file_uri` arrive after publish number `since`."""
+    def settle(self, file_uri: str, since: int, deadline: float) -> bool:
+        """Wait, until `deadline` at most, for the server to finish reporting on
+        `file_uri` after publish number `since`. Whether it published anything.
+
+        Done when it published and then said nothing for QUIET_SECONDS with no
+        work in progress - rust-analyzer publishes [] at once and its cargo
+        check's errors a second later, inside `$/progress` - or said nothing at
+        all for SILENT_SECONDS while idle."""
         with self._changed:
-            return self._changed.wait_for(lambda: self._published.get(file_uri, 0) > since,
-                                          timeout)
+            while True:
+                now = time.monotonic()
+                published = self._published.get(file_uri, 0) > since
+                if now >= deadline:
+                    return published
+                quiet = now - self._last_event
+                if not self._busy and quiet >= (QUIET_SECONDS if published else SILENT_SECONDS):
+                    return published
+                self._changed.wait(min(deadline - now, 0.05))
+
+    def _touched(self) -> None:
+        with self._changed:
+            self._last_event = time.monotonic()
+            self._changed.notify_all()
 
     def _read(self, proc) -> None:
         stream = proc.stdout
@@ -360,6 +401,7 @@ class Server:
     def _ended(self, proc) -> None:
         if proc is not self.proc:
             return
+        self._busy.clear()
         for mid in list(self._pending):
             slot = self._pending.pop(mid, None)
             if slot is not None:
@@ -402,6 +444,17 @@ class Server:
                 self.seq += 1
                 self.diagnostics[params.get("uri")] = list(params.get("diagnostics") or [])
                 self._published[params.get("uri")] = self.seq
+                self._last_event = time.monotonic()
+                self._changed.notify_all()
+        elif method == "$/progress":
+            value = params.get("value") if isinstance(params.get("value"), dict) else {}
+            with self._changed:
+                token = json.dumps(params.get("token"))
+                if value.get("kind") == "begin":
+                    self._busy.add(token)
+                elif value.get("kind") == "end":
+                    self._busy.discard(token)
+                self._last_event = time.monotonic()
                 self._changed.notify_all()
         elif method in ("window/logMessage", "window/showMessage"):
             self.log_tail.append(str(params.get("message", ""))[:400])
@@ -412,8 +465,11 @@ class Server:
             settings = self.spec.get("settings")
             reply["result"] = [_setting(settings, item.get("section") if isinstance(item, dict)
                                         else None) for item in params.get("items") or []]
-        elif method in ("client/registerCapability", "client/unregisterCapability",
-                        "window/workDoneProgress/create", "window/showMessageRequest"):
+        elif (method in ("client/registerCapability", "client/unregisterCapability",
+                         "window/workDoneProgress/create", "window/showMessageRequest")
+              or method.endswith("/refresh")):
+            # `*/refresh`: re-pull what we show. Nothing is shown here until it
+            # is asked for, so there is nothing to refresh.
             reply["result"] = None
         else:
             reply["error"] = {"code": -32601, "message": f"{method} is not supported"}
@@ -468,10 +524,16 @@ def server_for(path: str):
     if claim is None:
         return None
     plugin, name, spec = claim
+    root = project_root()
     with _servers_lock:
-        key = (plugin.key, name)
+        # A worktree sub-agent works with the worktree as the working
+        # directory; its files get a server rooted there, which is let go
+        # once the worktree is removed.
+        for gone in [k for k, s in _servers.items() if not os.path.isdir(s.project)]:
+            threading.Thread(target=_servers.pop(gone).close, args=(1,), daemon=True).start()
+        key = (plugin.key, name, root)
         if key not in _servers:
-            _servers[key] = Server(name, spec, plugin.root, plugin.name, project_root())
+            _servers[key] = Server(name, spec, plugin.root, plugin.name, root)
         return _servers[key]
 
 
@@ -504,7 +566,11 @@ def sync(path: str, wait: float | None = None) -> tuple:
         if known is None:
             server.notify("textDocument/didOpen", {"textDocument": {
                 "uri": file_uri, "languageId": _language(server, path), "version": 1, "text": text}})
+            # The file is on disk as sent: saved, as far as the server goes.
+            # rust-analyzer runs cargo check on save, not on open.
+            server.notify("textDocument/didSave", {"textDocument": {"uri": file_uri}})
             server.documents[file_uri] = (1, text)
+            server._touched()
         elif known[1] != text:
             version = known[0] + 1
             server.notify("textDocument/didChange", {
@@ -512,6 +578,7 @@ def sync(path: str, wait: float | None = None) -> tuple:
                 "contentChanges": [{"text": text}]})
             server.notify("textDocument/didSave", {"textDocument": {"uri": file_uri}})
             server.documents[file_uri] = (version, text)
+            server._touched()
     return server, file_uri, before
 
 
@@ -540,7 +607,7 @@ def status() -> list:
     rows = []
     for plugin in plugins.active():
         for name, spec in plugins.lsp_servers(plugin)[0].items():
-            server = _servers.get((plugin.key, name))
+            server = _servers.get((plugin.key, name, project_root()))
             if server is None or (server.state == "idle" and not server.problem):
                 state = "not started"
             elif server.state == "running":
@@ -571,6 +638,10 @@ atexit.register(shutdown)
 # -------------------------------------------------------- after an edit
 
 _SEVERITY = {1: "error", 2: "warning"}
+# Writes whose server was still at work when the write stopped waiting:
+# (server, path, uri, publishes before, baseline, document sent).
+_late: list = []
+_late_lock = threading.Lock()
 
 
 def _key(item: dict) -> tuple:
@@ -599,31 +670,72 @@ def after_write(written: list) -> tuple:
     from aetheris import config
     found, handled = [], []
     for path in written:
-        server = server_for(path)
-        if server is None or not server.spec.get("diagnostics", True):
-            continue
-        file_uri = uri(path)
-        baseline = {_key(item) for item in server.diagnostics.get(file_uri, [])}
-        known = server.documents.get(file_uri)
+        # Never raises, as the linter does not: the write it follows has
+        # happened, and must not come back as a failure.
         try:
-            # A server still starting is not waited on past what the write
-            # waits for anyway; the linter takes the file this time.
-            server, file_uri, before = sync(path, float(config.LSP_DIAGNOSTICS_WAIT))
-        except LSPError:
+            server = server_for(path)
+            if server is None or not server.spec.get("diagnostics", True):
+                continue
+            wait = float(config.LSP_DIAGNOSTICS_WAIT)
+            deadline = time.monotonic() + wait
+            file_uri = uri(path)
+            baseline = {_key(item) for item in server.diagnostics.get(file_uri, [])}
+            known = server.documents.get(file_uri)
+            try:
+                # A server still starting is not waited on past what the write
+                # waits for anyway; the linter takes the file this time.
+                server, file_uri, before = sync(path, wait)
+            except LSPError:
+                continue
+            handled.append(path)
+            if known is not None and server.documents.get(file_uri) == known:
+                continue                        # nothing sent, so nothing new to hear
+            published = server.settle(file_uri, before, deadline)
+            if server._busy or not published:
+                # Still checking - rust-analyzer indexes before its first cargo
+                # check. What it finds is told after the reply's calls (`late`).
+                with _late_lock:
+                    _late.append((server, path, file_uri, before, baseline,
+                                  server.documents.get(file_uri)))
+                continue
+            new = _new(server, file_uri, baseline)
+            if new:
+                found.append((path, new))
+        except Exception:
             continue
-        handled.append(path)
-        if known is not None and server.documents.get(file_uri) == known:
-            continue                        # nothing sent, so nothing new to hear
-        if not server.published(file_uri, before, float(config.LSP_DIAGNOSTICS_WAIT)):
+    return _report(found), handled
+
+
+def _new(server, file_uri: str, baseline: set) -> list:
+    return [item for item in server.diagnostics.get(file_uri, [])
+            if (item.get("severity") or 1) in _SEVERITY and _key(item) not in baseline]
+
+
+def late(wait: float) -> str:
+    """New diagnostics for writes whose server had not finished when the write
+    stopped waiting, waited for up to `wait` more in all; "" when none. Each
+    write is told once. A file changed again since is left to that change."""
+    with _late_lock:
+        waiting, _late[:] = list(_late), []
+    deadline = time.monotonic() + wait
+    found = []
+    for server, path, file_uri, before, baseline, sent in waiting:
+        try:
+            if server.documents.get(file_uri) != sent:
+                continue
+            server.settle(file_uri, before, deadline)
+            new = _new(server, file_uri, baseline)
+            if new:
+                found.append((path, new))
+        except Exception:
             continue
-        # Many servers publish twice - syntax first, types after.
-        server.published(file_uri, server.seq, 0.3)
-        new = [item for item in server.diagnostics.get(file_uri, [])
-               if (item.get("severity") or 1) in _SEVERITY and _key(item) not in baseline]
-        if new:
-            found.append((path, new))
+    return _report(found)
+
+
+def _report(found: list) -> str:
+    from aetheris import config
     if not found:
-        return "", handled
+        return ""
     lines = []
     for path, items in found:
         for item in items:
@@ -639,7 +751,7 @@ def after_write(written: list) -> tuple:
         text = text[:limit] + "\n...[more diagnostics cut]"
     count = sum(len(items) for _, items in found)
     return (f"[Diagnostics] Found {count} new diagnostic issues in {len(found)} files. "
-            "Fix them before going on:\n" + text), handled
+            "Fix them before going on:\n" + text)
 
 
 # ------------------------------------------------------------- the lsp tool
@@ -743,7 +855,8 @@ def _items(items: list, key: str = "") -> str:
     return _capped(lines)
 
 
-def operate(operation: str, path: str, line: int, character: int, query: str = "") -> str:
+def operate(operation: str, path: str, line: int, character: int, query: str = "",
+            cancel=None) -> str:
     """What the `lsp` tool answers: the server's result, as text for the model."""
     if operation not in OPERATIONS:
         return f"[Error] Unknown operation '{operation}'. Use one of: {', '.join(OPERATIONS)}."
@@ -757,19 +870,19 @@ def operate(operation: str, path: str, line: int, character: int, query: str = "
         document = {"textDocument": {"uri": file_uri},
                     "position": position(path, line, character)}
         if operation == "workspaceSymbol":
-            result = server.request("workspace/symbol", {"query": query})
+            result = server.request("workspace/symbol", {"query": query}, cancel)
         elif operation == "documentSymbol":
-            result = server.request(OPERATIONS[operation], {"textDocument": {"uri": file_uri}})
+            result = server.request(OPERATIONS[operation], {"textDocument": {"uri": file_uri}}, cancel)
         elif operation == "findReferences":
             result = server.request(OPERATIONS[operation],
-                                    {**document, "context": {"includeDeclaration": True}})
+                                    {**document, "context": {"includeDeclaration": True}}, cancel)
         elif operation in ("incomingCalls", "outgoingCalls"):
-            prepared = server.request("textDocument/prepareCallHierarchy", document)
+            prepared = server.request("textDocument/prepareCallHierarchy", document, cancel)
             if not prepared:
                 return "[Found] No function or method at that position."
-            result = server.request(OPERATIONS[operation], {"item": prepared[0]})
+            result = server.request(OPERATIONS[operation], {"item": prepared[0]}, cancel)
         else:
-            result = server.request(OPERATIONS[operation], document)
+            result = server.request(OPERATIONS[operation], document, cancel)
     except LSPError as error:
         return f"[Error] {error}"
     if operation == "hover":

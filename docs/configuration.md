@@ -77,7 +77,7 @@ The settings worth knowing:
 | `LINT_ON_EDIT` | `True` | Lint each `.py` file a tool writes (ruff, else pyright, else a syntax check) and return the problems with the result |
 | `LINT_TIMEOUT` | 15 | Seconds one linter run gets |
 | `LINT_OUTPUT_CHARS` | 1500 | How much of the diagnostics the model is shown |
-| `LSP_DIAGNOSTICS_WAIT` | 3.0 | Seconds a write waits for a plugin's language server to report on the file. See [skills-and-mcp.md](skills-and-mcp.md#language-servers) |
+| `LSP_DIAGNOSTICS_WAIT` | 3.0 | Seconds a write waits for a plugin's language server to report on the file; what comes later is waited for this long again once the reply's tool calls are done. See [skills-and-mcp.md](skills-and-mcp.md#language-servers) |
 | `SANDBOX` | `False` | Run what the model starts (`run_cmd`, `run_python`, auto-verify) in an OS sandbox: readable everywhere, writable only in the project, `/add-dir` directories and a scratch dir. With the tool missing the command is refused. See [running-commands.md](running-commands.md#sandbox) |
 | `SANDBOX_NETWORK` | `False` | Let a sandboxed command use the network. Off blocks it on Linux and macOS; Windows cannot block it either way |
 | `HOOKS_ENABLED` | `True` | Run the hooks in `~/.aetheris/hooks.json` and a trusted `.hooks.json` |

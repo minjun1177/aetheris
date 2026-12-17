@@ -118,7 +118,7 @@ def _detail(arguments) -> str:
 
 # Calls that move to the background after a while, or on Ctrl+B
 # (`background.run_or_move`, and `run_cmd`'s own wait) - and every `mcp__` one.
-MOVABLE = {"run_cmd", "search_web", "get_url", "call_api"}
+MOVABLE = {"run_cmd", "search_web", "get_url", "call_api", "lsp"}
 HINT = "· Ctrl+B to background"
 
 
