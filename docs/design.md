@@ -44,6 +44,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_deepthink.py`**: Stage sequencing, both early stops, the repeat pass and its ceiling, and that the planning stages really cannot edit.
 - **`tests/test_git_ops.py`**: Auto-commit and undo against real repositories - including that undo refuses when it would destroy something.
 - **`tests/test_checkpoint.py`**: `/undo` outside git - snapshots under `~/.aetheris/checkpoints`, and the refusal to overwrite a file changed since.
+- **`tests/test_lsp.py`**: Plugins' language servers against a scripted one (`tests/fakes/fake_lsp.py`) - Claude Code's `lspServers` format and its validation, placeholders, no provider keys, timeouts, crashes and restarts, new-only diagnostics after an edit with the linter kept for everything else, the nine `lsp` operations, and that nothing starts before the plugin is trusted.
 - **`tests/test_diagnostics.py`**: A broken file written through dispatch comes back with the linter output; a clean one, or one with no linter, does not.
 - **`tests/test_hunks.py`**: The diff shown at the approval prompt, split into hunks, and a change written with only the hunks the person kept.
 - **`tests/test_notebook.py`**: Reading, replacing, inserting and deleting notebook cells through dispatch, stale outputs cleared, `/undo`, and the outside-the-project guard.

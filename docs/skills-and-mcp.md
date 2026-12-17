@@ -95,7 +95,18 @@ most serious first, and change nothing.
 
 ## Plugins
 
-A plugin is a folder with `.claude-plugin/plugin.json` (`name`, `version`) and, optionally, `skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Each of those is added after your own: skills, commands, agents, hooks and MCP servers work as if they were in the usual places. `hooks` and `mcpServers` in `plugin.json` may name more `.json` files inside the plugin's folder, read along with the default ones as Claude Code does; an inline object or an `.mcpb` bundle there is not read, and `/plugin` and the trust screen say so. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder in its hook commands and MCP configs. A plugin command whose name is already taken is called `/<plugin>:<command>`.
+A plugin is a folder with `.claude-plugin/plugin.json` (`name`, `version`) and, optionally, `skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Each of those is added after your own: skills, commands, agents, hooks and MCP servers work as if they were in the usual places. `hooks` and `mcpServers` in `plugin.json` may name more `.json` files inside the plugin's folder, read along with the default ones as Claude Code does; an inline object or an `.mcpb` bundle there is not read, and `/plugin` and the trust screen say so. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder in its hook commands and MCP configs. A plugin command whose name is already taken is called `/<plugin>:<command>`. A Claude Code plugin installed without a `plugin.json` - all of Claude Code's own `*-lsp` plugins - has its marketplace entry as its manifest, as in Claude Code; that `marketplace.json` is then protected from tools like the plugin's folder.
+
+### Language servers
+
+A plugin may declare language servers in Claude Code's format - `.lsp.json` at its root, or `lspServers` in `plugin.json` as a `.json` path, an inline map or an array of either (all of Claude Code's own `*-lsp` plugins use an inline map). `.lsp.json` is read first, then each entry in order, and a later server of the same name replaces an earlier one. Each server is checked as Claude Code checks it: `command` and `extensionToLanguage` are required, and a field it does not know fails that server, which `/plugin` shows as a problem. `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` (a folder under `~/.aetheris/plugin-data/`) and `${CLAUDE_PROJECT_DIR}` are filled in `command`, `args`, `env` and `workspaceFolder`, and set in the server's environment; the provider API keys are not.
+
+A server starts the first time a tool writes a file with one of its extensions, or `lsp` is called on one, from `PATH` - you install the binary. A missing one shows in `/plugin <name>` as `Executable not found in $PATH: "<binary>"` and is tried again on the next such file. Then:
+
+- **After each edit** the errors and warnings the server reports that were not there before come back with the tool's result, as `[Diagnostics] Found N new diagnostic issues in M files`. A write waits up to `LSP_DIAGNOSTICS_WAIT` seconds for them. Files no server handles, and files whose server will not start, get the linter as before; `"diagnostics": false` in a server's config turns this off for it.
+- **The `lsp` tool** looks symbols up through the server ([tools.md](tools.md)).
+
+`requestTimeout` (default 60 s), `startupTimeout`, `restartOnCrash` (default on), `maxRestarts` (default 3) and `shutdownTimeout` work as in Claude Code, except that on quit a server without `shutdownTimeout` gets 5 seconds rather than 60. Two plugins claiming one extension: the first keeps it, and `/plugin` names the other as shadowed. `socket` transport is accepted and run over stdio, as Claude Code does.
 
 Two sources:
 

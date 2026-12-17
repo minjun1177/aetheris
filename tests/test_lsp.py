@@ -485,6 +485,61 @@ for plugin in active:
     trust.remember_plugin(plugin.key, True)
 lsp.shutdown()
 
+print("/plugin and the trust screen")
+from aetheris import app  # noqa: E402
+rows = app._plugin_rows(nav)
+check("the trust rows show the server's command",
+      ("runs nav", " ".join([nav_spec["command"]] + nav_spec["args"])) in rows, str(rows))
+check("and that it provides lsp", ("provides", "lsp") in rows, str(rows))
+bad = plugin_with("badlsp", {"lspServers": {"srv": {**GO, "color": 1}}})
+check("an invalid server is shown as a problem",
+      any(label == "problem" and "color" in value for label, value in app._plugin_rows(bad)),
+      str(app._plugin_rows(bad)))
+_, shown = quiet(app._print_plugin, broken)
+check("the detail view shows a server that did not start",
+      "nobin" in shown and "Executable not found" in shown, shown)
+_, shown = quiet(app._print_plugin, other)
+check("the shadowed plugin's view names the conflict", "shadowed by fakes/fake" in shown, shown)
+
+print("marketplace entries")
+# Claude Code's own *-lsp plugins install a folder with no plugin.json: the
+# marketplace entry ("strict": false) is the whole manifest.
+MARKET = os.path.join(HOME, ".claude", "plugins", "marketplaces", "mk")
+CACHE = os.path.join(HOME, ".claude", "plugins", "cache", "mk")
+rk_spec, rk_log = fake_spec()
+rk_spec["extensionToLanguage"] = {".rk": "rk"}
+entry_file = write(os.path.join(MARKET, ".claude-plugin", "marketplace.json"), json.dumps({
+    "name": "mk", "plugins": [
+        {"name": "rlsp", "version": "1.0.0", "source": "./plugins/rlsp", "strict": False,
+         "lspServers": {"rk": rk_spec}},
+        {"name": "ownmanifest", "version": "1.0.0", "source": "./plugins/own",
+         "lspServers": {"ignored": {**GO, "extensionToLanguage": {".ig": "ig"}}}}]}))
+write(os.path.join(HOME, ".claude", "plugins", "known_marketplaces.json"),
+      json.dumps({"mk": {"installLocation": MARKET}}))
+write(os.path.join(CACHE, "rlsp", "1.0.0", "README.md"), "no manifest here\n")
+write(os.path.join(CACHE, "own", "1.0.0", ".claude-plugin", "plugin.json"),
+      json.dumps({"name": "ownmanifest", "version": "1.0.0"}))
+write(os.path.join(HOME, ".claude", "plugins", "installed_plugins.json"), json.dumps({
+    "version": 2, "plugins": {
+        "rlsp@mk": [{"scope": "user", "installPath": os.path.join(CACHE, "rlsp", "1.0.0"),
+                     "version": "1.0.0"}],
+        "ownmanifest@mk": [{"scope": "user", "installPath": os.path.join(CACHE, "own", "1.0.0"),
+                            "version": "1.0.0"}]}}))
+write(os.path.join(HOME, ".claude", "settings.json"), json.dumps({"enabledPlugins": {
+    "rlsp@mk": True, "ownmanifest@mk": True}}))
+found = {p.name: p for p in plugins.discover()}
+check("a plugin without plugin.json takes its marketplace entry as manifest",
+      "rlsp" in found and plugins.lsp_servers(found["rlsp"])[0].get("rk") == rk_spec,
+      str(found.get("rlsp")))
+check("and says where the manifest came from",
+      os.path.realpath(found["rlsp"].manifest_file) == os.path.realpath(entry_file))
+check("a plugin with its own plugin.json ignores the entry's lspServers",
+      plugins.lsp_servers(found["ownmanifest"])[0] == {})
+trust.remember_plugin(found["rlsp"].key, True)
+check("trusted, its server is configured", lsp.configured().get(".rk", ("", ""))[:2] == ("rlsp", "rk"))
+check("and its marketplace entry is refused to tools",
+      tools._writes_harness_control("write_file", {"filepath": entry_file})[0] != "")
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)

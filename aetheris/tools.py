@@ -3977,6 +3977,8 @@ def _writes_harness_control(function_name: str, arguments: dict) -> tuple:
     for plugin in plugins.active():
         try:
             folders.append(_canonical(plugin.root))
+            if plugin.manifest_file:        # its marketplace entry is its plugin.json
+                controls[_canonical(plugin.manifest_file)] = "trusted plugin files"
         except (OSError, ValueError):
             continue
     for path in targets:

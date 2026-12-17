@@ -38,6 +38,7 @@ class Plugin:
     enabled: bool = True        # Claude Code's switch; a local plugin is always enabled
     problem: str = ""
     manifest: dict = field(default_factory=dict, repr=False)
+    manifest_file: str = ""     # a marketplace.json, when the manifest came from there
 
     @property
     def key(self) -> str:
@@ -85,13 +86,35 @@ def _same(left, right) -> bool:
         == os.path.normcase(os.path.realpath(str(right)))
 
 
-def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "") -> Plugin:
+def _marketplace_entry(key: str) -> tuple[dict, str]:
+    """(the marketplace entry for an installed `name@marketplace`, its file), or ({}, "")."""
+    name, _, market = key.partition("@")
+    known = _json(os.path.join(os.path.expanduser("~"), ".claude", "plugins",
+                               "known_marketplaces.json")).get(market)
+    location = known.get("installLocation") if isinstance(known, dict) else None
+    if not isinstance(location, str):
+        return {}, ""
+    path = os.path.join(location, ".claude-plugin", "marketplace.json")
+    listed = _json(path).get("plugins")
+    for entry in listed if isinstance(listed, list) else ():
+        if isinstance(entry, dict) and entry.get("name") == name:
+            return entry, path
+    return {}, ""
+
+
+def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "",
+           key: str = "") -> Plugin:
     manifest = _manifest(root) if os.path.isdir(root) else {}
+    manifest_file = ""
+    if not manifest and key and os.path.isdir(root):
+        # Claude Code: a plugin folder with no plugin.json has its marketplace
+        # entry as its manifest - how all of its own *-lsp plugins are built.
+        manifest, manifest_file = _marketplace_entry(key)
     version = str(manifest.get("version") or fallback or "0")
     problem = "" if os.path.isdir(root) else f"{root} is not there"
     # Both are printed on the trust screen, and both come from the plugin.
     return Plugin(config.visible(str(name)), config.visible(version), root, source,
-                  enabled, problem, manifest)
+                  enabled, problem, manifest, manifest_file)
 
 
 _cache: dict = {}
@@ -125,7 +148,8 @@ def discover() -> list[Plugin]:
     found = _discover()
     watched = [(path, _stamp(path)) for plugin in found
                for path in (plugin.root, os.path.join(plugin.root, ".claude-plugin", "plugin.json"),
-                            os.path.join(plugin.root, "plugin.json"))]
+                            os.path.join(plugin.root, "plugin.json"))
+               + ((plugin.manifest_file,) if plugin.manifest_file else ())]
     _cache.update(key=key, found=list(found), watched=watched)
     return found
 
@@ -145,7 +169,8 @@ def _discover() -> list[Plugin]:
                                                                      os.getcwd()):
                     continue
                 found.append(_build(str(key).split("@")[0], entry["installPath"], "claude",
-                                    enabled.get(str(key), False), str(entry.get("version") or "")))
+                                    enabled.get(str(key), False), str(entry.get("version") or ""),
+                                    str(key)))
                 break
     listed = _json(local_file()).get("local")
     for path in listed if isinstance(listed, list) else ():

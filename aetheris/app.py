@@ -1074,6 +1074,10 @@ def _plugin_rows(plugin) -> list:
         rows += hooks.summary(hooks_file)[1:]
     for mcp_file in plugins.files(plugin, "mcp"):
         rows += _trust_rows("MCP servers", mcp_file, plugin=True)[1:]
+    servers, problems = plugins.lsp_servers(plugin)
+    for name, spec in servers.items():
+        rows.append((f"runs {name}", " ".join([spec["command"]] + list(spec.get("args") or []))))
+    rows += [("problem", text) for text in problems]
     rows.append(("provides", ", ".join(plugins.contributes(plugin)) or "nothing"))
     rows += [("not used here", text) for text in plugins.unsupported(plugin)]
     return _visible_rows(rows)
@@ -1087,8 +1091,8 @@ def _ask_plugin(plugin) -> bool:
     rows = _plugin_rows(plugin)
     for label, value in rows:
         print(_trust_row(label, value))
-    print(f"  {S.MUTED}Trusting it runs its hooks and starts its MCP servers, as you, and "
-          f"adds its skills, commands and agents.{S.R}")
+    print(f"  {S.MUTED}Trusting it runs its hooks and starts its MCP and language servers, "
+          f"as you, and adds its skills, commands and agents.{S.R}")
     try:
         answer = tui.ask_the_driver(
             f"Use plugin {plugin.name}?", rows[:2], [("y", "Use it"), ("n", "Do not use it")],
@@ -1135,6 +1139,13 @@ def _print_plugin(plugin) -> None:
     if plugin.problem:
         print(f"  {S.ERR}✗ {plugin.problem}{S.R}")
     for label, value in _plugin_rows(plugin)[1:]:
+        print(_trust_row(label, value))
+    from aetheris import lsp
+    rows = [(f"lsp {name}", f"{extensions} · {state}")
+            for owner, name, extensions, state in lsp.status() if owner == plugin.name]
+    rows += [("lsp conflict", text) for text in lsp.conflicts()
+             if f" {plugin.name}/" in f" {text}"]
+    for label, value in _visible_rows(rows):
         print(_trust_row(label, value))
 
 

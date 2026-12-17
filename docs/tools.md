@@ -4,7 +4,7 @@
 
 ## Tool Capabilities
 
-The client equips the model with 48 tools. They are listed in one table in
+The client equips the model with 49 tools. They are listed in one table in
 `toolspec.py`, from which both the system prompt and the dispatcher are
 generated - so this list cannot quietly drift from what actually runs.
 
@@ -335,6 +335,7 @@ Present whenever more than one harness is running in the same project (see The A
 - `get_code_skeleton`: Return a JSON outline of a source file's structure via Tree-sitter.
 - `find_symbol`: Find where a function, class or method is defined anywhere in the project, with its signature and the class it is in, from a Tree-sitter symbol table kept per file and refreshed only when a file changes. `references=true` also lists where the name is used as an identifier, leaving out comments and strings. A first question in a very large repository answers from what it indexed in 20 seconds and says so; the next carries on from there. Symlinks out of the project are skipped. Needs `aetheris[ast]`.
 - `query_ast_node`: Search a source file for Tree-sitter S-expression patterns.
+- `lsp`: Look code up through a plugin's language server, as Claude Code's `LSP` tool does: `goToDefinition`, `findReferences`, `hover`, `documentSymbol`, `workspaceSymbol` (needs `query`), `goToImplementation`, `prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`. `line` and `character` are 1-based. Read-only, and offered only while a trusted plugin declares a language server - see [skills-and-mcp.md](skills-and-mcp.md#language-servers).
 - `spawn_agent`: Hire a second model for one self-contained job. See below.
 
 ### Sub-agents
