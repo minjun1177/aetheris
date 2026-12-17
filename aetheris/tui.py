@@ -1217,11 +1217,18 @@ def watch_move_key(on_ctrl_b):
 
         def watch():
             while not done.is_set():
+                # wait without the lock, so a question can take it at any moment
+                try:
+                    if not select.select([fd], [], [], 0.1)[0]:
+                        continue
+                except OSError:
+                    return
                 if not _ASKING.acquire(blocking=False):
                     done.wait(0.1)
                     continue
                 try:
-                    ready = select.select([fd], [], [], 0.1)[0]
+                    # a question may have read the keys since the wait ended
+                    ready = select.select([fd], [], [], 0)[0]
                     data = os.read(fd, 1024) if ready else b""
                 except OSError:
                     return

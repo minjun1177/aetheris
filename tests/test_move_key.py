@@ -66,6 +66,14 @@ if os.name != "nt" and hasattr(os, "openpty"):
         finally:
             sys.stdout = real_out
         tui.take_steered()
+        worst = 0.0
+        for _ in range(10):
+            started = time.time()
+            with tui._ASKING:
+                worst = max(worst, time.time() - started)
+            time.sleep(0.03)
+        check("a question takes the keys at once, not after the watcher's next wait",
+              worst < 0.05, f"{worst:.2f}s")
         asking, release = threading.Event(), threading.Event()
 
         def ask():
@@ -83,7 +91,11 @@ if os.name != "nt" and hasattr(os, "openpty"):
               str(pressed))
     finally:
         stop()
-    check("stopped, the terminal is as it was", termios.tcgetattr(slave) == before)
+    after = termios.tcgetattr(slave)
+    # BSD kernels (macOS) set PENDIN themselves on the way back to canonical mode
+    after[3] &= ~getattr(termios, "PENDIN", 0)
+    before[3] &= ~getattr(termios, "PENDIN", 0)
+    check("stopped, the terminal is as it was", after == before, f"{after} != {before}")
     os.write(master, b"\x02")
     time.sleep(0.3)
     check("and nothing is read any more", pressed == [1, 1])
