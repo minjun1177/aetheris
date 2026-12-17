@@ -219,7 +219,7 @@ check("an existing part is asked about, and no keeps it", "false" in kept and le
 check("a folder is merged file by file: what was there stays, what is new arrives",
       os.path.isfile(os.path.join(HOME, "skills", "mine", "SKILL.md"))
       and os.path.isfile(os.path.join(HOME, "skills", "review", "SKILL.md")))
-ask, asked = scripted("y")
+ask, asked = scripted("y", "y")
 transfer.import_(ask, chosen_from(moving, "settings"), moving)
 with open(os.path.join(HOME, "settings.json"), encoding="utf-8") as handle:
     check("yes replaces it", "true" in handle.read())
@@ -278,8 +278,34 @@ except ValueError as error:
 transfer.MAX_RESTORE_BYTES = real_cap
 check("an archive that unpacks larger than the limit is refused", capped)
 
+print("\n--- /restore: settings and permissions decide what runs unasked ---")
+empty_home()
+make("settings.json", '{"AUTO_ALLOW": true}')
+make("permissions.json", '{"allow": ["run_cmd(*)"]}')
+make("mcp-oauth.json", '{"token": "new"}')
+approving = os.path.join(WORK, "approving.zip")
+transfer.write(approving, ["settings", "permissions", "mcp_tokens"])
+empty_home()
+for key, file in (("settings", "settings.json"), ("permissions", "permissions.json")):
+    ask, asked = scripted("n")
+    check(f"{key} is warned about like a part that runs code",
+          transfer.import_(ask, chosen_from(approving, key), approving) == []
+          and len(asked) == 1 and not os.path.exists(os.path.join(HOME, file)), str(asked))
+make("settings.json", '{"VIM_MODE": false}')
+ask, asked = scripted("y", "n")
+check("a part whose files were all kept is not called restored",
+      transfer.import_(ask, chosen_from(approving, "settings"), approving) == [], str(asked))
+if os.name != "nt":
+    make("mcp-oauth.json", '{"token": "old"}')
+    os.chmod(os.path.join(HOME, "mcp-oauth.json"), 0o644)
+    transfer.import_(scripted("y")[0], chosen_from(approving, "mcp_tokens"), approving)
+    mode = stat.S_IMODE(os.stat(os.path.join(HOME, "mcp-oauth.json")).st_mode)
+    check("a token restored over a file anyone can read is owner-only after all",
+          mode == 0o600, oct(mode))
+
 print("\n--- the /restore command ---")
 empty_home()
+real_ask, app.connect._ask = app.connect._ask, lambda question: "y"
 picker.checklist = lambda question, labels, descriptions=None, **k: [0]
 printed, real_out = io.StringIO(), sys.stdout
 sys.stdout = printed
@@ -291,6 +317,7 @@ try:
 finally:
     sys.stdout = real_out
     picker.checklist = real_checklist
+    app.connect._ask = real_ask
 said = printed.getvalue()
 check("/restore <file> brings the chosen part in and says a restart applies it",
       os.path.isfile(os.path.join(HOME, "settings.json")) and "restart" in said.lower(), said)

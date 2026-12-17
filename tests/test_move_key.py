@@ -95,7 +95,8 @@ if os.name != "nt" and hasattr(os, "openpty"):
     # BSD kernels (macOS) set PENDIN themselves on the way back to canonical mode
     after[3] &= ~getattr(termios, "PENDIN", 0)
     before[3] &= ~getattr(termios, "PENDIN", 0)
-    check("stopped, the terminal is as it was", after == before, f"{after} != {before}")
+    check("stopped, the terminal is as it was", after == before,
+      "" if after == before else f"{after} != {before}")
     os.write(master, b"\x02")
     time.sleep(0.3)
     check("and nothing is read any more", pressed == [1, 1])

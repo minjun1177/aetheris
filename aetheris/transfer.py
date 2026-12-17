@@ -46,9 +46,11 @@ BY_KEY = {part.key: part for part in PARTS}
 KEYS_FILE = "api-keys.json"
 # Parts whose contents run programs here, or decide where a key is sent: hooks,
 # MCP servers, skills, commands and plugins start things; a provider's address
-# is where its key goes. Restoring one from somebody else's archive is handing
-# them this machine, so it is said first.
-RUNS_CODE = ("providers", "mcp", "hooks", "skills", "commands", "plugins")
+# is where its key goes; settings (AUTO_ALLOW) and permission rules let calls
+# run unasked. Restoring one from somebody else's archive is handing them this
+# machine, so it is said first.
+RUNS_CODE = ("settings", "providers", "mcp", "permissions", "hooks", "skills", "commands",
+             "plugins")
 MAX_RESTORE_BYTES = 4 * 1024 ** 3     # unpacked: a backup is never near this; a zip bomb is
 MANIFEST = "manifest.json"
 
@@ -220,6 +222,8 @@ def _write_file(target: str, data: bytes, secret: bool) -> None:
     os.makedirs(os.path.dirname(target), exist_ok=True)
     mode = 0o600 if secret else 0o644
     descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    if secret and hasattr(os, "fchmod"):
+        os.fchmod(descriptor, mode)     # a file already there kept its own mode
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(data)
 
@@ -291,8 +295,9 @@ def import_(ask, choose, path: str) -> list:
     names = _members(path)
     risky = [BY_KEY[key].label for key in keys if key in RUNS_CODE]
     if risky and not _yes(ask(
-            f"  {S.WARN}⚠ {', '.join(risky)} run programs or decide where your keys go on "
-            f"this machine - only restore a backup you made yourself. Go on? (y/N) ›{S.R} ")):
+            f"  {S.WARN}⚠ {', '.join(risky)} run programs, approve calls for you or decide "
+            f"where your keys go on this machine - only restore a backup you made "
+            f"yourself. Go on? (y/N) ›{S.R} ")):
         print(f"  {S.GRAY}Nothing was restored.{S.R}\n")
         return []
     paths.ensure_home()
@@ -316,9 +321,12 @@ def import_(ask, choose, path: str) -> list:
             replace = not there or _yes(ask(f"  {S.WARN}Replace your {part.label.lower()} "
                                             f"({len(there)} file{'s' if len(there) != 1 else ''}"
                                             f" already here)? (y/N) ›{S.R} "))
+            wrote = False
             for name in entries:
                 if name in there and not replace:
                     continue
                 _write_file(paths.state(*name.split("/")), archive.read(name), part.secret)
-            done.append(key)
+                wrote = True
+            if wrote:
+                done.append(key)
     return [key for key in keys if key in done]
