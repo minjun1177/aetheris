@@ -36,13 +36,14 @@ own, and out to a package of its own only when someone needs it there.
 
 - **Language servers from plugins.** A plugin that declares `lspServers`
   (Claude Code's format - `.lsp.json`, or inline in `plugin.json` as all of
-  Claude Code's `*-lsp` plugins do) now works here as it does there: after an
-  edit, the new errors and warnings its server reports come back with the
-  result, and the model gets a read-only `lsp` tool for definitions,
-  references, hover, symbols and call hierarchy. The server starts the first
+  Claude Code's `*-lsp` plugins do) now works here as it does there, checked
+  side by side against Claude Code on rust-analyzer: an edit is not held up,
+  and the new issues its server finds - in other files too, marked
+  `(elsewhere)` - reach the model before its next request in Claude Code's
+  words; the model gets a read-only `lsp` tool for definitions, references,
+  hover, symbols and call hierarchy, answering as Claude Code's does. The server starts the first
   time it is needed; `/plugin` shows whether it runs, or why not. Files no
-  server handles keep the linter. Checked against rust-analyzer, whose first
-  `cargo check` after a cold start reaches the model at the end of the reply.
+  server handles keep the linter.
 - **Moving to another PC: `/backup` and `/restore`.** Choose which parts of
   `~/.aetheris` go - settings, providers and models, API keys, MCP servers
   and login tokens, permissions, hooks, memory, skills, commands, plugins,

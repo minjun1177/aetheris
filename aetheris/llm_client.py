@@ -1463,14 +1463,14 @@ async def chat_turn(messages: list[dict]) -> str:
         if stop_after_tools:
             return stored
 
-        # A language server still checking when a write stopped waiting for it
-        # - rust-analyzer indexing before its first cargo check - is given a
-        # little longer now, with every call of the reply done.
+        # What the language servers found in this reply's writes, before the
+        # model's next request - as Claude Code hands it over - waited for up
+        # to LSP_DIAGNOSTICS_WAIT now that every call of the reply has run.
         from aetheris import lsp
-        later = lsp.late(float(config.LSP_DIAGNOSTICS_WAIT))
-        if later:
-            print(f"  {S.WARN}⚠ the language server found problems{S.R}")
-            messages.append({"role": "user", "content": later})
+        found, summary = lsp.late(float(config.LSP_DIAGNOSTICS_WAIT))
+        if found:
+            print(f"  {S.WARN}⚠ {summary}{S.R}")
+            messages.append({"role": "user", "content": found})
 
         # Every tool call in this reply has run, so the files are in the state
         # the model meant to leave them in. Now the project's own check gets to

@@ -4304,13 +4304,11 @@ def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
             if note:
                 result = f"{result}\n{note}"
     # After the hooks, so a formatter's fixes are not reported as problems. A
-    # plugin's language server checks the files it handles; the linter the rest,
-    # and any whose server did not start.
+    # plugin's language server takes the files it handles - what it finds
+    # reaches the model before its next request, as in Claude Code (lsp.late) -
+    # and the linter the rest, and any whose server cannot start.
     from aetheris import lsp
-    served, handled = lsp.after_write(written)
-    if served and isinstance(result, str):
-        print(f"  {S.WARN}⚠ the language server found problems{S.R}")
-        result = f"{result}\n{served}"
+    handled = lsp.after_write(written)
     linted = diagnostics.check([path for path in written if path not in handled])
     if linted and isinstance(result, str):
         print(f"  {S.WARN}⚠ the linter found problems{S.R}")

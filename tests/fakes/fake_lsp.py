@@ -4,7 +4,9 @@ Content-Length framing, as a real server. Every message received is appended,
 one JSON per line, to the file named by `--log`, so a test can see what the
 client sent. Answers come from `--script` (JSON): `diagnostics` maps a file's
 basename to the list published on didOpen/didChange; every other request
-method maps to its result (default null).
+method maps to its result (default null). `also` maps a basename to a list
+published for that file, in the same folder, whenever any file is opened or
+changed - a change that breaks another file.
 
     python tests/fakes/fake_lsp.py --log calls.jsonl --script s.json
 
@@ -81,6 +83,10 @@ def publish(uri: str) -> None:
         time.sleep(opts.progress_publish)
     send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
           "params": {"uri": uri, "diagnostics": found}})
+    folder = uri.rsplit("/", 1)[0]
+    for other, items in script.get("also", {}).items():
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+              "params": {"uri": f"{folder}/{other}", "diagnostics": items}})
     if opts.progress_publish:
         send({"jsonrpc": "2.0", "method": "$/progress",
               "params": {"token": "check", "value": {"kind": "end"}}})

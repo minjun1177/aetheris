@@ -5070,6 +5070,13 @@ async def main(resume_id: str = "") -> None:
         if arrived:
             messages.append({"role": "user", "content": arrived})
             print(f"  {S.MUTED}↪ passed the channel messages to the model{S.R}")
+        # What a language server found after the last reply ended - a cold
+        # start's first check - before the model reads the line, unwaited.
+        from aetheris import lsp
+        found, summary = lsp.late(0)
+        if found:
+            messages.append({"role": "user", "content": found})
+            print(f"  {S.MUTED}↪ {summary}; passed them to the model{S.R}")
         # Background commands that ended while nobody was asking: the model
         # started them, so it hears how they went before it reads the line.
         ended = background.take_finished()

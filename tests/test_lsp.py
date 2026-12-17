@@ -152,6 +152,14 @@ def methods(log):
     return [c.get("method") for c in calls(log)]
 
 
+def logged(log, method, count=1, seconds=3.0):
+    """The fake writes its log when it reads a message, a moment after it is sent."""
+    until = time.monotonic() + seconds
+    while methods(log).count(method) < count and time.monotonic() < until:
+        time.sleep(0.02)
+    return methods(log).count(method) >= count
+
+
 PLUGIN_ROOT = tempfile.mkdtemp(prefix="lsp-root-")
 resolved = lsp.resolve({"command": "${CLAUDE_PLUGIN_ROOT}/bin/srv",
                         "args": ["--data", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"],
@@ -297,6 +305,7 @@ check("server_for gives one shared server", lsp.server_for("a.fk") is lsp.server
 write(os.path.join(PROJECT, "a.fk"), "one\n")
 server, file_uri, before = lsp.sync(os.path.join(PROJECT, "a.fk"))
 lsp.sync(os.path.join(PROJECT, "a.fk"))
+logged(MAIN_LOG, "textDocument/didSave")
 opened = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didOpen"]
 check("the first sync opens the file once", len(opened) == 1
       and opened[0]["params"]["textDocument"] == {"uri": file_uri, "languageId": "fake",
@@ -305,6 +314,7 @@ check("an unchanged file sends no change",
       "textDocument/didChange" not in methods(MAIN_LOG), str(methods(MAIN_LOG)))
 write(os.path.join(PROJECT, "a.fk"), "two\n")
 lsp.sync(os.path.join(PROJECT, "a.fk"))
+logged(MAIN_LOG, "textDocument/didSave", 2)
 changed = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didChange"]
 check("a changed file sends the full text as version 2", len(changed) == 1
       and changed[0]["params"]["textDocument"]["version"] == 2
@@ -346,7 +356,10 @@ ERROR = {"range": {"start": {"line": 2, "character": 4}, "end": {"line": 2, "cha
          "severity": 1, "message": "undefined: x", "source": "fake", "code": "E1"}
 HINT = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
         "severity": 3, "message": "a hint"}
-diag_spec, diag_log = fake_spec(script={"diagnostics": {"bad.dg": [ERROR, HINT]}})
+UNUSED = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+          "severity": 4, "message": "unused import", "source": "fake"}
+diag_spec, diag_log = fake_spec(script={"diagnostics": {"bad.dg": [ERROR, HINT]},
+                                        "also": {"other.dg": [UNUSED]}})
 diag_spec["extensionToLanguage"] = {".dg": "dg"}
 quiet_spec, _ = fake_spec()
 quiet_spec.update(extensionToLanguage={".nd": "nd"}, diagnostics=False)
@@ -357,33 +370,42 @@ editing = local_plugin("editing", {"diag": diag_spec, "quiet": quiet_spec, "sile
                                                 "extensionToLanguage": {".py": "python"}}})
 trust.remember_plugin(editing.key, True)
 
+LEAD = ("[Diagnostics] The following diagnostic issues were detected. They are new, except "
+        "that those in a file marked (elsewhere) may have been there before your edits, or your "
+        "edits may have caused them:")
+started = time.monotonic()
 result = tools.dispatch_tool("write_file", {"filepath": "bad.dg", "content": "a\nb\nc x\n"})
-check("a new error comes back with the write",
-      "[Diagnostics] Found 1 new diagnostic issues in 1 files. Fix them before going on:" in result
-      and "bad.dg:3:5: error: undefined: x [fake E1]" in result, result[-400:])
-check("a hint is not reported", "a hint" not in result)
+check("a write is not held up for the server, and carries no diagnostics",
+      "[Diagnostics]" not in result and time.monotonic() - started < 1.5, result[-200:])
 check("the write happened", os.path.isfile("bad.dg"))
-result = tools.dispatch_tool("write_file", {"filepath": "bad.dg", "content": "a\nb\nc x  \n"})
-check("the same error again is not new", "[Diagnostics]" not in result, result[-300:])
-result = tools.dispatch_tool("write_file", {"filepath": "good.dg", "content": "fine\n"})
-check("a clean file gets nothing", "[Diagnostics]" not in result, result[-300:])
+found, summary = lsp.late(3.0)
+check("before the next request the new issues come, in Claude Code's words",
+      found.startswith(LEAD + "\n\nbad.dg:\n") and "  ✘ [Line 3:5] undefined: x [E1] (fake)" in found,
+      found)
+check("every severity, a hint too", "  ℹ [Line 1:1] a hint" in found, found)
+check("an issue in a file that was not edited is marked (elsewhere)",
+      "other.dg (elsewhere):\n  ★ [Line 1:1] unused import (fake)" in found, found)
+check("with a one-line summary", summary == "Found 3 new diagnostic issues in 2 files", summary)
+check("each is told once", lsp.late(0.5) == ("", ""))
+tools.dispatch_tool("write_file", {"filepath": "bad.dg", "content": "a\nb\nc x  \n"})
+check("the same issues again are not new", lsp.late(3.0) == ("", ""))
+tools.dispatch_tool("write_file", {"filepath": "good.dg", "content": "fine\n"})
+check("a clean file brings nothing", lsp.late(3.0)[0] == "")
 
 write(os.path.join(PROJECT, "q.nd"), "x\n")
-text, handled = lsp.after_write([os.path.join(PROJECT, "q.nd")])
-check("diagnostics: false sends nothing back and handles nothing", text == "" and handled == [],
-      f"{text!r} {handled}")
+check("diagnostics: false: the server takes no file",
+      lsp.after_write([os.path.join(PROJECT, "q.nd")]) == [])
 
 result = tools.dispatch_tool("write_file", {"filepath": "broken.py", "content": "def f(:\n"})
 check("a file whose server cannot start still gets the linter",
       "[Diagnostics]" in result and "SyntaxError" in result, result[-300:])
 
-config.LSP_DIAGNOSTICS_WAIT = 0.5
+tools.dispatch_tool("write_file", {"filepath": "s.np", "content": "x\n"})
 started = time.monotonic()
-result = tools.dispatch_tool("write_file", {"filepath": "s.np", "content": "x\n"})
+said = lsp.late(0.5)
 took = time.monotonic() - started
-check("a server that never publishes costs the write a bounded wait",
-      took < 3 and "[Diagnostics]" not in result, f"{took:.2f}s")
-config.LSP_DIAGNOSTICS_WAIT = 3.0
+check("a server that never publishes costs a bounded wait", took < 2 and said == ("", ""),
+      f"{took:.2f}s")
 
 print("lsp tool")
 from aetheris import claudecompat, permissions, toolspec  # noqa: E402
@@ -398,18 +420,21 @@ def where(line, character=0):
 
 
 B_URI = lsp.uri(B_NAV)
-item = {"name": "f", "kind": 12, "uri": B_URI, "range": where(1, 4), "selectionRange": where(1, 4)}
+item = {"name": "f", "kind": 12, "uri": B_URI, "range": where(1, 4), "selectionRange": where(1, 4),
+        "detail": "fn f()"}
 nav_spec, nav_log = fake_spec(script={
     "diagnostics": {},
     "textDocument/definition": {"uri": B_URI, "range": where(0, 6)},
     "textDocument/implementation": [{"uri": B_URI, "range": where(1, 8)}],
-    "textDocument/references": [{"uri": B_URI, "range": where(0)}] * 60,
+    "textDocument/references": [{"uri": B_URI, "range": where(0)}] * 60
+                               + [{"uri": lsp.uri(A_NAV), "range": where(0)}] * 60,
     "textDocument/hover": {"contents": {"kind": "markdown", "value": "**Outer** is a class"}},
     "textDocument/documentSymbol": [{"name": "Outer", "kind": 5, "range": where(0),
                                      "selectionRange": where(0), "children": [
                                          {"name": "inner", "kind": 6, "range": where(1),
-                                          "selectionRange": where(1)}]}],
-    "workspace/symbol": [{"name": "Outer", "kind": 5, "location": {"uri": B_URI, "range": where(0)}}],
+                                          "detail": "fn(self)", "selectionRange": where(1)}]}],
+    "workspace/symbol": [{"name": "Outer", "kind": 5, "containerName": "outer_mod",
+                          "location": {"uri": B_URI, "range": where(0)}}],
     "textDocument/prepareCallHierarchy": [item],
     "callHierarchy/incomingCalls": [{"from": {**item, "name": "caller", "range": where(0),
                                               "selectionRange": where(0)},
@@ -427,32 +452,41 @@ def run(operation, path="a.nav", line=1, character=1, **extra):
 
 
 said = run("goToDefinition", line=1, character=5)
-check("goToDefinition gives the place and its line", "b.nav:1:7" in said and "class Outer:" in said, said)
+check("goToDefinition: Defined in", said == "Defined in b.nav:1:7", said)
 asked = [c for c in calls(nav_log) if c.get("method") == "textDocument/definition"]
 check("with the position converted to 0-based",
       asked and asked[-1]["params"]["position"] == {"line": 0, "character": 4}, str(asked[-1:]))
 check("and the file opened first", "textDocument/didOpen" in methods(nav_log))
 said = run("findReferences")
-check("findReferences is capped at 50", said.count("b.nav:1:1") == 50 and "10 more" in said, said[-200:])
+check("findReferences: grouped by file, files by name", said.startswith(
+    "Found 120 references across 2 files:\n\na.nav:\n  Line 1:1\n"), said[:200])
+check("and capped at 100", "... 20 more" in said and said.count("Line ") == 100, said[-120:])
 asked = [c for c in calls(nav_log) if c.get("method") == "textDocument/references"]
 check("and includes the declaration", asked[-1]["params"]["context"] == {"includeDeclaration": True})
-check("hover gives the text", "**Outer** is a class" in run("hover"))
-said = run("documentSymbol")
-check("documentSymbol is a tree", "Outer (Class) line 1" in said and "\n  inner (Method) line 2" in said, said)
-check("goToImplementation", "b.nav:2:9" in run("goToImplementation"))
+check("hover: Hover info at", run("hover") == "Hover info at 1:1:\n\n**Outer** is a class",
+      run("hover"))
+check("documentSymbol: a tree with details", run("documentSymbol") ==
+      "Document symbols:\nOuter (Class) - Line 1\n  inner (Method) fn(self) - Line 2",
+      run("documentSymbol"))
+check("goToImplementation: Implemented in", run("goToImplementation") == "Implemented in b.nav:2:9")
 check("workspaceSymbol needs a query", "needs a query" in run("workspaceSymbol"))
 said = run("workspaceSymbol", query="Out")
-check("workspaceSymbol lists matches", "Outer (Class) b.nav:1:1" in said, said)
+check("workspaceSymbol: grouped, with the container",
+      said == "Found 1 symbol in workspace:\n\nb.nav:\n  Outer (Class) - Line 1 in outer_mod", said)
 asked = [c for c in calls(nav_log) if c.get("method") == "workspace/symbol"]
 check("with the query", asked[-1]["params"] == {"query": "Out"})
-check("prepareCallHierarchy", "f (Function) b.nav:2:5" in run("prepareCallHierarchy"))
+check("prepareCallHierarchy: the item and its detail", run("prepareCallHierarchy") ==
+      "Call hierarchy item: f (Function) - b.nav:2 [fn f()]", run("prepareCallHierarchy"))
 before = len(calls(nav_log))
 said = run("incomingCalls")
 order = [c.get("method") for c in calls(nav_log)[before:]]
 check("incomingCalls prepares first", order.index("textDocument/prepareCallHierarchy")
       < order.index("callHierarchy/incomingCalls"), str(order))
-check("and lists the callers", "caller (Function) b.nav:1:1" in said, said)
-check("outgoingCalls lists the callees", "callee (Function) b.nav:2:5" in run("outgoingCalls"))
+check("and lists the callers with where they call",
+      said == "Found 1 incoming call:\n\nb.nav:\n  caller (Function) - Line 1 [calls at: 1:1]", said)
+check("outgoingCalls lists the callees with where from", run("outgoingCalls") ==
+      "Found 1 outgoing call:\n\nb.nav:\n  callee (Function) - Line 2 [called from: 2:1]",
+      run("outgoingCalls"))
 check("an unknown operation names the nine", "goToDefinition" in run("rename")
       and run("rename").startswith("[Error]"))
 write(os.path.join(PROJECT, "x.zz"), "x\n")
@@ -461,6 +495,57 @@ check("a server that cannot start says why", 'Executable not found' in run("hove
 check("lsp is a hook name too", claudecompat.to_aetheris("LSP") == "lsp"
       and claudecompat.to_claude("lsp") == "LSP")
 check("lsp is a reading tool", "lsp" in permissions._CLAUDE_GROUPS["Read"])
+
+# An answer that is empty says why it may be, in Claude Code's words.
+empty_spec, _ = fake_spec()
+empty_spec["extensionToLanguage"] = {".em": "em"}
+emptyp = local_plugin("empty", {"em": empty_spec})
+trust.remember_plugin(emptyp.key, True)
+write(os.path.join(PROJECT, "e.em"), "x\n")
+for operation in ("goToDefinition", "findReferences", "hover", "documentSymbol",
+                  "goToImplementation", "prepareCallHierarchy"):
+    check(f"empty {operation}", run(operation, "e.em") == lsp.EMPTY[operation], run(operation, "e.em"))
+check("empty workspaceSymbol", run("workspaceSymbol", "e.em", query="zz") == lsp.EMPTY["workspaceSymbol"])
+for operation in ("incomingCalls", "outgoingCalls"):
+    check(f"{operation} on no function", run(operation, "e.em") ==
+          "No call hierarchy item found at this position", run(operation, "e.em"))
+check("hover keeps the server's text as it is",
+      lsp._format("hover", {"contents": {"value": "\n```rust\nfn f()\n```"}}, 3, 4)
+      == "Hover info at 3:4:\n\n\n```rust\nfn f()\n```")
+check("hover's empty answer is Claude Code's", lsp.EMPTY["hover"] ==
+      "No hover information available. This may occur if the cursor is not on a symbol, "
+      "or if the LSP server has not fully indexed the file.")
+
+# Results in files git ignores are left out of references and symbol searches.
+import subprocess  # noqa: E402
+subprocess.run(["git", "init", "-q"], cwd=PROJECT, check=True)
+write(os.path.join(PROJECT, ".gitignore"), "ignored/\n")
+KEPT, HIDDEN = os.path.join(PROJECT, "kept.gi"), os.path.join(PROJECT, "ignored", "x.gi")
+write(KEPT, "k\n")
+write(HIDDEN, "h\n")
+gi_spec, _ = fake_spec(script={
+    "textDocument/references": [{"uri": lsp.uri(HIDDEN), "range": where(0)},
+                                {"uri": lsp.uri(KEPT), "range": where(0)},
+                                {"uri": lsp.uri(HIDDEN), "range": where(0)}],
+    "workspace/symbol": [{"name": "h", "kind": 12,
+                          "location": {"uri": lsp.uri(HIDDEN), "range": where(0)}}]})
+gi_spec["extensionToLanguage"] = {".gi": "gi"}
+gip = local_plugin("gitignore", {"gi": gi_spec})
+trust.remember_plugin(gip.key, True)
+said = run("findReferences", "kept.gi")
+check("references in git-ignored files are left out, and counted",
+      said == "Found 1 reference across 1 file:\n\nkept.gi:\n  Line 1:1\n\n"
+              "Left out: 2 results in files that git ignores.", said)
+check("all of them: nothing elsewhere", run("workspaceSymbol", "kept.gi", query="h") ==
+      "Left out: 1 result in files that git ignores. Nothing was found elsewhere.",
+      run("workspaceSymbol", "kept.gi", query="h"))
+
+# As Claude Code keeps its servers out of its scratchpad: a server runs what is
+# saved where it is pointed, and the harness's own folders are not the project.
+own = os.path.join(HOME, "notes", "n.nav")
+write(own, "x\n")
+check("the harness's own folder is refused", lsp.OWN_FOLDER in run("hover", own), run("hover", own))
+check("and its files are left to the linter", lsp.after_write([own]) == [])
 
 outside = os.path.join(tempfile.mkdtemp(prefix="lsp-outside-"), "o.nav")
 write(outside, "x\n")
@@ -553,7 +638,9 @@ server.close(1)
 
 # Its cargo check runs on save: a file opened for the first time is saved too.
 write(os.path.join(PROJECT, "first.dg"), "x\n")
+saves = methods(diag_log).count("textDocument/didSave")
 lsp.sync(os.path.join(PROJECT, "first.dg"))
+logged(diag_log, "textDocument/didSave", saves + 1)
 sent = [(c.get("method"), (c.get("params") or {}).get("textDocument", {}).get("uri"))
         for c in calls(diag_log)]
 opened_at = sent.index(("textDocument/didOpen", lsp.uri(os.path.join(PROJECT, "first.dg"))))
@@ -567,16 +654,20 @@ prog_spec, prog_log = fake_spec("--progress-publish", "1.0",
 prog_spec["extensionToLanguage"] = {".pg": "pg"}
 progp = local_plugin("progress", {"prog": prog_spec})
 trust.remember_plugin(progp.key, True)
-lsp.sync(os.path.join(PROJECT, "first.dg"))     # warm nothing; the .pg server starts below
-result = tools.dispatch_tool("write_file", {"filepath": "late.pg", "content": "a\nb\nc x\n"})
+tools.dispatch_tool("write_file", {"filepath": "late.pg", "content": "a\nb\nc x\n"})
+found, _ = lsp.late(3.0)
 check("diagnostics that come when the server's work ends are waited for",
-      "late.pg:3:5: error: undefined: x" in result, result[-300:])
-config.LSP_DIAGNOSTICS_WAIT = 0.6
-started = time.monotonic()
+      "late.pg:\n  ✘ [Line 3:5] undefined: x [E1] (fake)" in found,
+      f"{found!r} pending={lsp._pending} log={methods(prog_log)}")
+check("with no file elsewhere, Claude Code's shorter lead",
+      found.startswith("[Diagnostics] The following new diagnostic issues were detected:\n\n"),
+      f"{found!r} pending={lsp._pending} log={methods(prog_log)}")
 tools.dispatch_tool("write_file", {"filepath": "late.pg", "content": "changed\n"})
+started = time.monotonic()
+lsp.late(0.6)
 took = time.monotonic() - started
-check("but no longer than LSP_DIAGNOSTICS_WAIT in all", took < 1.2, f"{took:.2f}s")
-config.LSP_DIAGNOSTICS_WAIT = 3.0
+check("but no longer than the wait given", took < 1.2, f"{took:.2f}s")
+lsp.late(3.0)                                   # let that check end before the next section
 
 print("fitting the existing flow")
 real_sync = lsp.sync
@@ -649,14 +740,35 @@ late_spec, late_log = fake_spec("--progress-publish", "1.2",
 late_spec["extensionToLanguage"] = {".lt": "lt"}
 latep = local_plugin("late", {"late": late_spec})
 trust.remember_plugin(latep.key, True)
-config.LSP_DIAGNOSTICS_WAIT = 0.5
 result = tools.dispatch_tool("write_file", {"filepath": "slow.lt", "content": "a\nb\nc x\n"})
-check("past the write's wait, the write comes back without them", "[Diagnostics]" not in result,
-      result[-200:])
-said = lsp.late(3.0)
-check("lsp.late gives them once they arrive", "slow.lt:3:5: error: undefined: x" in said, said)
-check("and only once", lsp.late(0.5) == "")
+check("a write comes back without them", "[Diagnostics]" not in result, result[-200:])
+check("a server still at work when the wait ends is not reported yet", lsp.late(0.3) == ("", ""))
+found, _ = lsp.late(3.0)
+check("but asked again next time", "slow.lt:\n  ✘ [Line 3:5] undefined: x" in found, found)
+check("and only once", lsp.late(0.5) == ("", ""))
 
+# One server slow to start must not use up another's wait.
+lazy_spec, _ = fake_spec("--slow-start", "4")
+lazy_spec["extensionToLanguage"] = {".lz": "lz"}
+lazyp = local_plugin("lazy", {"lazy": lazy_spec})
+trust.remember_plugin(lazyp.key, True)
+quick_spec, _ = fake_spec(script={"diagnostics": {"q.qk": [ERROR]}})
+quick_spec["extensionToLanguage"] = {".qk": "qk"}
+quickp = local_plugin("quick", {"quick": quick_spec})
+trust.remember_plugin(quickp.key, True)
+tools.dispatch_tool("write_file", {"filepath": "w.lz", "content": "x\n"})
+tools.dispatch_tool("write_file", {"filepath": "q.qk", "content": "a\nb\nc x\n"})
+started = time.monotonic()
+found, _ = lsp.late(2.0)
+took = time.monotonic() - started
+check("a quick server reports while a slow one is still starting",
+      "q.qk:\n  ✘ [Line 3:5] undefined: x" in found and took < 3.5, f"{took:.2f}s {found[:200]!r}")
+tools.dispatch_tool("write_file", {"filepath": "w.lz", "content": "z\n"})
+lsp.shutdown()
+check("shutdown drops what stopped servers were still to tell", lsp._pending == {})
+import inspect  # noqa: E402
+check("what arrives after a reply ends is passed on before the person's next message",
+      "lsp.late(0)" in inspect.getsource(app))
 
 
 class Scripted(providers.Provider):
@@ -678,7 +790,7 @@ class Scripted(providers.Provider):
 
 config.NATIVE_TOOLS = False
 config.AUTO_VERIFY = False
-config.LSP_DIAGNOSTICS_WAIT = 1.0   # the write misses the 1.2 s publish; the reply's end does not
+config.LSP_DIAGNOSTICS_WAIT = 3.0
 scripted = Scripted(['<tool_call>\n{"name": "write_file", "arguments": {"filepath": "turn.lt"}}\n'
                      '<content>\nq\nq\nq x\n</content>\n</tool_call>', "done."])
 saved = providers._active
@@ -689,8 +801,8 @@ try:
 finally:
     providers._active = saved
 second = scripted.seen[1] if len(scripted.seen) > 1 else []
-check("in a turn, late diagnostics reach the model's next request",
-      any("turn.lt:3:5: error: undefined: x" in str(m.get("content")) for m in second),
+check("in a turn, a write's diagnostics reach the model's next request",
+      any("turn.lt:\n  ✘ [Line 3:5] undefined: x" in str(m.get("content")) for m in second),
       str([str(m.get("content"))[:120] for m in second[-3:]]))
 config.LSP_DIAGNOSTICS_WAIT = 3.0
 lsp.shutdown()

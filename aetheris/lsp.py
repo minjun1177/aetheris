@@ -330,23 +330,27 @@ class Server:
             raise LSPError(f"{self.name}: {method} failed: {slot['error']}")
         return slot.get("result")
 
-    def settle(self, file_uri: str, since: int, deadline: float) -> bool:
+    def settle(self, uris, since: int, deadline: float) -> bool:
         """Wait, until `deadline` at most, for the server to finish reporting on
-        `file_uri` after publish number `since`. Whether it published anything.
+        `uris` after publish number `since`. Whether it did.
 
-        Done when it published and then said nothing for QUIET_SECONDS with no
-        work in progress - rust-analyzer publishes [] at once and its cargo
-        check's errors a second later, inside `$/progress` - or said nothing at
-        all for SILENT_SECONDS while idle."""
+        Finished when each was published and then nothing came for
+        QUIET_SECONDS with no work in progress - rust-analyzer publishes [] at
+        once and its cargo check's errors a second later, inside `$/progress` -
+        or when, idle, it said nothing at all for SILENT_SECONDS."""
+        uris = list(uris)
         with self._changed:
             while True:
                 now = time.monotonic()
-                published = self._published.get(file_uri, 0) > since
-                if now >= deadline:
-                    return published
                 quiet = now - self._last_event
-                if not self._busy and quiet >= (QUIET_SECONDS if published else SILENT_SECONDS):
-                    return published
+                if not self._busy:
+                    if all(self._published.get(u, 0) > since for u in uris):
+                        if quiet >= QUIET_SECONDS:
+                            return True
+                    elif quiet >= SILENT_SECONDS:
+                        return True
+                if now >= deadline:
+                    return False
                 self._changed.wait(min(deadline - now, 0.05))
 
     def _touched(self) -> None:
@@ -537,6 +541,27 @@ def server_for(path: str):
         return _servers[key]
 
 
+OWN_FOLDER = ("Language servers don't open files in Aetheris's own folders, such as "
+              "~/.aetheris or the sandbox's scratch folder, because they can run what is "
+              "saved there. Read the file instead. Retrying won't help.")
+
+
+def _within(path: str, folder: str) -> bool:
+    try:
+        path, folder = os.path.realpath(path), os.path.realpath(folder)
+        return os.path.commonpath([path, folder]) == folder
+    except (OSError, ValueError):
+        return False
+
+
+def _own_folder(path: str) -> bool:
+    """Whether `path` is in a folder of the harness's own, as Claude Code keeps
+    its servers out of its scratchpad: a server runs what is saved there."""
+    from aetheris import sandbox
+    folders = [paths.home(), getattr(sandbox, "_scratch", None) or ""]
+    return any(folder and _within(path, folder) for folder in folders)
+
+
 def _language(server: Server, path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     return next((lang for key, lang in server.spec["extensionToLanguage"].items()
@@ -549,6 +574,8 @@ def sync(path: str, wait: float | None = None) -> tuple:
     Opened the first time, sent whole again whenever it changed - also when
     `run_cmd` or the person changed it, since every caller syncs first."""
     path = os.path.abspath(path)
+    if _own_folder(path):
+        raise LSPError(OWN_FOLDER)
     server = server_for(path)
     if server is None:
         ext = os.path.splitext(path)[1] or os.path.basename(path)
@@ -630,18 +657,25 @@ def shutdown() -> None:
             threads.append(thread)
     for thread in threads:
         thread.join()
+    with _pending_lock:
+        _pending.clear()            # a stopped server has nothing more to tell
 
 
 atexit.register(shutdown)
 
 
 # -------------------------------------------------------- after an edit
+#
+# As in Claude Code: a write is not held up for the server. What it finds is
+# handed to the model before its next request - once the reply's tool calls
+# have run, or before the person's next message - in every file whose
+# diagnostics changed, the ones not edited marked "(elsewhere)".
 
-_SEVERITY = {1: "error", 2: "warning"}
-# Writes whose server was still at work when the write stopped waiting:
-# (server, path, uri, publishes before, baseline, document sent).
-_late: list = []
-_late_lock = threading.Lock()
+_ICONS = {1: "✘", 2: "⚠", 3: "ℹ", 4: "★"}
+TRIES = 3                       # deliveries a server still at work is waited for
+# server -> {"before": publishes, "baseline": {uri: keys}, "edited": {path: uri}, "tries": n}
+_pending: dict = {}
+_pending_lock = threading.Lock()
 
 
 def _key(item: dict) -> tuple:
@@ -649,112 +683,126 @@ def _key(item: dict) -> tuple:
             str(item.get("message") or ""))
 
 
-def _shown(path: str) -> str:
-    """A path relative to the project when it is inside it."""
-    root = project_root()
-    path = os.path.abspath(path)
-    try:
-        inside = os.path.commonpath([path, root]) == root
-    except ValueError:
-        inside = False
-    return os.path.relpath(path, root) if inside else path
+def after_write(written: list) -> list:
+    """The written paths a language server takes; the linter takes the rest.
 
-
-def after_write(written: list) -> tuple:
-    """(new diagnostics as text for the model, the paths a server checked).
-
-    New, as in Claude Code: what the server reported for the file before the
-    edit is the baseline, and only issues not in it are told. A path whose
-    server is off for diagnostics, or will not start, is left to the linter.
-    """
-    from aetheris import config
-    found, handled = [], []
+    Sends each to its server without waiting for it, and notes it for `late`.
+    A server that cannot be started leaves its files to the linter. Never
+    raises, as the linter does not: the write has happened."""
+    handled = []
     for path in written:
-        # Never raises, as the linter does not: the write it follows has
-        # happened, and must not come back as a failure.
         try:
             server = server_for(path)
-            if server is None or not server.spec.get("diagnostics", True):
+            if server is None or not server.spec.get("diagnostics", True) or _own_folder(path):
                 continue
-            wait = float(config.LSP_DIAGNOSTICS_WAIT)
-            deadline = time.monotonic() + wait
-            file_uri = uri(path)
-            baseline = {_key(item) for item in server.diagnostics.get(file_uri, [])}
-            known = server.documents.get(file_uri)
+            with _pending_lock:
+                entry = _pending.get(server)
+                if entry is None:
+                    entry = _pending[server] = {
+                        "before": server.seq, "tries": 0,
+                        "baseline": {u: {_key(i) for i in items}
+                                     for u, items in server.diagnostics.items()},
+                        "edited": {}}
+                entry["edited"][os.path.abspath(path)] = uri(path)
             try:
-                # A server still starting is not waited on past what the write
-                # waits for anyway; the linter takes the file this time.
-                server, file_uri, before = sync(path, wait)
+                sync(path, 0)               # sent now when it runs; when it starts, by `late`
             except LSPError:
-                continue
+                if server.proc is None or server.proc.poll() is not None:
+                    with _pending_lock:     # it cannot start: the linter's file
+                        entry["edited"].pop(os.path.abspath(path), None)
+                        if not entry["edited"]:
+                            _pending.pop(server, None)
+                    continue
             handled.append(path)
-            if known is not None and server.documents.get(file_uri) == known:
-                continue                        # nothing sent, so nothing new to hear
-            published = server.settle(file_uri, before, deadline)
-            if server._busy or not published:
-                # Still checking - rust-analyzer indexes before its first cargo
-                # check. What it finds is told after the reply's calls (`late`).
-                with _late_lock:
-                    _late.append((server, path, file_uri, before, baseline,
-                                  server.documents.get(file_uri)))
-                continue
-            new = _new(server, file_uri, baseline)
-            if new:
-                found.append((path, new))
         except Exception:
             continue
-    return _report(found), handled
+    return handled
 
 
-def _new(server, file_uri: str, baseline: set) -> list:
-    return [item for item in server.diagnostics.get(file_uri, [])
-            if (item.get("severity") or 1) in _SEVERITY and _key(item) not in baseline]
+def late(wait: float) -> tuple:
+    """(new diagnostics as text for the model, the one-line summary), or ("", "").
 
-
-def late(wait: float) -> str:
-    """New diagnostics for writes whose server had not finished when the write
-    stopped waiting, waited for up to `wait` more in all; "" when none. Each
-    write is told once. A file changed again since is left to that change."""
-    with _late_lock:
-        waiting, _late[:] = list(_late), []
+    Waits up to `wait` in all for servers still at work on what was written;
+    one that has not finished is asked again next time, TRIES times at most.
+    Each write is reported once."""
+    with _pending_lock:
+        entries = list(_pending.items())
+        _pending.clear()
     deadline = time.monotonic() + wait
-    found = []
-    for server, path, file_uri, before, baseline, sent in waiting:
+    found, again = [], []
+    gather = threading.Lock()
+
+    def collect(server, entry) -> None:
         try:
-            if server.documents.get(file_uri) != sent:
-                continue
-            server.settle(file_uri, before, deadline)
-            new = _new(server, file_uri, baseline)
-            if new:
-                found.append((path, new))
+            for path in entry["edited"]:
+                sync(path, max(0.0, deadline - time.monotonic()))
+            if not server.settle(entry["edited"].values(), entry["before"], deadline):
+                entry["tries"] += 1
+                if entry["tries"] < TRIES:
+                    with gather:
+                        again.append((server, entry))
+                return
+            edited = set(entry["edited"].values())
+            for file_uri, seq in list(server._published.items()):
+                if seq <= entry["before"]:
+                    continue
+                old = entry["baseline"].get(file_uri, set())
+                new = [item for item in server.diagnostics.get(file_uri, [])
+                       if _key(item) not in old]
+                if new:
+                    with gather:
+                        found.append((file_uri, file_uri not in edited, new))
         except Exception:
-            continue
+            pass
+
+    # Side by side: one server still starting must not use up another's wait.
+    workers = [threading.Thread(target=collect, args=pair, daemon=True) for pair in entries]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(max(0.0, deadline - time.monotonic()) + 1.0)
+    with _pending_lock:
+        for server, entry in again:
+            _pending.setdefault(server, entry)
     return _report(found)
 
 
-def _report(found: list) -> str:
+def _report(found: list) -> tuple:
+    """Claude Code's wording and layout, so a model reads what it would read there."""
     from aetheris import config
     if not found:
-        return ""
-    lines = []
-    for path, items in found:
+        return "", ""
+    blocks = []
+    found = sorted(found, key=lambda entry: os.path.basename(path_of(entry[0])))
+    for file_uri, elsewhere, items in found:
+        lines = [f"{os.path.basename(path_of(file_uri))}{' (elsewhere)' if elsewhere else ''}:"]
         for item in items:
             start = (item.get("range") or {}).get("start") or {}
-            tail = " ".join(str(part) for part in (item.get("source"), item.get("code")) if part)
-            lines.append(f"{_shown(path)}:{int(start.get('line', 0)) + 1}:"
-                         f"{int(start.get('character', 0)) + 1}: "
-                         f"{_SEVERITY[item.get('severity') or 1]}: {item.get('message', '')}"
-                         + (f" [{tail}]" if tail else ""))
-    text = "\n".join(lines)
+            code = f" [{item['code']}]" if item.get("code") not in (None, "") else ""
+            source = f" ({item['source']})" if item.get("source") else ""
+            lines.append(f"  {_ICONS.get(item.get('severity') or 1, '✘')} "
+                         f"[Line {int(start.get('line', 0)) + 1}:{int(start.get('character', 0)) + 1}] "
+                         f"{item.get('message', '')}{code}{source}")
+        blocks.append("\n".join(lines))
+    text = "\n\n".join(blocks)
     limit = max(200, int(config.LINT_OUTPUT_CHARS))
     if len(text) > limit:
         text = text[:limit] + "\n...[more diagnostics cut]"
-    count = sum(len(items) for _, items in found)
-    return (f"[Diagnostics] Found {count} new diagnostic issues in {len(found)} files. "
-            "Fix them before going on:\n" + text)
+    count = sum(len(items) for _, _, items in found)
+    lead = ("The following diagnostic issues were detected. They are new, except that those "
+            "in a file marked (elsewhere) may have been there before your edits, or your edits "
+            "may have caused them:" if any(elsewhere for _, elsewhere, _ in found)
+            else "The following new diagnostic issues were detected:")
+    return (f"[Diagnostics] {lead}\n\n" + text,
+            f"Found {count} new diagnostic issue{'s' if count != 1 else ''} in "
+            f"{len(found)} file{'s' if len(found) != 1 else ''}")
 
 
 # ------------------------------------------------------------- the lsp tool
+#
+# The answers are worded and laid out as Claude Code's LSP tool words them
+# (observed against rust-analyzer), empty ones included: an empty answer says
+# why it may be empty, so a model does not take "nothing" for "none".
 
 OPERATIONS = {
     "goToDefinition": "textDocument/definition",
@@ -767,7 +815,27 @@ OPERATIONS = {
     "incomingCalls": "callHierarchy/incomingCalls",
     "outgoingCalls": "callHierarchy/outgoingCalls",
 }
-MAX_RESULTS = 50
+EMPTY = {
+    "goToDefinition": "No definition found. This may occur if the cursor is not on a symbol, "
+                      "or if the definition is in an external library not indexed by the LSP server.",
+    "findReferences": "No references found. This may occur if the cursor is not on a symbol, "
+                      "if it has no usages, or if the LSP server has not fully indexed the workspace.",
+    "hover": "No hover information available. This may occur if the cursor is not on a symbol, "
+             "or if the LSP server has not fully indexed the file.",
+    "documentSymbol": "No symbols found in document. This may occur if the file is empty, "
+                      "or if the LSP server has not fully indexed the file.",
+    "workspaceSymbol": "No symbols found in workspace. This may occur if the workspace is empty, "
+                       "or if the LSP server has not finished indexing the project.",
+    "goToImplementation": "No implementation found. This may occur if the cursor is not on a "
+                          "symbol, if it has no implementation, or if the implementation is in "
+                          "an external library not indexed by the LSP server.",
+    "prepareCallHierarchy": "No call hierarchy item found at this position",
+    "incomingCalls": "No incoming calls found. This may occur if nothing calls this function, "
+                     "or if the LSP server has not fully indexed the workspace.",
+    "outgoingCalls": "No outgoing calls found. This may occur if this function calls nothing, "
+                     "or if the LSP server has not fully indexed the workspace.",
+}
+MAX_RESULTS = 100
 MAX_HOVER_CHARS = 4000
 _KINDS = ("File Module Namespace Package Class Method Property Field Constructor Enum "
           "Interface Function Variable Constant String Number Boolean Array Object Key Null "
@@ -778,9 +846,19 @@ def _kind(number) -> str:
     return _KINDS[number - 1] if isinstance(number, int) and 0 < number <= len(_KINDS) else "Symbol"
 
 
-def _place(file_uri: str, rng: dict) -> str:
+def _rel(file_uri: str) -> str:
+    """A path as Claude Code shows it: relative to the working directory when under it."""
+    path = os.path.abspath(path_of(file_uri))
+    return os.path.relpath(path) if _within(path, os.getcwd()) else path
+
+
+def _start(rng) -> tuple:
     start = (rng or {}).get("start") or {}
-    return f"{_shown(path_of(file_uri))}:{int(start.get('line', 0)) + 1}:{int(start.get('character', 0)) + 1}"
+    return int(start.get("line", 0)) + 1, int(start.get("character", 0)) + 1
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def _locations(result) -> list:
@@ -797,26 +875,48 @@ def _locations(result) -> list:
     return out
 
 
-def _capped(lines: list) -> str:
-    more = len(lines) - MAX_RESULTS
-    return "\n".join(lines[:MAX_RESULTS] + ([f"... {more} more"] if more > 0 else []))
-
-
-def _listing(pairs: list) -> str:
-    lines = []
+def _git_ignored(uris) -> set:
+    """The uris among `uris` whose files git ignores, asked of the project's git."""
     root = project_root()
-    for file_uri, rng in pairs:
-        line = int(((rng or {}).get("start") or {}).get("line", 0)) + 1
-        where = os.path.abspath(path_of(file_uri))
-        try:
-            inside = os.path.commonpath([where, root]) == root
-        except ValueError:
-            inside = False
-        # Only the project's own lines: one from elsewhere would be a read
-        # outside the project that nobody was asked about.
-        source = _line(where, line).strip() if inside else ""
-        lines.append(_place(file_uri, rng) + (f"\n  {source}" if source else ""))
-    return _capped(lines)
+    inside = {u: os.path.abspath(path_of(u)) for u in uris}
+    inside = {u: p for u, p in inside.items() if _within(p, root)}
+    if not inside:
+        return set()
+    try:
+        done = subprocess.run(["git", "check-ignore", "--stdin"], cwd=root, capture_output=True,
+                              text=True, input="\n".join(inside.values()), timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    if done.returncode not in (0, 1):           # not a repository, or git refused
+        return set()
+    ignored = {os.path.abspath(os.path.join(root, line)) for line in done.stdout.splitlines() if line}
+    return {u for u, p in inside.items() if p in ignored}
+
+
+def _by_file(entries: list) -> list:
+    """`entries` of (uri, line) grouped by file, as text blocks."""
+    groups: dict = {}
+    for file_uri, line in entries:
+        groups.setdefault(_rel(file_uri), []).append(line)
+    # Files by name, each one's lines in the server's order, as Claude Code lists them.
+    return [f"{name}:\n" + "\n".join(f"  {line}" for line in lines)
+            for name, lines in sorted(groups.items())]
+
+
+def _capped(entries: list) -> tuple:
+    more = len(entries) - MAX_RESULTS
+    return entries[:MAX_RESULTS], (f"\n\n... {more} more" if more > 0 else "")
+
+
+def _leave_out_ignored(entries: list) -> tuple:
+    """(entries not in git-ignored files, the note to add, or the whole answer)."""
+    ignored = _git_ignored({u for u, _ in entries})
+    if not ignored:
+        return entries, ""
+    kept = [e for e in entries if e[0] not in ignored]
+    left = len(entries) - len(kept)
+    note = f"Left out: {_plural(left, 'result')} in files that git ignores."
+    return kept, (f"{note} Nothing was found elsewhere." if not kept else f"\n\n{note}")
 
 
 def _hover_text(contents) -> str:
@@ -838,21 +938,88 @@ def _symbol_tree(symbols: list, depth: int = 0) -> list:
             rng = symbol["location"].get("range")
         else:
             rng = symbol.get("selectionRange") or symbol.get("range")
-        line = int(((rng or {}).get("start") or {}).get("line", 0)) + 1
-        lines.append(f"{'  ' * depth}{symbol.get('name', '?')} ({_kind(symbol.get('kind'))}) line {line}")
+        detail = f" {symbol['detail']}" if symbol.get("detail") else ""
+        lines.append(f"{'  ' * depth}{symbol.get('name', '?')} ({_kind(symbol.get('kind'))})"
+                     f"{detail} - Line {_start(rng)[0]}")
         lines += _symbol_tree(symbol.get("children"), depth + 1)
     return lines
 
 
-def _items(items: list, key: str = "") -> str:
-    lines = []
-    for entry in items or []:
-        item = entry.get(key) if key and isinstance(entry, dict) else entry
-        if isinstance(item, dict):
-            where = item.get("location") or item
-            lines.append(f"{item.get('name', '?')} ({_kind(item.get('kind'))}) "
-                         f"{_place(where.get('uri', ''), item.get('selectionRange') or where.get('range'))}")
-    return _capped(lines)
+def _item_line(item: dict) -> str:
+    return f"{item.get('name', '?')} ({_kind(item.get('kind'))}) - Line " \
+           f"{_start(item.get('selectionRange') or item.get('range'))[0]}"
+
+
+def _format(operation: str, result, line: int, character: int) -> str:
+    if operation == "hover":
+        text = _hover_text((result or {}).get("contents")).rstrip()
+        if not text.strip():
+            return EMPTY[operation]
+        if len(text) > MAX_HOVER_CHARS:
+            text = text[:MAX_HOVER_CHARS] + "\n...[cut]"
+        return f"Hover info at {line}:{character}:\n\n{text}"
+    if operation == "documentSymbol":
+        lines = _symbol_tree(result or [])
+        return "Document symbols:\n" + "\n".join(lines) if lines else EMPTY[operation]
+    if operation in ("goToDefinition", "goToImplementation"):
+        places = [f"{_rel(u)}:{':'.join(map(str, _start(r)))}" for u, r in _locations(result)]
+        if not places:
+            return EMPTY[operation]
+        verb, noun = (("Defined", "definition") if operation == "goToDefinition"
+                      else ("Implemented", "implementation"))
+        if len(places) == 1:
+            return f"{verb} in {places[0]}"
+        return f"Found {_plural(len(places), noun)}:\n" + "\n".join(f"  {p}" for p in places)
+    if operation == "findReferences":
+        entries = [(u, "Line " + ":".join(map(str, _start(r)))) for u, r in _locations(result)]
+        entries, note = _leave_out_ignored(entries)
+        if not entries:
+            return note or EMPTY[operation]
+        shown, more = _capped(entries)
+        files = len({u for u, _ in entries})
+        return (f"Found {_plural(len(entries), 'reference')} across {_plural(files, 'file')}:\n\n"
+                + "\n\n".join(_by_file(shown)) + more + note)
+    if operation == "workspaceSymbol":
+        entries = []
+        for symbol in result or []:
+            if not isinstance(symbol, dict):
+                continue
+            where = symbol.get("location") or {}
+            container = f" in {symbol['containerName']}" if symbol.get("containerName") else ""
+            entries.append((where.get("uri", ""), f"{symbol.get('name', '?')} "
+                            f"({_kind(symbol.get('kind'))}) - Line {_start(where.get('range'))[0]}"
+                            f"{container}"))
+        entries, note = _leave_out_ignored(entries)
+        if not entries:
+            return note or EMPTY[operation]
+        shown, more = _capped(entries)
+        return (f"Found {_plural(len(entries), 'symbol')} in workspace:\n\n"
+                + "\n\n".join(_by_file(shown)) + more + note)
+    if operation == "prepareCallHierarchy":
+        items = [i for i in result or [] if isinstance(i, dict)]
+        if not items:
+            return EMPTY[operation]
+        lines = [f"{i.get('name', '?')} ({_kind(i.get('kind'))}) - {_rel(i.get('uri', ''))}:"
+                 f"{_start(i.get('selectionRange') or i.get('range'))[0]}"
+                 + (f" [{i['detail']}]" if i.get("detail") else "") for i in items]
+        if len(lines) == 1:
+            return f"Call hierarchy item: {lines[0]}"
+        return f"Found {_plural(len(lines), 'call hierarchy item')}:\n" + "\n".join(
+            f"  {line}" for line in lines)
+    # incomingCalls / outgoingCalls
+    key, label, sites = (("from", "incoming call", "calls at") if operation == "incomingCalls"
+                         else ("to", "outgoing call", "called from"))
+    entries = []
+    for call in result or []:
+        item = call.get(key) if isinstance(call, dict) else None
+        if not isinstance(item, dict):
+            continue
+        at = ", ".join(":".join(map(str, _start(r))) for r in call.get("fromRanges") or [])
+        entries.append((item.get("uri", ""), _item_line(item) + (f" [{sites}: {at}]" if at else "")))
+    if not entries:
+        return EMPTY[operation]
+    shown, more = _capped(entries)
+    return f"Found {_plural(len(entries), label)}:\n\n" + "\n\n".join(_by_file(shown)) + more
 
 
 def operate(operation: str, path: str, line: int, character: int, query: str = "",
@@ -879,25 +1046,10 @@ def operate(operation: str, path: str, line: int, character: int, query: str = "
         elif operation in ("incomingCalls", "outgoingCalls"):
             prepared = server.request("textDocument/prepareCallHierarchy", document, cancel)
             if not prepared:
-                return "[Found] No function or method at that position."
+                return EMPTY["prepareCallHierarchy"]
             result = server.request(OPERATIONS[operation], {"item": prepared[0]}, cancel)
         else:
             result = server.request(OPERATIONS[operation], document, cancel)
     except LSPError as error:
         return f"[Error] {error}"
-    if operation == "hover":
-        text = _hover_text((result or {}).get("contents")).strip()
-        if len(text) > MAX_HOVER_CHARS:
-            text = text[:MAX_HOVER_CHARS] + "\n...[cut]"
-        return text or "[Found] Nothing to show at that position."
-    if operation == "documentSymbol":
-        text = _capped(_symbol_tree(result or []))
-    elif operation in ("workspaceSymbol", "prepareCallHierarchy"):
-        text = _items(result or [])
-    elif operation == "incomingCalls":
-        text = _items(result or [], "from")
-    elif operation == "outgoingCalls":
-        text = _items(result or [], "to")
-    else:
-        text = _listing(_locations(result))
-    return text or f"[Found] {operation} found nothing at that position."
+    return _format(operation, result, line, character)
