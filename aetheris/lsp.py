@@ -142,14 +142,15 @@ class Server:
 
     # ------------------------------------------------------------- lifecycle
 
-    def ensure(self) -> None:
-        """Running when this returns, or LSPError saying why not."""
+    def ensure(self, wait: float | None = None) -> None:
+        """Running when this returns, or LSPError saying why not. `wait` caps how
+        long a server that is still starting is waited for; it goes on starting."""
         with self._lock:
             if self.state == "failed":
                 raise LSPError(self.problem)
             alive = self.proc is not None and self.proc.poll() is None
             if alive and self.state == "starting":
-                return self._wait_ready()
+                return self._wait_ready(wait)
             if alive and self.state == "running":
                 return
             if self.proc is not None and not alive and self.state != "idle":
@@ -162,7 +163,7 @@ class Server:
                     raise LSPError(self.problem)
                 self.restarts += 1
             self._start()
-            self._wait_ready()
+            self._wait_ready(wait)
 
     def _start(self) -> None:
         command = self.spec["command"]
@@ -205,8 +206,18 @@ class Server:
                                         "name": os.path.basename(self.folder) or self.folder}],
                   "initializationOptions": self.spec.get("initializationOptions"),
                   "capabilities": CAPABILITIES}
+        startup = self._ms("startupTimeout", None)
         try:
-            self._call("initialize", params, None)
+            try:
+                self._call("initialize", params, startup / 1000 if startup else None)
+            except LSPError:
+                if startup and proc is self.proc and proc.poll() is None:
+                    # Set by the plugin, so the server is stopped, and a restart
+                    # counts against maxRestarts like a crash.
+                    self.problem = f"{self.name} did not start within {startup} ms"
+                    self.state = "crashed"
+                    self._kill(proc)
+                raise
             self.notify("initialized", {})
             if "settings" in self.spec:
                 self.notify("workspace/didChangeConfiguration", {"settings": self.spec["settings"]})
@@ -218,16 +229,10 @@ class Server:
         finally:
             self._ready.set()
 
-    def _wait_ready(self) -> None:
+    def _wait_ready(self, wait: float | None = None) -> None:
         startup = self._ms("startupTimeout", None)
-        limit = startup / 1000 if startup else self.request_seconds()
-        if not self._ready.wait(limit):
-            if startup:
-                # Set by the plugin, so the server is stopped, and a restart
-                # counts against maxRestarts like a crash.
-                self.problem = f"{self.name} did not start within {startup} ms"
-                self._kill(self.proc)
-                self.state = "crashed"
+        limit = startup / 1000 + 1 if startup else self.request_seconds()
+        if not self._ready.wait(limit if wait is None else min(wait, limit)):
             raise LSPError(self.problem or f"{self.name} is still starting")
         if self.state != "running":
             raise LSPError(self.problem or f"{self.name} stopped while starting")
@@ -476,7 +481,7 @@ def _language(server: Server, path: str) -> str:
                  if key.lower() == ext), "")
 
 
-def sync(path: str) -> tuple:
+def sync(path: str, wait: float | None = None) -> tuple:
     """Make the server's copy of `path` the one on disk: (server, uri, publishes before).
 
     Opened the first time, sent whole again whenever it changed - also when
@@ -486,7 +491,7 @@ def sync(path: str) -> tuple:
     if server is None:
         ext = os.path.splitext(path)[1] or os.path.basename(path)
         raise LSPError(f"No language server handles {ext} files.")
-    server.ensure()
+    server.ensure(wait)
     try:
         with open(path, "r", encoding="utf-8", errors="replace", newline="") as handle:
             text = handle.read()
@@ -601,7 +606,9 @@ def after_write(written: list) -> tuple:
         baseline = {_key(item) for item in server.diagnostics.get(file_uri, [])}
         known = server.documents.get(file_uri)
         try:
-            server, file_uri, before = sync(path)
+            # A server still starting is not waited on past what the write
+            # waits for anyway; the linter takes the file this time.
+            server, file_uri, before = sync(path, float(config.LSP_DIAGNOSTICS_WAIT))
         except LSPError:
             continue
         handled.append(path)
@@ -685,9 +692,17 @@ def _capped(lines: list) -> str:
 
 def _listing(pairs: list) -> str:
     lines = []
+    root = project_root()
     for file_uri, rng in pairs:
         line = int(((rng or {}).get("start") or {}).get("line", 0)) + 1
-        source = _line(path_of(file_uri), line).strip()
+        where = os.path.abspath(path_of(file_uri))
+        try:
+            inside = os.path.commonpath([where, root]) == root
+        except ValueError:
+            inside = False
+        # Only the project's own lines: one from elsewhere would be a read
+        # outside the project that nobody was asked about.
+        source = _line(where, line).strip() if inside else ""
         lines.append(_place(file_uri, rng) + (f"\n  {source}" if source else ""))
     return _capped(lines)
 

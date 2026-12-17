@@ -508,6 +508,37 @@ check("the /plugin table shows each server's state",
 _, shown = quiet(app._print_plugin, other)
 check("the shadowed plugin's view names the conflict", "shadowed by fakes/fake" in shown, shown)
 
+print("review fixes")
+# An edit must not wait on a server that is still starting for longer than
+# LSP_DIAGNOSTICS_WAIT: the plugin set no startupTimeout, so it is never killed.
+slow_spec, slow_log = fake_spec("--slow-start", "4")
+slow_spec["extensionToLanguage"] = {".sl": "sl"}
+slowp = local_plugin("slowstart", {"slow": slow_spec})
+trust.remember_plugin(slowp.key, True)
+config.LSP_DIAGNOSTICS_WAIT = 0.5
+started = time.monotonic()
+result = tools.dispatch_tool("write_file", {"filepath": "w.sl", "content": "x\n"})
+took = time.monotonic() - started
+check("a write waits at most LSP_DIAGNOSTICS_WAIT for a server still starting",
+      took < 2.5 and result.startswith("[Success"), f"{took:.2f}s {result[:80]}")
+config.LSP_DIAGNOSTICS_WAIT = 3.0
+lsp.shutdown()
+
+# A location outside the project is named, but its line is not read: that would
+# be a read outside the project nobody was asked about.
+SECRET = os.path.join(tempfile.mkdtemp(prefix="lsp-secret-"), "secret.nav")
+write(SECRET, "TOP-SECRET-LINE\n")
+out_spec, out_log = fake_spec(script={"diagnostics": {}, "textDocument/definition": {
+    "uri": lsp.uri(SECRET), "range": where(0)}})
+out_spec["extensionToLanguage"] = {".out": "out"}
+outp = local_plugin("outside-def", {"out": out_spec})
+trust.remember_plugin(outp.key, True)
+write(os.path.join(PROJECT, "c.out"), "x\n")
+said = run("goToDefinition", "c.out")
+check("a definition outside the project is named without its line",
+      "secret.nav:1:1" in said and "TOP-SECRET-LINE" not in said, said)
+lsp.shutdown()
+
 print("marketplace entries")
 # Claude Code's own *-lsp plugins install a folder with no plugin.json: the
 # marketplace entry ("strict": false) is the whole manifest.
