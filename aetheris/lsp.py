@@ -214,14 +214,17 @@ class Server:
             self.problem = f"{self.name} could not start: {error}"
             self.state = "idle"
             raise LSPError(self.problem) from error
+        # The queue before the process: a send that sees the new process must
+        # not find the old one's queue.
+        outbox = queue.Queue()
+        self._outbox = outbox
         self.proc, self.state, self.problem = proc, "starting", ""
         self._ready = threading.Event()
         self.documents.clear()
-        self._outbox = queue.Queue()
-        threading.Thread(target=self._write_out, args=(proc, self._outbox), daemon=True).start()
+        threading.Thread(target=self._write_out, args=(proc, outbox), daemon=True).start()
         self._stderr = threading.Thread(target=self._drain, args=(proc,), daemon=True)
         self._stderr.start()
-        threading.Thread(target=self._read, args=(proc,), daemon=True).start()
+        threading.Thread(target=self._read, args=(proc, outbox), daemon=True).start()
         threading.Thread(target=self._handshake, args=(proc,), daemon=True).start()
 
     def _handshake(self, proc) -> None:
@@ -294,14 +297,24 @@ class Server:
         if proc is None:
             return
         group = os.name == "posix" and isinstance(getattr(proc, "pid", None), int)
-        try:
-            os.killpg(proc.pid, signal.SIGTERM) if group else proc.terminate()
-            proc.wait(1)
-        except (OSError, subprocess.TimeoutExpired):
+
+        def stop(signum, fallback) -> None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL) if group else proc.kill()
+                if group:
+                    os.killpg(proc.pid, signum)
+                    return
+            except OSError:
+                pass                        # not a group leader after all: the process alone
+            try:
+                fallback()
             except OSError:
                 pass
+
+        stop(signal.SIGTERM, proc.terminate)
+        try:
+            proc.wait(1)
+        except subprocess.TimeoutExpired:
+            stop(getattr(signal, "SIGKILL", signal.SIGTERM), proc.kill)
 
     # -------------------------------------------------------------- messages
 
@@ -313,6 +326,8 @@ class Server:
         proc, outbox = self.proc, self._outbox
         if proc is None or proc.poll() is not None or outbox is None:
             raise LSPError(f"{self.name} is not running")
+        if getattr(outbox, "broken", ""):
+            raise LSPError(f"{self.name} stopped reading: {outbox.broken}")
         body = json.dumps(message).encode("utf-8")
         outbox.put(b"Content-Length: %d\r\n\r\n" % len(body) + body)
 
@@ -325,7 +340,8 @@ class Server:
             try:
                 proc.stdin.write(data)
                 proc.stdin.flush()
-            except (OSError, ValueError):
+            except (OSError, ValueError) as error:
+                outbox.broken = str(error) or type(error).__name__
                 return
 
     def notify(self, method: str, params) -> None:
@@ -393,7 +409,7 @@ class Server:
             self._last_event = time.monotonic()
             self._changed.notify_all()
 
-    def _read(self, proc) -> None:
+    def _read(self, proc, outbox) -> None:
         stream = proc.stdout
         try:
             while True:
@@ -428,6 +444,7 @@ class Server:
         except (OSError, ValueError):
             pass
         finally:
+            outbox.put(None)            # this process's writer ends with it, replaced or not
             self._ended(proc)
 
     def _drain(self, proc) -> None:
@@ -440,8 +457,6 @@ class Server:
     def _ended(self, proc) -> None:
         if proc is not self.proc:
             return
-        if self._outbox is not None:
-            self._outbox.put(None)
         self._busy.clear()
         # State and reason first, then the waiting calls: one woken by the exit
         # must find the server already marked as gone, not still "starting".
@@ -483,8 +498,8 @@ class Server:
         params = message.get("params") or {}
         if "id" in message:
             self._answer(message["id"], method, params)
-        elif method == "textDocument/publishDiagnostics":
-            key = file_key(str(params.get("uri") or ""))
+        elif method == "textDocument/publishDiagnostics" and params.get("uri"):
+            key = file_key(str(params["uri"]))
             with self._changed:
                 self.seq += 1
                 self.diagnostics[key] = list(params.get("diagnostics") or [])

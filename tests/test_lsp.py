@@ -931,8 +931,8 @@ found, _ = lsp.late(3.0)
 check("a server that dies leaves its files to the linter, late",
       "broken.dz" in found and "SyntaxError" in found, found)
 
-# 6. A server writing a lot while it waits for an answer must not lock the pipe.
-flood_spec, _ = fake_spec("--flood", "2000000")
+# 5. A server writing a lot while it waits for an answer must not lock the pipe.
+flood_spec, flood_log = fake_spec("--flood", "2000000")
 flood_spec["extensionToLanguage"] = {".fl": "fl"}
 floodp = local_plugin("flood", {"fl": flood_spec})
 trust.remember_plugin(floodp.key, True)
@@ -942,7 +942,42 @@ syncing = threading.Thread(target=lambda: done.append(lsp.sync(os.path.join(PROJ
                            daemon=True)
 syncing.start()
 syncing.join(15)
-check("a large file is sent while the server floods its output", bool(done))
+# Sent, not queued: the server logs the didOpen only once it has read all of it.
+check("a large file reaches a server that floods its output",
+      bool(done) and logged(flood_log, "textDocument/didOpen", seconds=15), str(methods(flood_log)[-3:]))
+
+# 5 (push review). A writer that can no longer write says so to the next caller.
+spec, _ = fake_spec()
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+
+
+class Broken:
+    def write(self, data):
+        raise BrokenPipeError("the pipe is gone")
+
+    def flush(self):
+        pass
+
+
+real_stdin, server.proc.stdin = server.proc.stdin, Broken()   # the process itself runs on
+server.notify("textDocument/didSave", {"textDocument": {"uri": "file:///x"}})
+time.sleep(0.3)
+try:
+    server.notify("textDocument/didSave", {"textDocument": {"uri": "file:///x"}})
+    check("once the writer has failed, a send says so at once", False)
+except lsp.LSPError as error:
+    check("once the writer has failed, a send says so at once",
+          server.proc.poll() is None, str(error))
+server.proc.stdin = real_stdin
+server.close(1)
+
+# 6 (push review). A publish without a uri is not filed under the working directory.
+spec, _ = fake_spec()
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server._handle({"method": "textDocument/publishDiagnostics", "params": {"diagnostics": [ERROR]}})
+check("a publish without a uri is dropped", server.diagnostics == {} and server.seq == 0,
+      str(server.diagnostics))
 lsp.shutdown()
 
 print("marketplace entries")
