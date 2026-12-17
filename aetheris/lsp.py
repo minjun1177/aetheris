@@ -65,6 +65,11 @@ class LSPError(Exception):
     pass
 
 
+class _Outbox(queue.Queue):
+    """What the writer thread sends to one process, and why it stopped, if it did."""
+    broken = ""
+
+
 def uri(path: str) -> str:
     return pathlib.Path(os.path.abspath(path)).as_uri()
 
@@ -141,6 +146,7 @@ class Server:
         self._next_id = 0
         self._ids = threading.Lock()
         self._outbox = None             # what the writer thread sends, in order
+        self._conn = (None, None)       # (process, its outbox), swapped as one
         self._paths: dict = {}          # key -> the file's path as the server named it
         self._lock = threading.RLock()
         self._ready = threading.Event()
@@ -216,8 +222,9 @@ class Server:
             raise LSPError(self.problem) from error
         # The queue before the process: a send that sees the new process must
         # not find the old one's queue.
-        outbox = queue.Queue()
+        outbox = _Outbox()
         self._outbox = outbox
+        self._conn = (proc, outbox)     # what `_send` reads: never one without the other
         self.proc, self.state, self.problem = proc, "starting", ""
         self._ready = threading.Event()
         self.documents.clear()
@@ -323,16 +330,15 @@ class Server:
         not reading - busy writing to us, or hung - must not block the caller,
         nor the reader thread answering one of its requests (a deadlock once
         both pipes are full)."""
-        proc, outbox = self.proc, self._outbox
+        proc, outbox = self._conn
         if proc is None or proc.poll() is not None or outbox is None:
             raise LSPError(f"{self.name} is not running")
-        if getattr(outbox, "broken", ""):
+        if outbox.broken:
             raise LSPError(f"{self.name} stopped reading: {outbox.broken}")
         body = json.dumps(message).encode("utf-8")
         outbox.put(b"Content-Length: %d\r\n\r\n" % len(body) + body)
 
-    @staticmethod
-    def _write_out(proc, outbox) -> None:
+    def _write_out(self, proc, outbox) -> None:
         while True:
             data = outbox.get()
             if data is None:
@@ -342,6 +348,14 @@ class Server:
                 proc.stdin.flush()
             except (OSError, ValueError) as error:
                 outbox.broken = str(error) or type(error).__name__
+                # What was waiting on an answer will not get one: told now,
+                # not at its timeout. Only if this is still the live process.
+                if self._conn[1] is outbox:
+                    for mid in list(self._pending):
+                        slot = self._pending.pop(mid, None)
+                        if slot is not None:
+                            slot["error"] = f"the server stopped reading: {outbox.broken}"
+                            slot["done"].set()
                 return
 
     def notify(self, method: str, params) -> None:

@@ -947,6 +947,13 @@ check("a large file reaches a server that floods its output",
       bool(done) and logged(flood_log, "textDocument/didOpen", seconds=15), str(methods(flood_log)[-3:]))
 
 # 5 (push review). A writer that can no longer write says so to the next caller.
+def _try(call):
+    try:
+        return call()
+    except Exception as error:      # the error is the result under test
+        return error
+
+# 5 (push review). A writer that can no longer write says so to the next caller.
 spec, _ = fake_spec()
 server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
 server.ensure()
@@ -961,8 +968,18 @@ class Broken:
 
 
 real_stdin, server.proc.stdin = server.proc.stdin, Broken()   # the process itself runs on
-server.notify("textDocument/didSave", {"textDocument": {"uri": "file:///x"}})
-time.sleep(0.3)
+waited = []
+asking = threading.Thread(target=lambda: waited.append(
+    (time.monotonic(), _try(lambda: server.request("textDocument/hover", {})))), daemon=True)
+started = time.monotonic()
+asking.start()
+asking.join(10)
+check("a request already waiting fails as soon as the writer does",
+      waited and waited[0][0] - started < 2 and isinstance(waited[0][1], lsp.LSPError),
+      str(waited))
+until = time.monotonic() + 5
+while not server._outbox.broken and time.monotonic() < until:
+    time.sleep(0.02)
 try:
     server.notify("textDocument/didSave", {"textDocument": {"uri": "file:///x"}})
     check("once the writer has failed, a send says so at once", False)
