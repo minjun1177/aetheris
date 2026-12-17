@@ -82,6 +82,7 @@ while True:
     log(message)
     method = message.get("method", "")
     if opts.crash and method == opts.crash:
+        sys.stderr.write("boom: the fake was told to crash\n")
         sys.exit(3)
     if "id" in message and method:
         if method == opts.silent:

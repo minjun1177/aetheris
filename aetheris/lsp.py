@@ -128,6 +128,7 @@ class Server:
         self._write = threading.Lock()
         self._lock = threading.RLock()
         self._ready = threading.Event()
+        self._stderr = None
         self._closing = False
 
     # ---------------------------------------------------------------- timing
@@ -192,8 +193,9 @@ class Server:
         self.proc, self.state, self.problem = proc, "starting", ""
         self._ready = threading.Event()
         self.documents.clear()
+        self._stderr = threading.Thread(target=self._drain, args=(proc,), daemon=True)
+        self._stderr.start()
         threading.Thread(target=self._read, args=(proc,), daemon=True).start()
-        threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
         threading.Thread(target=self._handshake, args=(proc,), daemon=True).start()
 
     def _handshake(self, proc) -> None:
@@ -360,8 +362,18 @@ class Server:
                 slot["done"].set()
         if not self._closing and self.state != "failed":
             self.state = "crashed"
-            code = proc.poll()
-            self.problem = f"{self.name} exited" + (f" with code {code}" if code else "")
+            # What it printed on the way out is usually the reason: a missing
+            # toolchain, a bad flag. Its stderr is read on another thread.
+            if self._stderr is not None:
+                self._stderr.join(0.5)
+            try:
+                code = proc.wait(0.5)
+            except subprocess.TimeoutExpired:
+                code = None
+            said = next((line for line in reversed(self.log_tail)
+                         if line.strip() and not line.startswith("(stdout)")), "")
+            self.problem = (f"{self.name} exited" + (f" with code {code}" if code else "")
+                            + (f": {said.strip()}" if said else ""))
         with self._changed:
             self._changed.notify_all()
 

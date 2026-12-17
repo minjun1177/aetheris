@@ -1112,6 +1112,7 @@ def _ask_plugin(plugin) -> bool:
 
 def _list_plugins() -> None:
     """`/plugin`'s table: every plugin, where it is from, and whether it is used."""
+    from aetheris import lsp
     found = plugins.discover()
     print()
     print(f"  {S.BOLD}{S.ACCENT}Plugins{S.R}")
@@ -1129,6 +1130,12 @@ def _list_plugins() -> None:
                        "runs and asks)")
         print(f"  {S.WHITE}{plugin.name}{S.R} {plugin.version}  {S.MUTED}{plugin.source}{S.R}  "
               f"{colour}{mark}{S.R}  {S.GRAY}{detail}{S.R}")
+        # Whether its language servers run, here as well: with few plugins this
+        # table is all /plugin shows.
+        for owner, name, extensions, state in lsp.status() if mark == "on" else ():
+            if owner == plugin.name:
+                print(f"    {S.MUTED}lsp {config.visible(name)}  {extensions} · "
+                      f"{config.visible(state)}{S.R}")
     print()
 
 

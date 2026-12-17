@@ -225,6 +225,9 @@ for label, extra, restarts in (("restarts after a crash", {}, 1),
         again = True
     except lsp.LSPError:
         again = False
+    if not restarts:
+        check(f"{label}, saying what the server printed",
+              "boom: the fake was told to crash" in server.problem, server.problem)
     check(label, crashed and again == bool(restarts) and server.restarts == restarts
           and (again or server.state == "failed"),
           f"crashed={crashed} again={again} restarts={server.restarts} state={server.state}")
@@ -498,6 +501,10 @@ check("an invalid server is shown as a problem",
 _, shown = quiet(app._print_plugin, broken)
 check("the detail view shows a server that did not start",
       "nobin" in shown and "Executable not found" in shown, shown)
+_, shown = quiet(app._list_plugins)
+check("the /plugin table shows each server's state",
+      "nobin" in shown and 'Executable not found in $PATH: "no-such-lsp-xyz"' in shown
+      and "fake" in shown, shown)
 _, shown = quiet(app._print_plugin, other)
 check("the shadowed plugin's view names the conflict", "shadowed by fakes/fake" in shown, shown)
 
