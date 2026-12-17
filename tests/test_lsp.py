@@ -263,6 +263,77 @@ except lsp.LSPError:
           time.monotonic() - started < 3 and server.proc.poll() is not None)
 server.close(1)
 
+print("manager")
+from aetheris import trust  # noqa: E402
+
+
+def local_plugin(name, servers):
+    root = os.path.join(tempfile.mkdtemp(prefix="lsp-local-"), name)
+    write(os.path.join(root, ".claude-plugin", "plugin.json"),
+          json.dumps({"name": name, "version": "1.0.0", "lspServers": servers}))
+    check(f"plugin {name} added", plugins.add_local(root) == "")
+    return next(p for p in plugins.discover() if p.name == name)
+
+
+spec, MAIN_LOG = fake_spec(script={"diagnostics": {}})
+main = local_plugin("fakes", {"fake": spec})
+check("an untrusted plugin's server is not configured", lsp.configured() == {})
+check("and server_for gives nothing", lsp.server_for("a.fk") is None)
+trust.remember_plugin(main.key, True)
+check("trusted, its extensions are configured",
+      lsp.configured().get(".fk", ("", "", {}))[:2] == ("fakes", "fake"), str(lsp.configured()))
+other_spec, other_log = fake_spec()
+other = local_plugin("shadow", {"other": other_spec})
+trust.remember_plugin(other.key, True)
+check("the first plugin keeps an extension two claim", lsp.configured()[".fk"][1] == "fake")
+check("and the conflict is named", any("fakes/fake" in c and "shadow/other" in c
+                                       for c in lsp.conflicts()), str(lsp.conflicts()))
+check("nothing has started yet", calls(MAIN_LOG) == [] and calls(other_log) == [])
+check("server_for gives one shared server", lsp.server_for("a.fk") is lsp.server_for("b.FK"))
+
+write(os.path.join(PROJECT, "a.fk"), "one\n")
+server, file_uri, before = lsp.sync(os.path.join(PROJECT, "a.fk"))
+lsp.sync(os.path.join(PROJECT, "a.fk"))
+opened = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didOpen"]
+check("the first sync opens the file once", len(opened) == 1
+      and opened[0]["params"]["textDocument"] == {"uri": file_uri, "languageId": "fake",
+                                                   "version": 1, "text": "one\n"}, str(opened))
+check("an unchanged file sends no change",
+      "textDocument/didChange" not in methods(MAIN_LOG), str(methods(MAIN_LOG)))
+write(os.path.join(PROJECT, "a.fk"), "two\n")
+lsp.sync(os.path.join(PROJECT, "a.fk"))
+changed = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didChange"]
+check("a changed file sends the full text as version 2", len(changed) == 1
+      and changed[0]["params"]["textDocument"]["version"] == 2
+      and changed[0]["params"]["contentChanges"] == [{"text": "two\n"}], str(changed))
+check("then didSave", methods(MAIN_LOG)[-1] == "textDocument/didSave", str(methods(MAIN_LOG)))
+
+write(os.path.join(PROJECT, "pos.fk"), "한글 = foo\n😀x\n")
+pos = os.path.join(PROJECT, "pos.fk")
+check("Korean before the cursor counts one UTF-16 unit each",
+      lsp.position(pos, 1, 6) == {"line": 0, "character": 5}, str(lsp.position(pos, 1, 6)))
+check("an emoji counts two", lsp.position(pos, 2, 2) == {"line": 1, "character": 2},
+      str(lsp.position(pos, 2, 2)))
+check("a character past the end is clamped", lsp.position(pos, 1, 99) == {"line": 0, "character": 8},
+      str(lsp.position(pos, 1, 99)))
+
+broken = local_plugin("broken", {"nobin": {"command": "no-such-lsp-xyz",
+                                           "extensionToLanguage": {".bad": "bad"}}})
+trust.remember_plugin(broken.key, True)
+try:
+    lsp.sync(os.path.join(PROJECT, "x.bad"))
+    check("a missing binary fails the sync", False)
+except lsp.LSPError:
+    check("a missing binary fails the sync", True)
+rows = {(plugin, name): state for plugin, name, _, state in lsp.status()}
+check("status shows the running server", rows.get(("fakes", "fake")) == "running", str(rows))
+check("and the missing binary", 'Executable not found in $PATH: "no-such-lsp-xyz"'
+      in rows.get(("broken", "nobin"), ""), str(rows))
+check("and the one not started", rows.get(("shadow", "other")) == "not started", str(rows))
+
+lsp.shutdown()
+check("shutdown ends the running servers", methods(MAIN_LOG)[-1] == "exit", str(methods(MAIN_LOG)))
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)

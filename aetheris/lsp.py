@@ -15,6 +15,7 @@ Every wait here is bounded, so a slow or dead server costs a tool call an
 error, never the turn.
 """
 
+import atexit
 import collections
 import json
 import os
@@ -403,3 +404,148 @@ class Server:
             self._send(reply)
         except LSPError:
             pass
+
+
+# ------------------------------------------------------------------ manager
+
+_servers: dict = {}             # (plugin key, server name) -> Server
+_servers_lock = threading.Lock()
+
+
+def project_root() -> str:
+    from aetheris import systemprompt
+    return systemprompt._project_root()
+
+
+def _claims() -> tuple[dict, list]:
+    """(extension -> (plugin, server name, spec), conflicts), from trusted plugins
+    in discovery order. The first plugin to claim an extension keeps it."""
+    from aetheris import plugins
+    claims, conflicts = {}, []
+    for plugin in plugins.active():
+        for name, spec in plugins.lsp_servers(plugin)[0].items():
+            for ext in spec["extensionToLanguage"]:
+                ext = ext.lower()
+                if ext in claims:
+                    first = claims[ext]
+                    if (first[0].name, first[1]) != (plugin.name, name):
+                        conflicts.append(f"{ext}: {plugin.name}/{name} is shadowed by "
+                                         f"{first[0].name}/{first[1]}")
+                    continue
+                claims[ext] = (plugin, name, spec)
+    return claims, conflicts
+
+
+def configured() -> dict:
+    """Extension -> (plugin name, server name, spec) for every server that may run."""
+    return {ext: (plugin.name, name, spec) for ext, (plugin, name, spec) in _claims()[0].items()}
+
+
+def conflicts() -> list:
+    return _claims()[1]
+
+
+def server_for(path: str):
+    """The server that handles `path`'s extension, not started; None when none does."""
+    claim = _claims()[0].get(os.path.splitext(path)[1].lower())
+    if claim is None:
+        return None
+    plugin, name, spec = claim
+    with _servers_lock:
+        key = (plugin.key, name)
+        if key not in _servers:
+            _servers[key] = Server(name, spec, plugin.root, plugin.name, project_root())
+        return _servers[key]
+
+
+def _language(server: Server, path: str) -> str:
+    ext = os.path.splitext(path)[1].lower()
+    return next((lang for key, lang in server.spec["extensionToLanguage"].items()
+                 if key.lower() == ext), "")
+
+
+def sync(path: str) -> tuple:
+    """Make the server's copy of `path` the one on disk: (server, uri, publishes before).
+
+    Opened the first time, sent whole again whenever it changed - also when
+    `run_cmd` or the person changed it, since every caller syncs first."""
+    path = os.path.abspath(path)
+    server = server_for(path)
+    if server is None:
+        ext = os.path.splitext(path)[1] or os.path.basename(path)
+        raise LSPError(f"No language server handles {ext} files.")
+    server.ensure()
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as handle:
+            text = handle.read()
+    except OSError as error:
+        raise LSPError(f"Cannot read {path}: {error}") from error
+    file_uri = uri(path)
+    with server._lock:
+        before = server.seq
+        known = server.documents.get(file_uri)
+        if known is None:
+            server.notify("textDocument/didOpen", {"textDocument": {
+                "uri": file_uri, "languageId": _language(server, path), "version": 1, "text": text}})
+            server.documents[file_uri] = (1, text)
+        elif known[1] != text:
+            version = known[0] + 1
+            server.notify("textDocument/didChange", {
+                "textDocument": {"uri": file_uri, "version": version},
+                "contentChanges": [{"text": text}]})
+            server.notify("textDocument/didSave", {"textDocument": {"uri": file_uri}})
+            server.documents[file_uri] = (version, text)
+    return server, file_uri, before
+
+
+def _line(path: str, line: int) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for number, text in enumerate(handle, 1):
+                if number == line:
+                    return text.rstrip("\r\n")
+    except OSError:
+        pass
+    return ""
+
+
+def position(path: str, line: int, character: int) -> dict:
+    """1-based line and character, as an editor shows them, as an LSP position:
+    0-based, the character counted in UTF-16 units."""
+    line = max(1, int(line))
+    before = _line(path, line)[:max(0, int(character) - 1)]
+    return {"line": line - 1, "character": len(before.encode("utf-16-le")) // 2}
+
+
+def status() -> list:
+    """(plugin, server, extensions, state) for every declared server, for /plugin."""
+    from aetheris import plugins
+    rows = []
+    for plugin in plugins.active():
+        for name, spec in plugins.lsp_servers(plugin)[0].items():
+            server = _servers.get((plugin.key, name))
+            if server is None or (server.state == "idle" and not server.problem):
+                state = "not started"
+            elif server.state == "running":
+                state = "running"
+            else:
+                state = server.problem or server.state
+            rows.append((plugin.name, name, " ".join(spec["extensionToLanguage"]), state))
+    return rows
+
+
+def shutdown() -> None:
+    """Every running server asked to stop, all at once, each within its wait."""
+    threads = []
+    for server in list(_servers.values()):
+        if server.proc is not None and server.proc.poll() is None:
+            wait = server._ms("shutdownTimeout", None)
+            thread = threading.Thread(target=server.close,
+                                      args=(wait / 1000 if wait else SHUTDOWN_SECONDS,), daemon=True)
+            thread.start()
+            threads.append(thread)
+    for thread in threads:
+        thread.join()
+
+
+atexit.register(shutdown)
