@@ -25,7 +25,8 @@ from aetheris import paths
 from aetheris import trust
 
 CONVENTION = {"skills": "skills", "commands": "commands", "agents": "agents",
-              "hooks": os.path.join("hooks", "hooks.json"), "mcp": ".mcp.json"}
+              "hooks": os.path.join("hooks", "hooks.json"), "mcp": ".mcp.json",
+              "lsp": ".lsp.json"}
 
 
 @dataclass
@@ -193,7 +194,7 @@ def undecided() -> list[Plugin]:
 
 # The manifest keys that name more files of a kind, loaded with the default one
 # (Claude Code's manifest reference: `hooks` and `mcpServers` merge).
-_DECLARED = {"hooks": "hooks", "mcp": "mcpServers"}
+_DECLARED = {"hooks": "hooks", "mcp": "mcpServers", "lsp": "lspServers"}
 
 
 def _declared(plugin: Plugin, kind: str) -> tuple[list, list]:
@@ -203,7 +204,10 @@ def _declared(plugin: Plugin, kind: str) -> tuple[list, list]:
     root = os.path.realpath(plugin.root)
     for item in value if isinstance(value, list) else [] if value is None else [value]:
         if not isinstance(item, str):
-            skipped.append(f"an inline {_DECLARED[kind]} object in plugin.json")
+            # Every official LSP plugin declares its server inline;
+            # `lsp_servers` reads those, so they are not unused.
+            if kind != "lsp" or not isinstance(item, dict):
+                skipped.append(f"an inline {_DECLARED[kind]} object in plugin.json")
             continue
         if not item.endswith(".json"):
             skipped.append(f"{item} (only .json files are read)")
@@ -231,8 +235,85 @@ def unsupported(plugin: Plugin) -> list[str]:
 
 def contributes(plugin: Plugin) -> list[str]:
     return [kind for kind, rel in CONVENTION.items()
-            if (files(plugin, kind) if kind in _DECLARED else
+            if (bool(lsp_servers(plugin)[0]) if kind == "lsp" else
+                files(plugin, kind) if kind in _DECLARED else
                 os.path.exists(os.path.join(plugin.root, rel)))]
+
+
+# Claude Code's server config is a strict object: a key it does not know fails
+# the server, so a plugin that works there fails here the same way.
+LSP_FIELDS = frozenset((
+    "command", "extensionToLanguage", "args", "transport", "env", "initializationOptions",
+    "settings", "workspaceFolder", "startupTimeout", "shutdownTimeout", "requestTimeout",
+    "restartOnCrash", "maxRestarts", "diagnostics"))
+
+
+def lsp_problem(name: str, spec) -> str:
+    """"" when `spec` is a valid LSP server config, else what is wrong with it."""
+    if not isinstance(spec, dict):
+        return f"LSP server {name}: not an object"
+    unknown = sorted(set(spec) - LSP_FIELDS)
+    if unknown:
+        return f"LSP server {name}: unknown field {', '.join(unknown)}"
+    command = spec.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return f"LSP server {name}: command is required"
+    if " " in command and not command.startswith("/"):
+        return f"LSP server {name}: command has a space; put arguments in args"
+    languages = spec.get("extensionToLanguage")
+    if (not isinstance(languages, dict) or not languages
+            or not all(isinstance(k, str) and k.startswith(".") and isinstance(v, str)
+                       for k, v in languages.items())):
+        return (f"LSP server {name}: extensionToLanguage needs at least one "
+                "\".ext\": \"language\" entry")
+    checks = {
+        "args": lambda v: isinstance(v, list) and all(isinstance(a, str) for a in v),
+        "transport": lambda v: v in ("stdio", "socket"),
+        "env": lambda v: isinstance(v, dict) and all(isinstance(x, str) for x in v.values()),
+        "workspaceFolder": lambda v: isinstance(v, str),
+        "restartOnCrash": lambda v: isinstance(v, bool),
+        "diagnostics": lambda v: isinstance(v, bool),
+        "maxRestarts": lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0,
+    }
+    for field in ("startupTimeout", "shutdownTimeout", "requestTimeout"):
+        checks[field] = lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0
+    for field, ok in checks.items():
+        if field in spec and not ok(spec[field]):
+            return f"LSP server {name}: {field} has the wrong type or value"
+    return ""
+
+
+def lsp_servers(plugin: Plugin) -> tuple[dict, list]:
+    """(valid LSP server configs by name, problems), in Claude Code's order:
+    `.lsp.json` first, then each `lspServers` entry; a later name replaces an
+    earlier one."""
+    maps, problems = [], []
+    root = os.path.realpath(plugin.root)
+    default = os.path.join(plugin.root, CONVENTION["lsp"])
+    if os.path.isfile(default):
+        maps.append(_json(default))
+    value = plugin.manifest.get("lspServers")
+    for item in value if isinstance(value, list) else [] if value is None else [value]:
+        if isinstance(item, dict):
+            maps.append(item)
+        elif isinstance(item, str):
+            path = os.path.realpath(os.path.join(root, item))
+            if not item.endswith(".json"):
+                problems.append(f"{item} (only .json files are read)")
+            elif os.path.commonpath([path, root]) != root:
+                problems.append(f"{item} (outside the plugin's folder)")
+            elif os.path.realpath(default) != path:
+                maps.append(_json(path))
+    servers = {}
+    for table in maps:
+        for name, spec in table.items():
+            said = lsp_problem(name, spec)
+            if said:
+                problems.append(said)
+                servers.pop(name, None)
+            else:
+                servers[name] = spec
+    return servers, problems
 
 
 def contributions(kind: str) -> list[tuple[str, str]]:
