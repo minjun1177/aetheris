@@ -377,7 +377,7 @@ try:
         picked = connect._choose("Connect to", ["a", "b"], str)
 finally:
     tui.ask_the_driver = real_ask
-check("the answer is empty, as giving up always was", answer == "" and picked == -1)
+check("the answer is empty, as giving up always was", answer == "" and picked < 0)
 check("and it is marked, so a caller does not say it twice",
       isinstance(answer, connect.Cancelled))
 check("'Cancelled.' is said each time", said.getvalue().count("Cancelled.") == 2,
@@ -393,6 +393,62 @@ finally:
 check("the API key question says it once, not twice",
       os.environ.get("ANTHROPIC_API_KEY") or said.getvalue().count("Cancelled.") == 1,
       repr(said.getvalue()[-160:]))
+
+# /model: Ctrl+C at the model list used to say "Cancelled." twice, once from
+# the question and once from /connect giving up on an empty choice.
+from aetheris import providers      # noqa: E402
+
+real_list, real_key = providers.OpenAIProvider.list_models, connect._ensure_key
+providers.OpenAIProvider.list_models = lambda self: [{"name": "m1"}, {"name": "m2"}]
+connect._ensure_key = lambda name: True
+tui.ask_the_driver = pressed
+said = io.StringIO()
+try:
+    with contextlib.redirect_stdout(said):
+        connect.run("openai")
+finally:
+    tui.ask_the_driver = real_ask
+    providers.OpenAIProvider.list_models, connect._ensure_key = real_list, real_key
+check("the model list says it once, not twice", said.getvalue().count("Cancelled.") == 1,
+      repr(said.getvalue()[-160:]))
+
+print("\n--- a list to choose from moves with the arrows when it can ---")
+from aetheris import picker, tools      # noqa: E402
+
+real_can, real_browse = tools._can_pick, picker.browse
+shown = []
+
+
+def browsing(answer):
+    def browse(question, labels, *_args, **_kwargs):
+        shown.append(labels)
+        if isinstance(answer, type) and issubclass(answer, BaseException):
+            raise answer
+        return answer
+    return browse
+
+
+tools._can_pick = lambda: True
+said = io.StringIO()
+try:
+    with contextlib.redirect_stdout(said):
+        picker.browse = browsing(1)
+        second = connect._choose("Models", ["a", "b"], lambda row: f"\033[1m{row}\033[0m")
+        picker.browse = browsing(None)
+        escaped = connect._choose("Models", ["a", "b"], str)
+        picker.browse = browsing(KeyboardInterrupt)
+        pressed_c = connect._choose("Models", ["a", "b"], str)
+        picker.browse = browsing(RuntimeError)
+        tui.ask_the_driver = lambda *_a, **_k: "2"
+        numbered = connect._choose("Models", ["a", "b"], str)
+finally:
+    tools._can_pick, picker.browse, tui.ask_the_driver = real_can, real_browse, real_ask
+check("Enter on a row chooses it", second == 1)
+check("its rows are the labels without colour codes", shown[0] == ["a", "b"], repr(shown[0]))
+check("Esc gives up, for the caller to say so", escaped == -1)
+check("Ctrl+C gives up and is said once", pressed_c < 0 and pressed_c != -1
+      and said.getvalue().count("Cancelled.") == 1, repr(said.getvalue()[-160:]))
+check("with no list after all, the numbered one asks", numbered == 1)
 
 print()
 if failures:

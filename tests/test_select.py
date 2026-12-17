@@ -729,6 +729,15 @@ crlf.feed("  ⠋ working\r\033[K  done\n")
 check("CR then more text still draws over the row",
       [r.plain for r in crlf.rows] == ["  done"], str([r.plain for r in crlf.rows]))
 
+print("\n--- the bell rings once, not on every redraw ---")
+bell = screen.Ledger()
+passed_on = []
+bell.feed("  answer\n\a", passed_on)
+bell.feed("  next\n")
+check("it reaches the terminal", "\a" in "".join(passed_on), repr(passed_on))
+check("but is not kept in a row the wheel redraws", not any("\a" in r.raw for r in bell.rows),
+      str([r.raw for r in bell.rows]))
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s)")

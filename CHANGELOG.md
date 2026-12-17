@@ -77,6 +77,15 @@ own, and out to a package of its own only when someone needs it there.
 - **Windows command output no longer vanishes after Ctrl+O.** Lines ending in
   CR LF were recorded as blank rows, so collapsing put blanks where the
   output had been.
+- **`/model` and `/connect` lists move with the arrows.** A long model list
+  was numbered rows above a prompt, and its first rows scrolled off the top
+  of the screen; it is now the same arrow-key list `/sessions` uses. Ctrl+C
+  there says "Cancelled." once, not twice.
+- **`/clear` shows what its hooks said.** SessionStart and SessionEnd
+  messages were printed and then wiped with the screen; they now appear
+  under the new banner.
+- **The end-of-turn bell rings once.** It was kept in the screen record
+  with the text, so every scroll that redrew that row rang it again.
 
 ## 1.5.0 - 2026-12-14
 

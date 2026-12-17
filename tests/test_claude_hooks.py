@@ -343,6 +343,11 @@ check("and in the composed one", "SESSION-NOTE startup" in app._compose_system_p
 install("SessionStart", script("none", "pass"))
 quiet(hooks.session_start, "clear")
 check("a /clear starts it afresh", "SESSION-NOTE" not in systemprompt.systemprompt())
+install("SessionStart", script("shown", "print(json.dumps({'systemMessage': 'HELLO ' + d['source']}))"),
+        "clear")
+_, cleared = quiet(lambda: asyncio.run(app._cmd_clear(type("Chat", (), {})(), "/clear", "/clear")))
+check("/clear shows what SessionStart said after wiping the screen, not before",
+      "HELLO clear" in cleared.rpartition("\033[2J")[2], repr(cleared[-300:]))
 
 print("\n--- PreCompact and SessionEnd get their field ---")
 install("PreCompact", script("pc", f"open({seen!r}, 'w').write(d['trigger'])"))

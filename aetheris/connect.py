@@ -73,7 +73,23 @@ def _ask(prompt: str, title: str = "", options=(), keyboard_only: bool = False) 
 
 
 def _choose(title: str, rows: list, formatter) -> int:
-    """Show a numbered list and return the chosen index, or -1."""
+    """Show a list and return the chosen index, or -1 - or -2 for Ctrl+C,
+    which has already been said "Cancelled." for."""
+    from aetheris import picker, remote, tools
+    from aetheris.tui import hearing_ctrl_c
+    if rows and tools._can_pick():
+        # The arrows, not a number: a long model list scrolled its first rows
+        # off the top of the screen, out of reach.
+        try:
+            with config.speaking(), hearing_ctrl_c():
+                chosen = picker.browse(title, [remote._ANSI.sub("", formatter(row)) for row in rows],
+                                       enter="chooses it")
+            return -1 if chosen is None else chosen
+        except KeyboardInterrupt:
+            print(f"\n  {S.GRAY}Cancelled.{S.R}\n")
+            return -2
+        except RuntimeError:
+            pass                # no list after all: the numbered one below
     print(f"\n  {S.BOLD}{S.ACCENT}{title}{S.R}")
     for i, row in enumerate(rows, 1):
         print(f"  {S.ACCENT}{i:3}.{S.R} {formatter(row)}")
@@ -85,6 +101,8 @@ def _choose(title: str, rows: list, formatter) -> int:
                    title=title,
                    options=[(str(i), formatter(row)) for i, row in enumerate(rows, 1)]
                            + [("0", "Cancel")])
+        if isinstance(raw, Cancelled):
+            return -2
         if not raw or raw == "0":
             return -1
         try:
@@ -178,7 +196,7 @@ def _pick_provider() -> str:
         return f"{S.WHITE}{provider.label}{S.R}  {note}{mark}"
 
     index = _choose("Connect to", rows, render)
-    return rows[index].name if index >= 0 else ""
+    return rows[index].name if index >= 0 else Cancelled("") if index == -2 else ""
 
 
 def _ensure_key(name: str) -> bool:
@@ -246,7 +264,7 @@ def _pick_model(name: str) -> str:
         return f"{S.WHITE}{entry['name']}{S.R}{detail}"
 
     index = _choose(f"{provider.label} models", models, render)
-    return models[index]["name"] if index >= 0 else ""
+    return models[index]["name"] if index >= 0 else Cancelled("") if index == -2 else ""
 
 
 def _size(count: int) -> str:
@@ -305,7 +323,8 @@ def run(argument: str) -> None:
     if not name:
         name = _pick_provider()
         if not name:
-            print(f"  {S.GRAY}Cancelled.{S.R}\n")
+            if not isinstance(name, Cancelled):
+                print(f"  {S.GRAY}Cancelled.{S.R}\n")
             return
 
     if not _ensure_key(name):
@@ -314,7 +333,8 @@ def run(argument: str) -> None:
     if not model:
         model = _pick_model(name)
         if not model:
-            print(f"  {S.GRAY}Cancelled.{S.R}\n")
+            if not isinstance(model, Cancelled):
+                print(f"  {S.GRAY}Cancelled.{S.R}\n")
             return
     if model.startswith("/"):
         # A command typed into the model prompt, not a model: it used to be saved as one.

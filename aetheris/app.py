@@ -3347,10 +3347,11 @@ async def _cmd_help(chat, user_input: str, cmd: str):
 
 
 async def _cmd_clear(chat, user_input: str, cmd: str):
-    hooks.say(hooks.run_event("SessionEnd", {"reason": "clear"}))
+    # Said after the screen is wiped below, or nobody would ever see it.
+    ended = hooks.run_event("SessionEnd", {"reason": "clear"})
     config.LOADED_MCP_SERVERS.clear()
     hooks.current_session = hooks.session_id = ""
-    hooks.say(hooks.session_start("clear"))
+    started = hooks.session_start("clear")
     chat.messages = [{"role": "system", "content": _compose_system_prompt()}]
     chat.session_id = None
     config.SESSION_TITLE = ""
@@ -3375,6 +3376,8 @@ async def _cmd_clear(chat, user_input: str, cmd: str):
     chat.mcp_servers = sorted(config.LOADED_MCP_SERVERS)
     print("\033[2J\033[H", end="")
     _welcome()
+    hooks.say(ended)
+    hooks.say(started)
     _report_usage(chat.messages)
     print(f"  {S.OK}✓ Conversation and usage cleared.{S.R}\n")
     return _HANDLED

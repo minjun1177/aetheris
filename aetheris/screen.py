@@ -46,7 +46,7 @@ ROWS_KEPT = 5000
 
 # What the program writes that is not text: colour (`m`), erasing the line
 # (`K`) or the screen (`J`), and - with the screen - going home (`H`).
-_TOKEN = re.compile(r"(\033\[[0-9;?]*[A-Za-z]|\033\][^\a\033]*(?:\a|\033\\)|\r|\n|\t)")
+_TOKEN = re.compile(r"(\033\[[0-9;?]*[A-Za-z]|\033\][^\a\033]*(?:\a|\033\\)|\r|\n|\t|\a)")
 _PARTIAL = re.compile(r"\033(?:\[[0-9;?]*)?$")
 _ESCAPE = re.compile(r"\033\[[0-9;?]*[A-Za-z]")
 
@@ -168,6 +168,9 @@ class Ledger:
                         self._raw, self._used, self._opened = "", 0, self._sgr
                     elif piece == "\t":
                         self._write(" " * (8 - self._used % 8), width)
+                    elif piece == "\a":
+                        # Rung, not kept: a row is drawn again on every scroll.
+                        self._emit(piece)
                     elif piece[0] == "\033":
                         self._emit(self._bounded(piece, width))
                         self._escape(piece)
