@@ -124,6 +124,145 @@ p = plugin_with("mcp-inline", {"mcpServers": {"x": {"command": "x"}}})
 check("an inline mcpServers object is still reported as unused",
       any("mcpServers" in text for text in plugins.unsupported(p)), str(plugins.unsupported(p)))
 
+print("server")
+import time  # noqa: E402
+from aetheris import lsp  # noqa: E402
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fakes", "fake_lsp.py")
+_logs = iter(range(1000))
+
+
+def fake_spec(*flags, script=None, **extra):
+    log = os.path.join(tempfile.gettempdir(), f"calls-{next(_logs)}.jsonl")
+    args = [FAKE, "--log", log, *flags]
+    if script is not None:
+        args += ["--script", write(log + ".script.json", json.dumps(script))]
+    return {"command": sys.executable, "args": args,
+            "extensionToLanguage": {".fk": "fake"}, **extra}, log
+
+
+def calls(log):
+    try:
+        with open(log, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+    except OSError:
+        return []
+
+
+def methods(log):
+    return [c.get("method") for c in calls(log)]
+
+
+PLUGIN_ROOT = tempfile.mkdtemp(prefix="lsp-root-")
+resolved = lsp.resolve({"command": "${CLAUDE_PLUGIN_ROOT}/bin/srv",
+                        "args": ["--data", "${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"],
+                        "env": {"R": "${CLAUDE_PLUGIN_ROOT}"},
+                        "workspaceFolder": "${CLAUDE_PROJECT_DIR}/sub",
+                        "extensionToLanguage": {".fk": "fake"}}, PLUGIN_ROOT, "my plugin", PROJECT)
+data_dir = resolved["args"][1]
+check("placeholders resolve in command, args, env and workspaceFolder",
+      resolved["command"] == f"{PLUGIN_ROOT}/bin/srv" and resolved["args"][2] == PROJECT
+      and resolved["env"] == {"R": PLUGIN_ROOT} and resolved["workspaceFolder"] == f"{PROJECT}/sub",
+      str(resolved))
+check("CLAUDE_PLUGIN_DATA is a folder under the Aetheris home, made on first use",
+      data_dir.startswith(HOME) and os.path.isdir(data_dir), data_dir)
+
+spec, log = fake_spec("--ask-config", script={"textDocument/hover": {"contents": "hi"}},
+                      initializationOptions={"opt": 1}, settings={"fake": {"option": 7}})
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+check("a request gets the server's answer",
+      server.request("textDocument/hover", {}) == {"contents": "hi"})
+seen = calls(log)
+check("initialize, then initialized", methods(log)[:2] == ["initialize", "initialized"], str(methods(log)))
+init = seen[0]["params"]
+check("rootUri is the project", init.get("rootUri") == lsp.uri(PROJECT), init.get("rootUri"))
+check("initializationOptions are passed", init.get("initializationOptions") == {"opt": 1})
+check("settings go out as didChangeConfiguration",
+      any(c.get("method") == "workspace/didChangeConfiguration"
+          and c["params"] == {"settings": {"fake": {"option": 7}}} for c in seen))
+time.sleep(0.3)
+answer = [c for c in calls(log) if c.get("id") == "cfg-1"]
+check("workspace/configuration is answered from settings",
+      answer and answer[0].get("result") == [7, None], str(answer))
+check("state is running", server.state == "running", f"{server.state} {server.problem} {list(server.log_tail)}")
+server.close(2)
+check("close sends shutdown and exit", methods(log)[-2:] == ["shutdown", "exit"], str(methods(log)))
+check("and the process is gone", server.proc is None or server.proc.poll() is not None)
+
+spec, log = fake_spec("--banner", script={"textDocument/hover": {"contents": "ok"}})
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+check("a banner on stdout does not break the stream",
+      server.request("textDocument/hover", {}) == {"contents": "ok"})
+server.close(1)
+
+spec, log = fake_spec("--silent", "textDocument/hover", requestTimeout=300)
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+started = time.monotonic()
+try:
+    server.request("textDocument/hover", {})
+    check("a request the server never answers times out", False)
+except lsp.LSPError as error:
+    took = time.monotonic() - started
+    check("a request the server never answers times out", 0.25 < took < 3, f"{took:.2f}s {error}")
+server.close(1)
+
+for label, extra, restarts in (("restarts after a crash", {}, 1),
+                               ("maxRestarts 0 leaves it failed", {"maxRestarts": 0}, 0),
+                               ("restartOnCrash false leaves it failed", {"restartOnCrash": False}, 0)):
+    spec, log = fake_spec("--crash", "textDocument/hover", **extra)
+    server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+    server.ensure()
+    try:
+        server.request("textDocument/hover", {})
+        crashed = False
+    except lsp.LSPError:
+        crashed = True
+    time.sleep(0.2)
+    try:
+        server.ensure()
+        again = True
+    except lsp.LSPError:
+        again = False
+    check(label, crashed and again == bool(restarts) and server.restarts == restarts
+          and (again or server.state == "failed"),
+          f"crashed={crashed} again={again} restarts={server.restarts} state={server.state}")
+    server.close(1)
+
+spec, log = fake_spec()
+spec["command"] = "no-such-lsp-xyz"
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+try:
+    server.ensure()
+    check("a missing binary is named", False)
+except lsp.LSPError as error:
+    check("a missing binary is named",
+          str(error) == 'Executable not found in $PATH: "no-such-lsp-xyz"', str(error))
+check("and recorded as the problem", "no-such-lsp-xyz" in server.problem)
+
+os.environ["OPENAI_API_KEY"] = "sk-not-for-servers-1234567890"
+spec, log = fake_spec("--echo-env")
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+server.ensure()
+names = server.request("textDocument/hover", {})["contents"].split()
+check("the server gets no provider key", "OPENAI_API_KEY" not in names)
+check("and gets the plugin variables", {"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA",
+                                         "CLAUDE_PROJECT_DIR"} <= set(names))
+server.close(1)
+del os.environ["OPENAI_API_KEY"]
+
+spec, log = fake_spec("--slow-start", "5", startupTimeout=300)
+server = lsp.Server("fake", spec, PLUGIN_ROOT, "p", PROJECT)
+started = time.monotonic()
+try:
+    server.ensure()
+    check("startupTimeout stops a slow server", False)
+except lsp.LSPError:
+    check("startupTimeout stops a slow server",
+          time.monotonic() - started < 3 and server.proc.poll() is not None)
+server.close(1)
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)

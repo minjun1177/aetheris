@@ -167,6 +167,18 @@ def user_config_names(spec) -> list[str]:
 # transports
 # ---------------------------------------------------------------------------
 
+def stdio_argv(command: str, args: list) -> list[str]:
+    """The argv that starts a stdio server - an MCP server or a language server."""
+    resolved = shutil.which(command) or command
+    argv = [resolved] + [str(a) for a in args]
+    # CreateProcess cannot run .cmd/.bat directly, and npx/uvx are exactly
+    # that on Windows - the single most common way an MCP server fails to
+    # start there.
+    if platform.system() == "Windows" and resolved.lower().endswith((".cmd", ".bat")):
+        argv = ["cmd", "/c"] + argv
+    return argv
+
+
 class StdioTransport:
     """A local subprocess exchanging newline-delimited JSON-RPC on stdin/stdout."""
 
@@ -188,14 +200,7 @@ class StdioTransport:
         return " ".join([self.command] + self.args)
 
     def _argv(self) -> list[str]:
-        resolved = shutil.which(self.command) or self.command
-        argv = [resolved] + self.args
-        # CreateProcess cannot run .cmd/.bat directly, and npx/uvx are exactly
-        # that on Windows - the single most common way an MCP server fails to
-        # start there.
-        if platform.system() == "Windows" and resolved.lower().endswith((".cmd", ".bat")):
-            argv = ["cmd", "/c"] + argv
-        return argv
+        return stdio_argv(self.command, self.args)
 
     def start(self, on_message) -> None:
         if not self.command:
