@@ -4267,8 +4267,15 @@ def _after_tool(function_name: str, arguments: dict, result, context: str = ""):
         for note in (f"[Hook] {post.reason}" if post.block else "", post.context, context):
             if note:
                 result = f"{result}\n{note}"
-    # After the hooks, so a formatter's fixes are not reported as problems.
-    linted = diagnostics.check(written)
+    # After the hooks, so a formatter's fixes are not reported as problems. A
+    # plugin's language server checks the files it handles; the linter the rest,
+    # and any whose server did not start.
+    from aetheris import lsp
+    served, handled = lsp.after_write(written)
+    if served and isinstance(result, str):
+        print(f"  {S.WARN}⚠ the language server found problems{S.R}")
+        result = f"{result}\n{served}"
+    linted = diagnostics.check([path for path in written if path not in handled])
     if linted and isinstance(result, str):
         print(f"  {S.WARN}⚠ the linter found problems{S.R}")
         result = f"{result}\n{linted}"

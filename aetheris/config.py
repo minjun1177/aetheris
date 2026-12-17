@@ -480,6 +480,9 @@ VERIFY_OUTPUT_CHARS = 2000  # of a failure, the tail - which is where it is writ
 LINT_ON_EDIT = True
 LINT_TIMEOUT = 15           # seconds one linter run gets
 LINT_OUTPUT_CHARS = 1500    # of the diagnostics, what the model is shown
+# A plugin's language server (lsp.py) checks the files it handles instead of
+# the linter: how long a write waits for the server's diagnostics.
+LSP_DIAGNOSTICS_WAIT = 3.0  # seconds
 
 # Run what the model starts (`run_cmd`, `run_python`, auto-verify) in an OS
 # sandbox: readable everywhere, writable only in the project, `/add-dir` dirs

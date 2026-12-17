@@ -549,3 +549,75 @@ def shutdown() -> None:
 
 
 atexit.register(shutdown)
+
+
+# -------------------------------------------------------- after an edit
+
+_SEVERITY = {1: "error", 2: "warning"}
+
+
+def _key(item: dict) -> tuple:
+    return (item.get("severity") or 1, str(item.get("code") or ""), str(item.get("source") or ""),
+            str(item.get("message") or ""))
+
+
+def _shown(path: str) -> str:
+    """A path relative to the project when it is inside it."""
+    root = project_root()
+    path = os.path.abspath(path)
+    try:
+        inside = os.path.commonpath([path, root]) == root
+    except ValueError:
+        inside = False
+    return os.path.relpath(path, root) if inside else path
+
+
+def after_write(written: list) -> tuple:
+    """(new diagnostics as text for the model, the paths a server checked).
+
+    New, as in Claude Code: what the server reported for the file before the
+    edit is the baseline, and only issues not in it are told. A path whose
+    server is off for diagnostics, or will not start, is left to the linter.
+    """
+    from aetheris import config
+    found, handled = [], []
+    for path in written:
+        server = server_for(path)
+        if server is None or not server.spec.get("diagnostics", True):
+            continue
+        file_uri = uri(path)
+        baseline = {_key(item) for item in server.diagnostics.get(file_uri, [])}
+        known = server.documents.get(file_uri)
+        try:
+            server, file_uri, before = sync(path)
+        except LSPError:
+            continue
+        handled.append(path)
+        if known is not None and server.documents.get(file_uri) == known:
+            continue                        # nothing sent, so nothing new to hear
+        if not server.published(file_uri, before, float(config.LSP_DIAGNOSTICS_WAIT)):
+            continue
+        # Many servers publish twice - syntax first, types after.
+        server.published(file_uri, server.seq, 0.3)
+        new = [item for item in server.diagnostics.get(file_uri, [])
+               if (item.get("severity") or 1) in _SEVERITY and _key(item) not in baseline]
+        if new:
+            found.append((path, new))
+    if not found:
+        return "", handled
+    lines = []
+    for path, items in found:
+        for item in items:
+            start = (item.get("range") or {}).get("start") or {}
+            tail = " ".join(str(part) for part in (item.get("source"), item.get("code")) if part)
+            lines.append(f"{_shown(path)}:{int(start.get('line', 0)) + 1}:"
+                         f"{int(start.get('character', 0)) + 1}: "
+                         f"{_SEVERITY[item.get('severity') or 1]}: {item.get('message', '')}"
+                         + (f" [{tail}]" if tail else ""))
+    text = "\n".join(lines)
+    limit = max(200, int(config.LINT_OUTPUT_CHARS))
+    if len(text) > limit:
+        text = text[:limit] + "\n...[more diagnostics cut]"
+    count = sum(len(items) for _, items in found)
+    return (f"[Diagnostics] Found {count} new diagnostic issues in {len(found)} files. "
+            "Fix them before going on:\n" + text), handled

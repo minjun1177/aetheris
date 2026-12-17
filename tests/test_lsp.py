@@ -334,6 +334,54 @@ check("and the one not started", rows.get(("shadow", "other")) == "not started",
 lsp.shutdown()
 check("shutdown ends the running servers", methods(MAIN_LOG)[-1] == "exit", str(methods(MAIN_LOG)))
 
+print("diagnostics after edits")
+config.AUTO_ALLOW = True
+config.GIT_AUTO_COMMIT = False
+from aetheris import diagnostics, tools  # noqa: E402
+diagnostics.LINTERS = {".py": (diagnostics.LINTERS[".py"][-1],)}   # the shipped fallback
+ERROR = {"range": {"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 5}},
+         "severity": 1, "message": "undefined: x", "source": "fake", "code": "E1"}
+HINT = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+        "severity": 3, "message": "a hint"}
+diag_spec, diag_log = fake_spec(script={"diagnostics": {"bad.dg": [ERROR, HINT]}})
+diag_spec["extensionToLanguage"] = {".dg": "dg"}
+quiet_spec, _ = fake_spec()
+quiet_spec.update(extensionToLanguage={".nd": "nd"}, diagnostics=False)
+silent_spec, _ = fake_spec("--no-publish")
+silent_spec["extensionToLanguage"] = {".np": "np"}
+editing = local_plugin("editing", {"diag": diag_spec, "quiet": quiet_spec, "silent": silent_spec,
+                                   "pybroken": {"command": "no-such-lsp-xyz",
+                                                "extensionToLanguage": {".py": "python"}}})
+trust.remember_plugin(editing.key, True)
+
+result = tools.dispatch_tool("write_file", {"filepath": "bad.dg", "content": "a\nb\nc x\n"})
+check("a new error comes back with the write",
+      "[Diagnostics] Found 1 new diagnostic issues in 1 files. Fix them before going on:" in result
+      and "bad.dg:3:5: error: undefined: x [fake E1]" in result, result[-400:])
+check("a hint is not reported", "a hint" not in result)
+check("the write happened", os.path.isfile("bad.dg"))
+result = tools.dispatch_tool("write_file", {"filepath": "bad.dg", "content": "a\nb\nc x  \n"})
+check("the same error again is not new", "[Diagnostics]" not in result, result[-300:])
+result = tools.dispatch_tool("write_file", {"filepath": "good.dg", "content": "fine\n"})
+check("a clean file gets nothing", "[Diagnostics]" not in result, result[-300:])
+
+write(os.path.join(PROJECT, "q.nd"), "x\n")
+text, handled = lsp.after_write([os.path.join(PROJECT, "q.nd")])
+check("diagnostics: false sends nothing back and handles nothing", text == "" and handled == [],
+      f"{text!r} {handled}")
+
+result = tools.dispatch_tool("write_file", {"filepath": "broken.py", "content": "def f(:\n"})
+check("a file whose server cannot start still gets the linter",
+      "[Diagnostics]" in result and "SyntaxError" in result, result[-300:])
+
+config.LSP_DIAGNOSTICS_WAIT = 0.5
+started = time.monotonic()
+result = tools.dispatch_tool("write_file", {"filepath": "s.np", "content": "x\n"})
+took = time.monotonic() - started
+check("a server that never publishes costs the write a bounded wait",
+      took < 3 and "[Diagnostics]" not in result, f"{took:.2f}s")
+config.LSP_DIAGNOSTICS_WAIT = 3.0
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)
