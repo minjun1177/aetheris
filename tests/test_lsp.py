@@ -272,6 +272,9 @@ try:
 except lsp.LSPError:
     check("startupTimeout stops a slow server",
           time.monotonic() - started < 3 and server.proc.poll() is not None)
+time.sleep(0.5)                                     # the reader sees the exit
+check("and the reason stays the timeout, not the exit it caused",
+      "did not start within 300 ms" in server.problem, server.problem)
 server.close(1)
 
 print("manager")
@@ -332,11 +335,11 @@ pos = os.path.join(PROJECT, "pos.fk")
 # As Claude Code passes it: the column less one, in the UTF-16 units the
 # server counts and its diagnostics show - [Line 10:23] is where it hovers.
 check("a column goes to the server as Claude Code sends it",
-      lsp.position(pos, 1, 6) == {"line": 0, "character": 5}, str(lsp.position(pos, 1, 6)))
+      lsp.position(1, 6) == {"line": 0, "character": 5}, str(lsp.position(1, 6)))
 check("after an emoji, in UTF-16 units as the server's own columns are",
-      lsp.position(pos, 2, 3) == {"line": 1, "character": 2}, str(lsp.position(pos, 2, 3)))
-check("past the end it is the server's to clamp", lsp.position(pos, 1, 99) ==
-      {"line": 0, "character": 98}, str(lsp.position(pos, 1, 99)))
+      lsp.position(2, 3) == {"line": 1, "character": 2}, str(lsp.position(2, 3)))
+check("past the end it is the server's to clamp", lsp.position(1, 99) ==
+      {"line": 0, "character": 98}, str(lsp.position(1, 99)))
 
 broken = local_plugin("broken", {"nobin": {"command": "no-such-lsp-xyz",
                                            "extensionToLanguage": {".bad": "bad"}}})
@@ -709,8 +712,9 @@ check("and tells the server", cancelled and asked
 from aetheris import sandbox  # noqa: E402
 launched = []
 real_popen = sandbox.popen
+given = []
 sandbox.popen = lambda command, writable=None, env=None, **kw: (
-    launched.append(command) or real_popen(command, writable, env, **kw))
+    launched.append(command) or given.append(writable) or real_popen(command, writable, env, **kw))
 spec, log = fake_spec()
 spec["extensionToLanguage"] = {".sb": "sb"}
 sbp = local_plugin("sandboxed", {"sb": spec})
@@ -720,6 +724,9 @@ lsp.sync(os.path.join(PROJECT, "s.sb"))
 sandbox.popen = real_popen
 check("the server is started through the sandbox, as the linter is",
       launched and launched[0][-1] == spec["args"][-1], str(launched))
+check("with its plugin data folder writable there",
+      given and any(str(d).endswith(os.path.join("plugin-data", "sandboxed")) for d in given[0] or ()),
+      str(given))
 
 # A worktree sub-agent runs with the worktree as the working directory: its
 # files get a server rooted there, not the main project's.
@@ -869,6 +876,74 @@ except ValueError as error:
 finally:
     os.path.commonpath = real_commonpath
 check("a declared file on another drive is listed as a problem", survived, said)
+
+print("sonnet review")
+# 1. A write is not held up behind an lsp call waiting for the same server to start.
+slow2_spec, _ = fake_spec("--slow-start", "4")
+slow2_spec["extensionToLanguage"] = {".s2": "s2"}
+slow2 = local_plugin("slow-two", {"slow2": slow2_spec})
+trust.remember_plugin(slow2.key, True)
+write(os.path.join(PROJECT, "a.s2"), "x\n")
+write(os.path.join(PROJECT, "b.s2"), "y\n")
+waiting = threading.Thread(target=lsp.operate,
+                           args=("hover", os.path.join(PROJECT, "a.s2"), 1, 1), daemon=True)
+waiting.start()
+time.sleep(0.4)
+started = time.monotonic()
+lsp.after_write([os.path.join(PROJECT, "b.s2")])
+took = time.monotonic() - started
+check("a write does not wait behind an lsp call that is starting the server", took < 1.0,
+      f"{took:.2f}s")
+lsp.shutdown()
+
+# 2. A sub-agent has no turn end of its own to be told at: its files keep the linter.
+config.SUBAGENT_DEPTH = 1
+try:
+    taken = lsp.after_write([os.path.join(PROJECT, "bad.dg")])
+    pending_after = dict(lsp._pending)
+finally:
+    config.SUBAGENT_DEPTH = 0
+check("a sub-agent's writes are left to the linter, and nothing waits for the parent",
+      taken == [] and pending_after == {}, f"{taken} {pending_after}")
+
+# 3. A server may spell a file's uri differently ("c++" raw, not "c%2B%2B").
+raw_spec, _ = fake_spec("--raw-uri", script={"diagnostics": {"c++.oe": [ERROR]}})
+raw_spec["extensionToLanguage"] = {".oe": "oe"}
+rawp = local_plugin("raw-uri", {"raw": raw_spec})
+trust.remember_plugin(rawp.key, True)
+tools.dispatch_tool("write_file", {"filepath": "c++.oe", "content": "a\nb\nc x\n"})
+started = time.monotonic()
+found, _ = lsp.late(3.0)
+took = time.monotonic() - started
+check("the edited file is matched however the server spells its uri",
+      "c++.oe:\n  ✘ [Line 3:5]" in found and "(elsewhere)" not in found, found)
+check("without the wait for a publish that never matched", took < 0.9, f"{took:.2f}s")
+
+# 4. A server that starts and dies at once: its files still get the linter.
+from aetheris import diagnostics as _diag  # noqa: E402
+_diag.LINTERS[".dz"] = _diag.LINTERS[".py"]
+dying = local_plugin("dying", {"dz": {"command": sys.executable,
+                                      "args": ["-c", "import sys, time; time.sleep(0.2); sys.exit(1)"],
+                                      "extensionToLanguage": {".dz": "dz"}}})
+trust.remember_plugin(dying.key, True)
+tools.dispatch_tool("write_file", {"filepath": "broken.dz", "content": "def f(:\n"})
+found, _ = lsp.late(3.0)
+check("a server that dies leaves its files to the linter, late",
+      "broken.dz" in found and "SyntaxError" in found, found)
+
+# 6. A server writing a lot while it waits for an answer must not lock the pipe.
+flood_spec, _ = fake_spec("--flood", "2000000")
+flood_spec["extensionToLanguage"] = {".fl": "fl"}
+floodp = local_plugin("flood", {"fl": flood_spec})
+trust.remember_plugin(floodp.key, True)
+write(os.path.join(PROJECT, "big.fl"), "x" * 1_500_000 + "\n")
+done = []
+syncing = threading.Thread(target=lambda: done.append(lsp.sync(os.path.join(PROJECT, "big.fl"))),
+                           daemon=True)
+syncing.start()
+syncing.join(15)
+check("a large file is sent while the server floods its output", bool(done))
+lsp.shutdown()
 
 print("marketplace entries")
 # Claude Code's own *-lsp plugins install a folder with no plugin.json: the

@@ -18,12 +18,16 @@ diagnostics, `--echo-env` answers hover with the names in its environment,
 `--ask-refresh` sends `workspace/diagnostic/refresh` after `initialized`, and
 `--progress-publish S` publishes [] at once, then the scripted list S seconds
 later inside a `$/progress` begin/end - as rust-analyzer does around cargo check.
+`--raw-uri` publishes uris percent-decoded, as some servers spell them, and
+`--flood N` answers `initialized` with a request and then N bytes of log
+messages before it reads anything more - a server busy writing.
 """
 import argparse
 import json
 import os
 import sys
 import time
+import urllib.parse
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--log", required=True)
@@ -37,6 +41,8 @@ parser.add_argument("--no-publish", action="store_true")
 parser.add_argument("--echo-env", action="store_true")
 parser.add_argument("--ask-refresh", action="store_true")
 parser.add_argument("--progress-publish", type=float, default=0.0)
+parser.add_argument("--raw-uri", action="store_true")
+parser.add_argument("--flood", type=int, default=0)
 opts = parser.parse_args()
 script = {}
 if opts.script:
@@ -73,8 +79,10 @@ def read() -> dict | None:
 def publish(uri: str) -> None:
     if opts.no_publish:
         return
-    name = uri.rsplit("/", 1)[-1]
+    name = urllib.parse.unquote(uri.rsplit("/", 1)[-1])
     found = script.get("diagnostics", {}).get(name, [])
+    if opts.raw_uri:
+        uri = urllib.parse.unquote(uri)
     if opts.progress_publish:
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
               "params": {"uri": uri, "diagnostics": []}})
@@ -124,6 +132,14 @@ while True:
             continue
     elif "id" in message:
         continue                            # a reply to our own request: logged above
+    elif method == "initialized" and opts.flood:
+        time.sleep(0.5)                 # not reading: the client's big write fills the pipe
+        send({"jsonrpc": "2.0", "id": "fl-1", "method": "workspace/configuration",
+              "params": {"items": [{"section": "x"}]}})
+        chunk = "x" * 4000
+        for _ in range(opts.flood // 4000):
+            send({"jsonrpc": "2.0", "method": "window/logMessage",
+                  "params": {"type": 4, "message": chunk}})
     elif method == "initialized" and opts.ask_refresh:
         send({"jsonrpc": "2.0", "id": "rf-1", "method": "workspace/diagnostic/refresh", "params": None})
     elif method == "initialized" and opts.ask_config:

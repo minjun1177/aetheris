@@ -22,8 +22,10 @@ import json
 import os
 import pathlib
 import platform
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -65,6 +67,12 @@ class LSPError(Exception):
 
 def uri(path: str) -> str:
     return pathlib.Path(os.path.abspath(path)).as_uri()
+
+
+def file_key(file_uri: str) -> str:
+    """One name for a file however a uri spells it - `c%2B%2B` or `c++`,
+    `C:` or `c%3A`: servers re-encode the uris they were sent."""
+    return os.path.normcase(os.path.realpath(path_of(file_uri)))
 
 
 def path_of(file_uri: str) -> str:
@@ -132,7 +140,8 @@ class Server:
         self._pending: dict = {}
         self._next_id = 0
         self._ids = threading.Lock()
-        self._write = threading.Lock()
+        self._outbox = None             # what the writer thread sends, in order
+        self._paths: dict = {}          # key -> the file's path as the server named it
         self._lock = threading.RLock()
         self._ready = threading.Event()
         self._stderr = None
@@ -159,21 +168,22 @@ class Server:
             if self.state == "failed":
                 raise LSPError(self.problem)
             alive = self.proc is not None and self.proc.poll() is None
-            if alive and self.state == "starting":
-                return self._wait_ready(wait, cancel)
             if alive and self.state == "running":
                 return
-            if self.proc is not None and not alive and self.state != "idle":
-                # It ran and died. Claude Code's two switches decide whether
-                # it gets another go.
-                if (not self.spec.get("restartOnCrash", True)
-                        or self.restarts >= self.spec.get("maxRestarts", MAX_RESTARTS)):
-                    self.state = "failed"
-                    self.problem = self.problem or f"{self.name} stopped and is not restarted"
-                    raise LSPError(self.problem)
-                self.restarts += 1
-            self._start()
-            self._wait_ready(wait, cancel)
+            if not (alive and self.state == "starting"):
+                if self.proc is not None and not alive and self.state != "idle":
+                    # It ran and died. Claude Code's two switches decide whether
+                    # it gets another go.
+                    if (not self.spec.get("restartOnCrash", True)
+                            or self.restarts >= self.spec.get("maxRestarts", MAX_RESTARTS)):
+                        self.state = "failed"
+                        self.problem = self.problem or f"{self.name} stopped and is not restarted"
+                        raise LSPError(self.problem)
+                    self.restarts += 1
+                self._start()
+        # Outside the lock: a write's zero wait must not queue behind an lsp
+        # call that waits for the same server to come up.
+        self._wait_ready(wait, cancel)
 
     def _start(self) -> None:
         command = self.spec["command"]
@@ -197,16 +207,18 @@ class Server:
             # In the sandbox when it is on, as the linter it stands in for: a
             # server such as rust-analyzer runs the project's build scripts.
             proc = sandbox.popen(mcp_client.stdio_argv(command, self.spec.get("args") or []),
+                                 writable=[self.spec["_exported"]["CLAUDE_PLUGIN_DATA"]],
                                  env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, cwd=self.folder, **kwargs)
         except OSError as error:            # sandbox.Unavailable among them
-
             self.problem = f"{self.name} could not start: {error}"
             self.state = "idle"
             raise LSPError(self.problem) from error
         self.proc, self.state, self.problem = proc, "starting", ""
         self._ready = threading.Event()
         self.documents.clear()
+        self._outbox = queue.Queue()
+        threading.Thread(target=self._write_out, args=(proc, self._outbox), daemon=True).start()
         self._stderr = threading.Thread(target=self._drain, args=(proc,), daemon=True)
         self._stderr.start()
         threading.Thread(target=self._read, args=(proc,), daemon=True).start()
@@ -277,30 +289,44 @@ class Server:
 
     @staticmethod
     def _kill(proc) -> None:
+        """The process and, on POSIX, its group - started in a session of its
+        own, so rust-analyzer's cargo check and proc-macro servers go with it."""
         if proc is None:
             return
+        group = os.name == "posix" and isinstance(getattr(proc, "pid", None), int)
         try:
-            proc.terminate()
+            os.killpg(proc.pid, signal.SIGTERM) if group else proc.terminate()
             proc.wait(1)
         except (OSError, subprocess.TimeoutExpired):
             try:
-                proc.kill()
+                os.killpg(proc.pid, signal.SIGKILL) if group else proc.kill()
             except OSError:
                 pass
 
     # -------------------------------------------------------------- messages
 
     def _send(self, message: dict) -> None:
-        proc = self.proc
-        if proc is None or proc.poll() is not None:
+        """Queued for the writer thread, never written here: a server that is
+        not reading - busy writing to us, or hung - must not block the caller,
+        nor the reader thread answering one of its requests (a deadlock once
+        both pipes are full)."""
+        proc, outbox = self.proc, self._outbox
+        if proc is None or proc.poll() is not None or outbox is None:
             raise LSPError(f"{self.name} is not running")
         body = json.dumps(message).encode("utf-8")
-        try:
-            with self._write:
-                proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        outbox.put(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+
+    @staticmethod
+    def _write_out(proc, outbox) -> None:
+        while True:
+            data = outbox.get()
+            if data is None:
+                return
+            try:
+                proc.stdin.write(data)
                 proc.stdin.flush()
-        except (OSError, ValueError) as error:
-            raise LSPError(f"{self.name} stopped: {error}") from error
+            except (OSError, ValueError):
+                return
 
     def notify(self, method: str, params) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
@@ -347,13 +373,13 @@ class Server:
         QUIET_SECONDS with no work in progress - rust-analyzer publishes [] at
         once and its cargo check's errors a second later, inside `$/progress` -
         or when, idle, it said nothing at all for SILENT_SECONDS."""
-        uris = list(uris)
+        keys = [file_key(u) for u in uris]
         with self._changed:
             while True:
                 now = time.monotonic()
                 quiet = now - self._last_event
                 if not self._busy:
-                    if all(self._published.get(u, 0) > since for u in uris):
+                    if all(self._published.get(k, 0) > since for k in keys):
                         if quiet >= QUIET_SECONDS:
                             return True
                     elif quiet >= SILENT_SECONDS:
@@ -414,12 +440,11 @@ class Server:
     def _ended(self, proc) -> None:
         if proc is not self.proc:
             return
+        if self._outbox is not None:
+            self._outbox.put(None)
         self._busy.clear()
-        for mid in list(self._pending):
-            slot = self._pending.pop(mid, None)
-            if slot is not None:
-                slot["error"] = "the server exited"
-                slot["done"].set()
+        # State and reason first, then the waiting calls: one woken by the exit
+        # must find the server already marked as gone, not still "starting".
         if not self._closing and self.state != "failed":
             self.state = "crashed"
             # What it printed on the way out is usually the reason: a missing
@@ -432,8 +457,14 @@ class Server:
                 code = None
             said = next((line for line in reversed(self.log_tail)
                          if line.strip() and not line.startswith("(stdout)")), "")
-            self.problem = (f"{self.name} exited" + (f" with code {code}" if code else "")
-                            + (f": {said.strip()}" if said else ""))
+            # A reason already given - the startupTimeout that killed it - stays.
+            self.problem = self.problem or (f"{self.name} exited" + (f" with code {code}" if code else "")
+                                            + (f": {said.strip()}" if said else ""))
+        for mid in list(self._pending):
+            slot = self._pending.pop(mid, None)
+            if slot is not None:
+                slot["error"] = "the server exited"
+                slot["done"].set()
         with self._changed:
             self._changed.notify_all()
 
@@ -453,10 +484,12 @@ class Server:
         if "id" in message:
             self._answer(message["id"], method, params)
         elif method == "textDocument/publishDiagnostics":
+            key = file_key(str(params.get("uri") or ""))
             with self._changed:
                 self.seq += 1
-                self.diagnostics[params.get("uri")] = list(params.get("diagnostics") or [])
-                self._published[params.get("uri")] = self.seq
+                self.diagnostics[key] = list(params.get("diagnostics") or [])
+                self._published[key] = self.seq
+                self._paths[key] = path_of(str(params.get("uri") or ""))
                 self._last_event = time.monotonic()
                 self._changed.notify_all()
         elif method == "$/progress":
@@ -618,7 +651,7 @@ def sync(path: str, wait: float | None = None, cancel=None) -> tuple:
     return server, file_uri, before
 
 
-def position(path: str, line: int, character: int) -> dict:
+def position(line: int, character: int) -> dict:
     """1-based line and character as an LSP position, as Claude Code sends them:
     less one each, the character in the server's own UTF-16 units - the units
     of the columns its diagnostics and locations give back."""
@@ -686,6 +719,12 @@ def after_write(written: list) -> list:
     Sends each to its server without waiting for it, and notes it for `late`.
     A server that cannot be started leaves its files to the linter. Never
     raises, as the linter does not: the write has happened."""
+    from aetheris import config
+    if config.SUBAGENT_DEPTH:
+        # A sub-agent has no turn end of its own to be told at, and what is
+        # pending belongs to the conversation the person watches: its files
+        # keep the linter, in the tool's result, as before.
+        return []
     handled = []
     for path in written:
         try:
@@ -695,11 +734,11 @@ def after_write(written: list) -> list:
             with _pending_lock:
                 entry = _pending.get(server)
                 if entry is None:
-                    entry = _pending[server] = {
-                        "before": server.seq, "tries": 0,
-                        "baseline": {u: {_key(i) for i in items}
-                                     for u, items in server.diagnostics.items()},
-                        "edited": {}}
+                    with server._changed:   # the reader thread adds files as it reads
+                        baseline = {k: {_key(i) for i in items}
+                                    for k, items in list(server.diagnostics.items())}
+                    entry = _pending[server] = {"before": server.seq, "tries": 0,
+                                                "baseline": baseline, "edited": {}}
                 entry["edited"][os.path.abspath(path)] = uri(path)
             try:
                 sync(path, 0)               # sent now when it runs; when it starts, by `late`
@@ -726,29 +765,45 @@ def late(wait: float) -> tuple:
         entries = list(_pending.items())
         _pending.clear()
     deadline = time.monotonic() + wait
-    found, again = [], []
+    found, again, unchecked = [], [], []
     gather = threading.Lock()
+
+    def dead(server) -> bool:
+        # The state first: a server that closed its output may not have been
+        # reaped yet, and poll() then still says it runs.
+        return (server.state in ("failed", "crashed") or server.proc is None
+                or server.proc.poll() is not None)
 
     def collect(server, entry) -> None:
         try:
-            for path in entry["edited"]:
-                sync(path, max(0.0, deadline - time.monotonic()))
-            if not server.settle(entry["edited"].values(), entry["before"], deadline):
+            try:
+                for path in entry["edited"]:
+                    sync(path, max(0.0, deadline - time.monotonic()))
+                done = server.settle(entry["edited"].values(), entry["before"], deadline)
+            except LSPError:
+                done = False                # still starting at the deadline, or gone
+            if not done:
+                if dead(server):
+                    with gather:
+                        unchecked.extend(entry["edited"])
+                    return
                 entry["tries"] += 1
                 if entry["tries"] < TRIES:
                     with gather:
                         again.append((server, entry))
                 return
-            edited = set(entry["edited"].values())
-            for file_uri, seq in list(server._published.items()):
+            edited = {file_key(u) for u in entry["edited"].values()}
+            with server._changed:
+                published = list(server._published.items())
+            for key, seq in published:
                 if seq <= entry["before"]:
                     continue
-                old = entry["baseline"].get(file_uri, set())
-                new = [item for item in server.diagnostics.get(file_uri, [])
+                old = entry["baseline"].get(key, set())
+                new = [item for item in server.diagnostics.get(key, [])
                        if _key(item) not in old]
                 if new:
                     with gather:
-                        found.append((file_uri, file_uri not in edited, new))
+                        found.append((server._paths.get(key, key), key not in edited, new))
         except Exception:
             pass
 
@@ -761,7 +816,14 @@ def late(wait: float) -> tuple:
     with _pending_lock:
         for server, entry in again:
             _pending.setdefault(server, entry)
-    return _report(found)
+    text, summary = _report(found)
+    if unchecked:
+        from aetheris import diagnostics
+        linted = diagnostics.check(unchecked)
+        if linted:
+            text = f"{text}\n\n{linted}" if text else linted
+            summary = summary or "the linter found problems (the language server could not run)"
+    return text, summary
 
 
 def _report(found: list) -> tuple:
@@ -770,9 +832,9 @@ def _report(found: list) -> tuple:
     if not found:
         return "", ""
     blocks = []
-    found = sorted(found, key=lambda entry: os.path.basename(path_of(entry[0])))
-    for file_uri, elsewhere, items in found:
-        lines = [f"{os.path.basename(path_of(file_uri))}{' (elsewhere)' if elsewhere else ''}:"]
+    found = sorted(found, key=lambda entry: os.path.basename(entry[0]))
+    for path, elsewhere, items in found:
+        lines = [f"{os.path.basename(path)}{' (elsewhere)' if elsewhere else ''}:"]
         for item in items:
             start = (item.get("range") or {}).get("start") or {}
             code = f" [{item['code']}]" if item.get("code") not in (None, "") else ""
@@ -887,13 +949,17 @@ def _git_ignored(uris) -> set:
     if not asked:
         return set()
     try:
-        done = subprocess.run(["git", "check-ignore", "--stdin"], cwd=root, capture_output=True,
-                              text=True, input="\n".join(asked), timeout=5)
+        # -z and bytes: in text mode Windows turns "\n" into "\r\n" on the way
+        # in, and git then asks about "x.gi\r", a file that is not there.
+        done = subprocess.run(["git", "check-ignore", "-z", "--stdin"], cwd=root,
+                              capture_output=True, timeout=5,
+                              input="\0".join(asked).encode("utf-8") + b"\0")
     except (OSError, subprocess.TimeoutExpired):
         return set()
     if done.returncode not in (0, 1):           # not a repository, or git refused
         return set()
-    return {asked[line] for line in done.stdout.splitlines() if line in asked}
+    said = done.stdout.decode("utf-8", "replace").split("\0")
+    return {asked[name] for name in said if name in asked}
 
 
 def _by_file(entries: list) -> list:
@@ -1038,7 +1104,7 @@ def operate(operation: str, path: str, line: int, character: int, query: str = "
     try:
         server, file_uri, _ = sync(path, cancel=cancel)
         document = {"textDocument": {"uri": file_uri},
-                    "position": position(path, line, character)}
+                    "position": position(line, character)}
         if operation == "workspaceSymbol":
             result = server.request("workspace/symbol", {"query": query}, cancel)
         elif operation == "documentSymbol":

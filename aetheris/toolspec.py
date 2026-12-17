@@ -391,7 +391,7 @@ TOOLS = (
     ),
     Tool(
         name='lsp',
-        description='Look code up through the language server a plugin runs for this file type, instead of searching it as text. Operations: goToDefinition, findReferences (the declaration included), hover (documentation and type), documentSymbol (everything defined in the file), workspaceSymbol (search the whole project by name - needs query), goToImplementation, prepareCallHierarchy, incomingCalls (what calls the function at the position), outgoingCalls (what it calls). line and character are 1-based, as an editor shows them. Read-only.',
+        description='Look code up through the language server a plugin runs for this file type, instead of searching it as text. Operations: goToDefinition, findReferences (the declaration included), hover (documentation and type), documentSymbol (everything defined in the file), workspaceSymbol (search the whole project by name - needs query), goToImplementation, prepareCallHierarchy, incomingCalls (what calls the function at the position), outgoingCalls (what it calls). line and character are 1-based, as an editor shows them; the character counts as the columns in diagnostics and results do (in UTF-16 units: an emoji before it counts twice). Read-only.',
         params=(
             Param(name='operation', description='One of: goToDefinition, findReferences, hover, documentSymbol, workspaceSymbol, goToImplementation, prepareCallHierarchy, incomingCalls, outgoingCalls.'),
             Param(name='file_path', description='The file to look in. Its type picks the language server.', aliases=('filePath', 'path')),
