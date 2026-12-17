@@ -307,9 +307,15 @@ server, file_uri, before = lsp.sync(os.path.join(PROJECT, "a.fk"))
 lsp.sync(os.path.join(PROJECT, "a.fk"))
 logged(MAIN_LOG, "textDocument/didSave")
 opened = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didOpen"]
+def on_disk(name):
+    with open(os.path.join(PROJECT, name), encoding="utf-8", newline="") as handle:
+        return handle.read()        # "one\r\n" on Windows: what is sent is what is there
+
+
 check("the first sync opens the file once", len(opened) == 1
       and opened[0]["params"]["textDocument"] == {"uri": file_uri, "languageId": "fake",
-                                                   "version": 1, "text": "one\n"}, str(opened))
+                                                   "version": 1, "text": on_disk("a.fk")},
+      str(opened))
 check("an unchanged file sends no change",
       "textDocument/didChange" not in methods(MAIN_LOG), str(methods(MAIN_LOG)))
 write(os.path.join(PROJECT, "a.fk"), "two\n")
@@ -318,17 +324,19 @@ logged(MAIN_LOG, "textDocument/didSave", 2)
 changed = [c for c in calls(MAIN_LOG) if c.get("method") == "textDocument/didChange"]
 check("a changed file sends the full text as version 2", len(changed) == 1
       and changed[0]["params"]["textDocument"]["version"] == 2
-      and changed[0]["params"]["contentChanges"] == [{"text": "two\n"}], str(changed))
+      and changed[0]["params"]["contentChanges"] == [{"text": on_disk("a.fk")}], str(changed))
 check("then didSave", methods(MAIN_LOG)[-1] == "textDocument/didSave", str(methods(MAIN_LOG)))
 
 write(os.path.join(PROJECT, "pos.fk"), "한글 = foo\n😀x\n")
 pos = os.path.join(PROJECT, "pos.fk")
-check("Korean before the cursor counts one UTF-16 unit each",
+# As Claude Code passes it: the column less one, in the UTF-16 units the
+# server counts and its diagnostics show - [Line 10:23] is where it hovers.
+check("a column goes to the server as Claude Code sends it",
       lsp.position(pos, 1, 6) == {"line": 0, "character": 5}, str(lsp.position(pos, 1, 6)))
-check("an emoji counts two", lsp.position(pos, 2, 2) == {"line": 1, "character": 2},
-      str(lsp.position(pos, 2, 2)))
-check("a character past the end is clamped", lsp.position(pos, 1, 99) == {"line": 0, "character": 8},
-      str(lsp.position(pos, 1, 99)))
+check("after an emoji, in UTF-16 units as the server's own columns are",
+      lsp.position(pos, 2, 3) == {"line": 1, "character": 2}, str(lsp.position(pos, 2, 3)))
+check("past the end it is the server's to clamp", lsp.position(pos, 1, 99) ==
+      {"line": 0, "character": 98}, str(lsp.position(pos, 1, 99)))
 
 broken = local_plugin("broken", {"nobin": {"command": "no-such-lsp-xyz",
                                            "extensionToLanguage": {".bad": "bad"}}})
@@ -806,6 +814,61 @@ check("in a turn, a write's diagnostics reach the model's next request",
       str([str(m.get("content"))[:120] for m in second[-3:]]))
 config.LSP_DIAGNOSTICS_WAIT = 3.0
 lsp.shutdown()
+
+print("push review")
+# Waiting for a server that is still starting stops when the call is cancelled
+# (Ctrl+C, or Ctrl+B handing it over), as a request already does.
+hold_spec, _ = fake_spec("--slow-start", "8", requestTimeout=3000)
+hold_spec["extensionToLanguage"] = {".ho": "ho"}
+holdp = local_plugin("holding", {"hold": hold_spec})
+trust.remember_plugin(holdp.key, True)
+write(os.path.join(PROJECT, "h.ho"), "x\n")
+stop = threading.Event()
+threading.Timer(0.4, stop.set).start()
+started = time.monotonic()
+said = lsp.operate("hover", os.path.join(PROJECT, "h.ho"), 1, 1, cancel=stop)
+took = time.monotonic() - started
+check("a cancelled call stops waiting for a server still starting",
+      said.startswith("[Error]") and took < 1.5, f"{took:.2f}s {said}")
+check("which goes on starting, as Claude Code waits for it",
+      lsp.server_for(os.path.join(PROJECT, "h.ho")).proc.poll() is None)
+lsp.shutdown()
+
+# The tool list is decided where it is rendered, not by whoever imported tools.py.
+probe = subprocess.run(
+    [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+     "from aetheris import subagent; print('\"lsp\"' in subagent.prompt(1, native=False))",
+     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))],
+    env={**os.environ, "AETHERIS_HOME": tempfile.mkdtemp(), "HOME": tempfile.mkdtemp()},
+    cwd=tempfile.mkdtemp(), capture_output=True, text=True, timeout=60)
+check("a sub-agent's tool list leaves lsp out with no server, tools.py unimported",
+      probe.stdout.strip() == "False", probe.stdout + probe.stderr[-300:])
+
+# On Windows two paths on different drives have no common path: a declared
+# file on another drive is a problem to list, not a crash of the listing.
+real_commonpath = os.path.commonpath
+
+
+def drives(paths):
+    if any("other-drive" in str(p) for p in paths):
+        raise ValueError("Paths don't have the same drive")
+    return real_commonpath(paths)
+
+
+p = plugin_with("drive", {"lspServers": ["other-drive.json", {"gopls": GO}],
+                          "hooks": "other-drive.json"})
+os.path.commonpath = drives
+try:
+    servers, problems = plugins.lsp_servers(p)
+    unused = plugins.unsupported(p)
+    survived = "gopls" in servers and any("other-drive" in t for t in problems) \
+        and any("other-drive" in t for t in unused)
+    said = f"{servers} {problems} {unused}"
+except ValueError as error:
+    survived, said = False, f"raised {error}"
+finally:
+    os.path.commonpath = real_commonpath
+check("a declared file on another drive is listed as a problem", survived, said)
 
 print("marketplace entries")
 # Claude Code's own *-lsp plugins install a folder with no plugin.json: the

@@ -3212,16 +3212,6 @@ def handle_lsp(operation: str, file_path: str, line="", character="", query="") 
         limit=None)
 
 
-def _lsp_unavailable(name: str) -> bool:
-    if name != "lsp":
-        return False
-    from aetheris import lsp
-    return not lsp.configured()
-
-
-toolspec.unavailable = _lsp_unavailable
-
-
 def handle_find_symbol(name: str, references=False) -> str:
     """Definitions of `name` across the project, and optionally where it is used."""
     from aetheris import symbols

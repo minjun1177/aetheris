@@ -222,6 +222,15 @@ def undecided() -> list[Plugin]:
 _DECLARED = {"hooks": "hooks", "mcp": "mcpServers", "lsp": "lspServers"}
 
 
+def _inside(path: str, root: str) -> bool:
+    """Whether `path` is in `root`. On Windows two drives share no path, and
+    `commonpath` raises for them: that is outside, not a crash."""
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:
+        return False
+
+
 def _declared(plugin: Plugin, kind: str) -> tuple[list, list]:
     """(files the manifest names for `kind`, what it declares that is not read here)."""
     value = plugin.manifest.get(_DECLARED.get(kind, ""))
@@ -238,7 +247,7 @@ def _declared(plugin: Plugin, kind: str) -> tuple[list, list]:
             skipped.append(f"{item} (only .json files are read)")
             continue
         path = os.path.realpath(os.path.join(root, item))
-        if os.path.commonpath([path, root]) != root:
+        if not _inside(path, root):
             skipped.append(f"{item} (outside the plugin's folder)")
         elif os.path.isfile(path) and path not in found:
             found.append(path)
@@ -325,7 +334,7 @@ def lsp_servers(plugin: Plugin) -> tuple[dict, list]:
             path = os.path.realpath(os.path.join(root, item))
             if not item.endswith(".json"):
                 problems.append(f"{item} (only .json files are read)")
-            elif os.path.commonpath([path, root]) != root:
+            elif not _inside(path, root):
                 problems.append(f"{item} (outside the plugin's folder)")
             elif os.path.realpath(default) != path:
                 maps.append(_json(path))
@@ -352,8 +361,7 @@ def root_of(path: str) -> str:
     """The folder of the trusted plugin a contributed file belongs to, or ""."""
     real = os.path.realpath(path)
     for plugin in active():
-        root = os.path.realpath(plugin.root)
-        if os.path.commonpath([real, root]) == root:
+        if _inside(real, os.path.realpath(plugin.root)):
             return plugin.root
     return ""
 

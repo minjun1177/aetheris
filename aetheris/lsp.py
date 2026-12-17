@@ -11,8 +11,9 @@ server's extensions, or `lsp` is called on one - and talk JSON-RPC with
 `Content-Length` framing over stdio. The binary is the person's to install; one
 that is missing is said so in `/plugin`, and tried again on the next file.
 
-Every wait here is bounded, so a slow or dead server costs a tool call an
-error, never the turn.
+Every wait a caller makes here is bounded and can be cancelled, so a slow or
+dead server costs a tool call an error, never the turn. The server's own start
+is not timed out unless the plugin sets `startupTimeout`, as in Claude Code.
 """
 
 import atexit
@@ -150,15 +151,16 @@ class Server:
 
     # ------------------------------------------------------------- lifecycle
 
-    def ensure(self, wait: float | None = None) -> None:
+    def ensure(self, wait: float | None = None, cancel=None) -> None:
         """Running when this returns, or LSPError saying why not. `wait` caps how
-        long a server that is still starting is waited for; it goes on starting."""
+        long a server that is still starting is waited for, and `cancel` (a
+        threading.Event) stops the wait; either way it goes on starting."""
         with self._lock:
             if self.state == "failed":
                 raise LSPError(self.problem)
             alive = self.proc is not None and self.proc.poll() is None
             if alive and self.state == "starting":
-                return self._wait_ready(wait)
+                return self._wait_ready(wait, cancel)
             if alive and self.state == "running":
                 return
             if self.proc is not None and not alive and self.state != "idle":
@@ -171,7 +173,7 @@ class Server:
                     raise LSPError(self.problem)
                 self.restarts += 1
             self._start()
-            self._wait_ready(wait)
+            self._wait_ready(wait, cancel)
 
     def _start(self) -> None:
         command = self.spec["command"]
@@ -240,11 +242,18 @@ class Server:
         finally:
             self._ready.set()
 
-    def _wait_ready(self, wait: float | None = None) -> None:
+    def _wait_ready(self, wait: float | None = None, cancel=None) -> None:
+        # A caller's wait is bounded; the server's own start is not, unless the
+        # plugin sets startupTimeout - Claude Code too "waits until the server
+        # answers" - so a slow one is still there for the next call.
         startup = self._ms("startupTimeout", None)
         limit = startup / 1000 + 1 if startup else self.request_seconds()
-        if not self._ready.wait(limit if wait is None else min(wait, limit)):
-            raise LSPError(self.problem or f"{self.name} is still starting")
+        until = time.monotonic() + (limit if wait is None else min(wait, limit))
+        while not self._ready.wait(max(0.0, min(0.1, until - time.monotonic()))):
+            if cancel is not None and cancel.is_set():
+                raise LSPError(f"{self.name} was still starting when the call was cancelled")
+            if time.monotonic() >= until:
+                raise LSPError(self.problem or f"{self.name} is still starting")
         if self.state != "running":
             raise LSPError(self.problem or f"{self.name} stopped while starting")
 
@@ -568,7 +577,7 @@ def _language(server: Server, path: str) -> str:
                  if key.lower() == ext), "")
 
 
-def sync(path: str, wait: float | None = None) -> tuple:
+def sync(path: str, wait: float | None = None, cancel=None) -> tuple:
     """Make the server's copy of `path` the one on disk: (server, uri, publishes before).
 
     Opened the first time, sent whole again whenever it changed - also when
@@ -580,7 +589,7 @@ def sync(path: str, wait: float | None = None) -> tuple:
     if server is None:
         ext = os.path.splitext(path)[1] or os.path.basename(path)
         raise LSPError(f"No language server handles {ext} files.")
-    server.ensure(wait)
+    server.ensure(wait, cancel)
     try:
         with open(path, "r", encoding="utf-8", errors="replace", newline="") as handle:
             text = handle.read()
@@ -609,23 +618,11 @@ def sync(path: str, wait: float | None = None) -> tuple:
     return server, file_uri, before
 
 
-def _line(path: str, line: int) -> str:
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            for number, text in enumerate(handle, 1):
-                if number == line:
-                    return text.rstrip("\r\n")
-    except OSError:
-        pass
-    return ""
-
-
 def position(path: str, line: int, character: int) -> dict:
-    """1-based line and character, as an editor shows them, as an LSP position:
-    0-based, the character counted in UTF-16 units."""
-    line = max(1, int(line))
-    before = _line(path, line)[:max(0, int(character) - 1)]
-    return {"line": line - 1, "character": len(before.encode("utf-16-le")) // 2}
+    """1-based line and character as an LSP position, as Claude Code sends them:
+    less one each, the character in the server's own UTF-16 units - the units
+    of the columns its diagnostics and locations give back."""
+    return {"line": max(0, int(line) - 1), "character": max(0, int(character) - 1)}
 
 
 def status() -> list:
@@ -876,21 +873,27 @@ def _locations(result) -> list:
 
 
 def _git_ignored(uris) -> set:
-    """The uris among `uris` whose files git ignores, asked of the project's git."""
-    root = project_root()
-    inside = {u: os.path.abspath(path_of(u)) for u in uris}
-    inside = {u: p for u, p in inside.items() if _within(p, root)}
-    if not inside:
+    """The uris among `uris` whose files git ignores, asked of the project's git.
+
+    Asked with paths relative to the repository, `/`-separated - git answers in
+    the form it was asked in, and an absolute Windows path (8.3 short names,
+    backslashes) would not come back comparable."""
+    root = os.path.realpath(project_root())
+    asked = {}
+    for file_uri in uris:
+        path = os.path.realpath(path_of(file_uri))
+        if _within(path, root):
+            asked[os.path.relpath(path, root).replace(os.sep, "/")] = file_uri
+    if not asked:
         return set()
     try:
         done = subprocess.run(["git", "check-ignore", "--stdin"], cwd=root, capture_output=True,
-                              text=True, input="\n".join(inside.values()), timeout=5)
+                              text=True, input="\n".join(asked), timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return set()
     if done.returncode not in (0, 1):           # not a repository, or git refused
         return set()
-    ignored = {os.path.abspath(os.path.join(root, line)) for line in done.stdout.splitlines() if line}
-    return {u for u, p in inside.items() if p in ignored}
+    return {asked[line] for line in done.stdout.splitlines() if line in asked}
 
 
 def _by_file(entries: list) -> list:
@@ -1033,7 +1036,7 @@ def operate(operation: str, path: str, line: int, character: int, query: str = "
     if not os.path.isfile(path):
         return f"[Error] No such file: {path}"
     try:
-        server, file_uri, _ = sync(path)
+        server, file_uri, _ = sync(path, cancel=cancel)
         document = {"textDocument": {"uri": file_uri},
                     "position": position(path, line, character)}
         if operation == "workspaceSymbol":

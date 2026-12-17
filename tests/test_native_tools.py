@@ -122,7 +122,9 @@ async def drain(provider, tools):
 
 
 print("--- the schemas ---")
-check("every tool has one", len(SCHEMAS) == len(toolspec.TOOLS))
+# `lsp` is out of sight while no plugin declares a language server (test_lsp.py).
+check("every tool on offer has one", len(SCHEMAS) == len(
+    [tool for tool in toolspec.TOOLS if not toolspec.unavailable(tool.name)]))
 by_name = {s["name"]: s for s in SCHEMAS}
 check("a raw-block value becomes a real parameter",
       "content" in by_name["write_file"]["input_schema"]["properties"])

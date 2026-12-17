@@ -20,8 +20,9 @@ what the old JSON could not say:
 * `aliases` - other keys a model reaches for. `send_input` gets `input` and
               `text` as often as `stdin`, and refusing them helps nobody.
 
-Stdlib only, and imports nothing from the harness: both `tools.py` and
-`systemprompt.py` depend on it, so it must be able to depend on neither.
+Stdlib only, and imports nothing from the harness at import time: both
+`tools.py` and `systemprompt.py` depend on it, so it must be able to depend on
+neither. (`unavailable` asks `lsp` when it is called, long after.)
 """
 
 import json
@@ -498,10 +499,13 @@ def names() -> list:
 
 
 def unavailable(name: str) -> bool:
-    """Whether a tool is out of sight for now. Set by `tools.py`: `lsp` while no
-    plugin declares a language server, as Claude Code keeps its `LSP` tool
-    inactive until one does."""
-    return False
+    """Whether a tool is out of sight for now: `lsp` while no plugin declares a
+    language server, as Claude Code keeps its `LSP` tool inactive until one does.
+    Asked here, where the lists are rendered, so it holds whoever imported what."""
+    if name != "lsp":
+        return False
+    from aetheris import lsp        # at call time: at import, toolspec stays stdlib-only
+    return not lsp.configured()
 
 
 def prompt_schema(indent: int = 2, exclude: tuple = ()) -> str:
