@@ -504,7 +504,8 @@ seen = []
 for attempt in range(20):           # a call ending as it is moved: told once, never twice
     said = background.run_or_move("t", "t", lambda cancel: (time.sleep(0.98), "edge")[1],
                                   limit=10)
-    time.sleep(0.1)
+    if said != "edge":              # moved: count its end in this attempt, however late
+        background.jobs()[-1].wait(5)
     ended = [j.output() for j in background.take_finished()]
     seen.append((said == "edge") + ended.count("edge"))
 check("a call that ends just as it moves reaches the model exactly once",
