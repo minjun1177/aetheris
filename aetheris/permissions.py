@@ -291,7 +291,7 @@ def _normalise(text: str) -> str:
 _WRITING = ("write_file", "edit_file", "multi_edit", "edit_notebook", "delete_file",
             "copy_file", "move_file")
 _READING = ("read_file", "read_notebook", "view_image", "get_code_skeleton",
-            "query_ast_node", "list_dir")
+            "query_ast_node", "list_dir", "lsp")
 _CLAUDE_GROUPS = {"Edit": _WRITING, "Write": _WRITING, "MultiEdit": _WRITING,
                   "NotebookEdit": _WRITING, "Read": _READING}
 # Claude Code has no tool that deletes a file, so its `Edit` allow never meant

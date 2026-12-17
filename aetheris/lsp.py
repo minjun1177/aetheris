@@ -621,3 +621,143 @@ def after_write(written: list) -> tuple:
     count = sum(len(items) for _, items in found)
     return (f"[Diagnostics] Found {count} new diagnostic issues in {len(found)} files. "
             "Fix them before going on:\n" + text), handled
+
+
+# ------------------------------------------------------------- the lsp tool
+
+OPERATIONS = {
+    "goToDefinition": "textDocument/definition",
+    "findReferences": "textDocument/references",
+    "hover": "textDocument/hover",
+    "documentSymbol": "textDocument/documentSymbol",
+    "workspaceSymbol": "workspace/symbol",
+    "goToImplementation": "textDocument/implementation",
+    "prepareCallHierarchy": "textDocument/prepareCallHierarchy",
+    "incomingCalls": "callHierarchy/incomingCalls",
+    "outgoingCalls": "callHierarchy/outgoingCalls",
+}
+MAX_RESULTS = 50
+MAX_HOVER_CHARS = 4000
+_KINDS = ("File Module Namespace Package Class Method Property Field Constructor Enum "
+          "Interface Function Variable Constant String Number Boolean Array Object Key Null "
+          "EnumMember Struct Event Operator TypeParameter").split()
+
+
+def _kind(number) -> str:
+    return _KINDS[number - 1] if isinstance(number, int) and 0 < number <= len(_KINDS) else "Symbol"
+
+
+def _place(file_uri: str, rng: dict) -> str:
+    start = (rng or {}).get("start") or {}
+    return f"{_shown(path_of(file_uri))}:{int(start.get('line', 0)) + 1}:{int(start.get('character', 0)) + 1}"
+
+
+def _locations(result) -> list:
+    """(uri, range) pairs from a Location, a list of them, or LocationLinks."""
+    items = result if isinstance(result, list) else [result] if result else []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if "targetUri" in item:
+            out.append((item["targetUri"], item.get("targetSelectionRange") or item.get("targetRange")))
+        elif "uri" in item:
+            out.append((item["uri"], item.get("range")))
+    return out
+
+
+def _capped(lines: list) -> str:
+    more = len(lines) - MAX_RESULTS
+    return "\n".join(lines[:MAX_RESULTS] + ([f"... {more} more"] if more > 0 else []))
+
+
+def _listing(pairs: list) -> str:
+    lines = []
+    for file_uri, rng in pairs:
+        line = int(((rng or {}).get("start") or {}).get("line", 0)) + 1
+        source = _line(path_of(file_uri), line).strip()
+        lines.append(_place(file_uri, rng) + (f"\n  {source}" if source else ""))
+    return _capped(lines)
+
+
+def _hover_text(contents) -> str:
+    if isinstance(contents, str):
+        return contents
+    if isinstance(contents, dict):
+        return str(contents.get("value", ""))
+    if isinstance(contents, list):
+        return "\n\n".join(_hover_text(part) for part in contents)
+    return ""
+
+
+def _symbol_tree(symbols: list, depth: int = 0) -> list:
+    lines = []
+    for symbol in symbols or []:
+        if not isinstance(symbol, dict):
+            continue
+        if "location" in symbol:            # SymbolInformation: a flat list
+            rng = symbol["location"].get("range")
+        else:
+            rng = symbol.get("selectionRange") or symbol.get("range")
+        line = int(((rng or {}).get("start") or {}).get("line", 0)) + 1
+        lines.append(f"{'  ' * depth}{symbol.get('name', '?')} ({_kind(symbol.get('kind'))}) line {line}")
+        lines += _symbol_tree(symbol.get("children"), depth + 1)
+    return lines
+
+
+def _items(items: list, key: str = "") -> str:
+    lines = []
+    for entry in items or []:
+        item = entry.get(key) if key and isinstance(entry, dict) else entry
+        if isinstance(item, dict):
+            where = item.get("location") or item
+            lines.append(f"{item.get('name', '?')} ({_kind(item.get('kind'))}) "
+                         f"{_place(where.get('uri', ''), item.get('selectionRange') or where.get('range'))}")
+    return _capped(lines)
+
+
+def operate(operation: str, path: str, line: int, character: int, query: str = "") -> str:
+    """What the `lsp` tool answers: the server's result, as text for the model."""
+    if operation not in OPERATIONS:
+        return f"[Error] Unknown operation '{operation}'. Use one of: {', '.join(OPERATIONS)}."
+    if operation == "workspaceSymbol" and not query:
+        return "[Error] workspaceSymbol needs a query: the name, or part of it, to search for."
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        return f"[Error] No such file: {path}"
+    try:
+        server, file_uri, _ = sync(path)
+        document = {"textDocument": {"uri": file_uri},
+                    "position": position(path, line, character)}
+        if operation == "workspaceSymbol":
+            result = server.request("workspace/symbol", {"query": query})
+        elif operation == "documentSymbol":
+            result = server.request(OPERATIONS[operation], {"textDocument": {"uri": file_uri}})
+        elif operation == "findReferences":
+            result = server.request(OPERATIONS[operation],
+                                    {**document, "context": {"includeDeclaration": True}})
+        elif operation in ("incomingCalls", "outgoingCalls"):
+            prepared = server.request("textDocument/prepareCallHierarchy", document)
+            if not prepared:
+                return "[Found] No function or method at that position."
+            result = server.request(OPERATIONS[operation], {"item": prepared[0]})
+        else:
+            result = server.request(OPERATIONS[operation], document)
+    except LSPError as error:
+        return f"[Error] {error}"
+    if operation == "hover":
+        text = _hover_text((result or {}).get("contents")).strip()
+        if len(text) > MAX_HOVER_CHARS:
+            text = text[:MAX_HOVER_CHARS] + "\n...[cut]"
+        return text or "[Found] Nothing to show at that position."
+    if operation == "documentSymbol":
+        text = _capped(_symbol_tree(result or []))
+    elif operation in ("workspaceSymbol", "prepareCallHierarchy"):
+        text = _items(result or [])
+    elif operation == "incomingCalls":
+        text = _items(result or [], "from")
+    elif operation == "outgoingCalls":
+        text = _items(result or [], "to")
+    else:
+        text = _listing(_locations(result))
+    return text or f"[Found] {operation} found nothing at that position."

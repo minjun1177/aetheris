@@ -36,6 +36,8 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "AskUserQuestion": ("get_user_input", {"questions": "questions"}),
     "Skill": ("use_skill", {"skill": "skill_name"}),
     "ExitPlanMode": ("submit_plan_for_approval", {}),
+    "LSP": ("lsp", {"operation": "operation", "filePath": "file_path", "line": "line",
+                    "character": "character", "query": "query"}),
 }
 
 

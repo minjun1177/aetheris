@@ -389,6 +389,17 @@ TOOLS = (
         ),
     ),
     Tool(
+        name='lsp',
+        description='Look code up through the language server a plugin runs for this file type, instead of searching it as text. Operations: goToDefinition, findReferences (the declaration included), hover (documentation and type), documentSymbol (everything defined in the file), workspaceSymbol (search the whole project by name - needs query), goToImplementation, prepareCallHierarchy, incomingCalls (what calls the function at the position), outgoingCalls (what it calls). line and character are 1-based, as an editor shows them. Read-only.',
+        params=(
+            Param(name='operation', description='One of: goToDefinition, findReferences, hover, documentSymbol, workspaceSymbol, goToImplementation, prepareCallHierarchy, incomingCalls, outgoingCalls.'),
+            Param(name='file_path', description='The file to look in. Its type picks the language server.', aliases=('filePath', 'path')),
+            Param(name='line', description='The line number, 1-based.'),
+            Param(name='character', description='The character on the line, 1-based.'),
+            Param(name='query', description='(workspaceSymbol only) The name, or part of it, to search for.', optional=True),
+        ),
+    ),
+    Tool(
         name='get_code_skeleton',
         description='Parse a source code file using AST and return a JSON tree of its structure (functions, classes, parameters, return types, decorators). Useful for understanding architecture without reading the entire file. Supports: Python, JavaScript, TypeScript, Java, C, C++, Go, Rust, C#.',
         params=(
@@ -486,6 +497,13 @@ def names() -> list:
     return [tool.name for tool in TOOLS]
 
 
+def unavailable(name: str) -> bool:
+    """Whether a tool is out of sight for now. Set by `tools.py`: `lsp` while no
+    plugin declares a language server, as Claude Code keeps its `LSP` tool
+    inactive until one does."""
+    return False
+
+
 def prompt_schema(indent: int = 2, exclude: tuple = ()) -> str:
     """The AVAILABLE TOOLS array, rendered rather than transcribed.
 
@@ -493,7 +511,8 @@ def prompt_schema(indent: int = 2, exclude: tuple = ()) -> str:
     smaller set than the assistant it was hired by. A tool left out here is left
     out of the sub-agent's dispatch too, so the listing is the truth.
     """
-    return json.dumps([tool.schema() for tool in TOOLS if tool.name not in exclude],
+    return json.dumps([tool.schema() for tool in TOOLS
+                       if tool.name not in exclude and not unavailable(tool.name)],
                       indent=indent, ensure_ascii=False)
 
 
@@ -512,7 +531,7 @@ def native_schema(exclude: tuple = ()) -> list:
     """
     schemas = []
     for tool in TOOLS:
-        if tool.name in exclude:
+        if tool.name in exclude or unavailable(tool.name):
             continue
         properties, required = {}, []
         for param in tool.params:

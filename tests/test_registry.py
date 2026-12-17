@@ -71,8 +71,11 @@ except json.JSONDecodeError as error:
     listed = []
     check("the tool array is valid JSON", False, str(error))
 
+# `lsp` is out of sight while no plugin declares a language server (test_lsp.py).
+OFFERED = [name for name in toolspec.names() if not toolspec.unavailable(name)]
+check("lsp is hidden with no language server", "lsp" not in OFFERED)
 check("it lists exactly the tools in the table",
-      [t["name"] for t in listed] == toolspec.names())
+      [t["name"] for t in listed] == OFFERED)
 check("raw-block parameters stay out of the JSON schema",
       all("content" not in t["parameters"]
           for t in listed if t["name"] == "write_file"))
@@ -171,7 +174,7 @@ check("an unknown tool is None", toolspec.get("no_such_tool") is None)
 
 print("\n--- the native function-calling schema comes from the same table ---")
 native = toolspec.native_schema()
-check("one schema per tool", len(native) == len(toolspec.TOOLS))
+check("one schema per tool", len(native) == len(OFFERED))
 check("each is JSON-serialisable", bool(json.dumps(native)))
 check("required parameters are marked",
       "filepath" in dict((s["name"], s["input_schema"]["required"])

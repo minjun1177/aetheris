@@ -382,6 +382,109 @@ check("a server that never publishes costs the write a bounded wait",
       took < 3 and "[Diagnostics]" not in result, f"{took:.2f}s")
 config.LSP_DIAGNOSTICS_WAIT = 3.0
 
+print("lsp tool")
+from aetheris import claudecompat, permissions, toolspec  # noqa: E402
+A_NAV, B_NAV = os.path.join(PROJECT, "a.nav"), os.path.join(PROJECT, "b.nav")
+write(A_NAV, "use(f)\n")
+write(B_NAV, "class Outer:\n    def inner(self): pass\n")
+
+
+def where(line, character=0):
+    point = {"line": line, "character": character}
+    return {"start": point, "end": point}
+
+
+B_URI = lsp.uri(B_NAV)
+item = {"name": "f", "kind": 12, "uri": B_URI, "range": where(1, 4), "selectionRange": where(1, 4)}
+nav_spec, nav_log = fake_spec(script={
+    "diagnostics": {},
+    "textDocument/definition": {"uri": B_URI, "range": where(0, 6)},
+    "textDocument/implementation": [{"uri": B_URI, "range": where(1, 8)}],
+    "textDocument/references": [{"uri": B_URI, "range": where(0)}] * 60,
+    "textDocument/hover": {"contents": {"kind": "markdown", "value": "**Outer** is a class"}},
+    "textDocument/documentSymbol": [{"name": "Outer", "kind": 5, "range": where(0),
+                                     "selectionRange": where(0), "children": [
+                                         {"name": "inner", "kind": 6, "range": where(1),
+                                          "selectionRange": where(1)}]}],
+    "workspace/symbol": [{"name": "Outer", "kind": 5, "location": {"uri": B_URI, "range": where(0)}}],
+    "textDocument/prepareCallHierarchy": [item],
+    "callHierarchy/incomingCalls": [{"from": {**item, "name": "caller", "range": where(0),
+                                              "selectionRange": where(0)},
+                                     "fromRanges": [where(0)]}],
+    "callHierarchy/outgoingCalls": [{"to": {**item, "name": "callee"}, "fromRanges": [where(1)]}],
+})
+nav_spec["extensionToLanguage"] = {".nav": "nav"}
+nav = local_plugin("nav", {"nav": nav_spec})
+trust.remember_plugin(nav.key, True)
+
+
+def run(operation, path="a.nav", line=1, character=1, **extra):
+    return tools.dispatch_tool("lsp", {"operation": operation, "filePath": path, "line": line,
+                                       "character": character, **extra})
+
+
+said = run("goToDefinition", line=1, character=5)
+check("goToDefinition gives the place and its line", "b.nav:1:7" in said and "class Outer:" in said, said)
+asked = [c for c in calls(nav_log) if c.get("method") == "textDocument/definition"]
+check("with the position converted to 0-based",
+      asked and asked[-1]["params"]["position"] == {"line": 0, "character": 4}, str(asked[-1:]))
+check("and the file opened first", "textDocument/didOpen" in methods(nav_log))
+said = run("findReferences")
+check("findReferences is capped at 50", said.count("b.nav:1:1") == 50 and "10 more" in said, said[-200:])
+asked = [c for c in calls(nav_log) if c.get("method") == "textDocument/references"]
+check("and includes the declaration", asked[-1]["params"]["context"] == {"includeDeclaration": True})
+check("hover gives the text", "**Outer** is a class" in run("hover"))
+said = run("documentSymbol")
+check("documentSymbol is a tree", "Outer (Class) line 1" in said and "\n  inner (Method) line 2" in said, said)
+check("goToImplementation", "b.nav:2:9" in run("goToImplementation"))
+check("workspaceSymbol needs a query", "needs a query" in run("workspaceSymbol"))
+said = run("workspaceSymbol", query="Out")
+check("workspaceSymbol lists matches", "Outer (Class) b.nav:1:1" in said, said)
+asked = [c for c in calls(nav_log) if c.get("method") == "workspace/symbol"]
+check("with the query", asked[-1]["params"] == {"query": "Out"})
+check("prepareCallHierarchy", "f (Function) b.nav:2:5" in run("prepareCallHierarchy"))
+before = len(calls(nav_log))
+said = run("incomingCalls")
+order = [c.get("method") for c in calls(nav_log)[before:]]
+check("incomingCalls prepares first", order.index("textDocument/prepareCallHierarchy")
+      < order.index("callHierarchy/incomingCalls"), str(order))
+check("and lists the callers", "caller (Function) b.nav:1:1" in said, said)
+check("outgoingCalls lists the callees", "callee (Function) b.nav:2:5" in run("outgoingCalls"))
+check("an unknown operation names the nine", "goToDefinition" in run("rename")
+      and run("rename").startswith("[Error]"))
+write(os.path.join(PROJECT, "x.zz"), "x\n")
+check("no server for the extension", "No language server handles .zz files." in run("hover", "x.zz"))
+check("a server that cannot start says why", 'Executable not found' in run("hover", "broken.py"))
+check("lsp is a hook name too", claudecompat.to_aetheris("LSP") == "lsp"
+      and claudecompat.to_claude("lsp") == "LSP")
+check("lsp is a reading tool", "lsp" in permissions._CLAUDE_GROUPS["Read"])
+
+outside = os.path.join(tempfile.mkdtemp(prefix="lsp-outside-"), "o.nav")
+write(outside, "x\n")
+asked_about = []
+real_prompt = tools._approval_prompt
+tools._approval_prompt = lambda *a, **k: asked_about.append(a) or False
+before = len(calls(nav_log))
+said = run("hover", outside)
+tools._approval_prompt = real_prompt
+check("a file outside the project is asked about, and refused",
+      asked_about and "denied" in said and len(calls(nav_log)) == before, said)
+
+
+def offered():
+    return ("lsp" in [t["name"] for t in toolspec.native_schema()],
+            '"lsp"' in toolspec.prompt_schema())
+
+
+check("offered while a trusted plugin declares a server", offered() == (True, True))
+active = plugins.active()
+for plugin in active:
+    trust.remember_plugin(plugin.key, False)
+check("hidden when none does", offered() == (False, False))
+for plugin in active:
+    trust.remember_plugin(plugin.key, True)
+lsp.shutdown()
+
 print()
 print("FAILED: " + ", ".join(failures) if failures else "all checks passed")
 sys.exit(1 if failures else 0)

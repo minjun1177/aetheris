@@ -37,7 +37,7 @@ KINDS = {
 }
 
 _KIND_OF = {
-    **dict.fromkeys(("search_web", "find_files", "search_in_file", "find_symbol",
+    **dict.fromkeys(("search_web", "find_files", "search_in_file", "find_symbol", "lsp",
                      "query_ast_node", "get_code_skeleton"), "search"),
     **dict.fromkeys(("read_file", "read_notebook", "list_dir", "view_image", "get_url",
                      "read_background", "git_status", "git_diff"), "read"),

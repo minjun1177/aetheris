@@ -3188,6 +3188,33 @@ def handle_get_code_skeleton(file_path: str) -> str:
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
+def handle_lsp(operation: str, file_path: str, line="", character="", query="") -> str:
+    """One of the nine LSP operations, through the plugin's server for the file."""
+    from aetheris import lsp
+    file_path, complaint = _as_path(file_path, "file_path")
+    if complaint:
+        return complaint
+    refused = _read_outside("lsp", file_path)
+    if refused:
+        return refused
+    try:
+        line, character = int(line or 1), int(character or 1)
+    except (TypeError, ValueError):
+        return "[Error] line and character must be whole numbers, 1-based."
+    return lsp.operate(str(operation or "").strip(), file_path, line, character,
+                       str(query or "").strip())
+
+
+def _lsp_unavailable(name: str) -> bool:
+    if name != "lsp":
+        return False
+    from aetheris import lsp
+    return not lsp.configured()
+
+
+toolspec.unavailable = _lsp_unavailable
+
+
 def handle_find_symbol(name: str, references=False) -> str:
     """Definitions of `name` across the project, and optionally where it is used."""
     from aetheris import symbols
@@ -4342,6 +4369,7 @@ def _handlers() -> dict:
             "call_api": handle_call_api,
             "get_code_skeleton": handle_get_code_skeleton,
             "find_symbol": handle_find_symbol,
+            "lsp": handle_lsp,
             "query_ast_node": handle_query_ast_node,
             "submit_plan_for_approval": handle_submit_plan_for_approval,
             "use_skill": handle_use_skill,
