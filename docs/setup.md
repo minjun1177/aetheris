@@ -44,7 +44,8 @@ a hosted model that reports its window gets that one without being told.
 - settings, models, API keys, MCP servers and tokens, permissions, skills,
 sessions - to one zip; `/restore <file>` on the other machine brings in the
 parts you choose from it. Keys and tokens are in that file in plain text, so
-choosing them asks twice; delete the file once it is restored.
+choosing them asks twice; delete the file once it is restored. On Windows the
+file is not owner-only: it has the permissions of the folder it is written to.
 
 **Updating.** `/update` asks PyPI for the newest version and, if you say yes,
 runs `pip install --upgrade aetheris` - or `pipx upgrade aetheris` or

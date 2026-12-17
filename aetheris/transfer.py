@@ -166,8 +166,12 @@ def export(ask, choose, path: str = "") -> "str | None":
     if not picked:
         return None
     keys = [offered[index].key for index in picked]
-    path = path or os.path.abspath(
-        f"aetheris-backup-{datetime.date.today():%Y-%m-%d}.zip")
+    if not path:
+        # a second backup the same day gets -2, then -3: an earlier one is never replaced
+        stem = os.path.abspath(f"aetheris-backup-{datetime.date.today():%Y-%m-%d}")
+        path, number = f"{stem}.zip", 2
+        while os.path.exists(path):
+            path, number = f"{stem}-{number}.zip", number + 1
     secrets = [BY_KEY[key].label for key in keys if BY_KEY[key].secret]
     if secrets:
         named = " and ".join(secrets)
@@ -329,4 +333,6 @@ def import_(ask, choose, path: str) -> list:
                 wrote = True
             if wrote:
                 done.append(key)
+    if not done:
+        print(f"  {S.GRAY}Nothing was restored - what is here was kept.{S.R}\n")
     return [key for key in keys if key in done]

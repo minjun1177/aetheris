@@ -7,6 +7,7 @@ a warning and a second yes; an import brings only what is chosen, asks before
 replacing, merges directories, saves keys through the provider store, and
 refuses an archive whose paths would leave the home.
 """
+import datetime
 import json
 import os
 import shutil
@@ -136,6 +137,16 @@ check("a no to the first asks nothing more and writes nothing",
 ask, asked = scripted()
 check("Esc on the list writes nothing and asks nothing",
       transfer.export(ask, lambda labels, descriptions: None, out) is None and asked == [])
+here = os.getcwd()
+os.chdir(WORK)
+try:
+    written = [transfer.export(scripted()[0], choosing("settings")) for _ in range(3)]
+finally:
+    os.chdir(here)
+check("a second backup the same day gets -2, a third -3: none is written over",
+      [os.path.basename(name) for name in written]
+      == [f"aetheris-backup-{datetime.date.today():%Y-%m-%d}{tail}.zip"
+          for tail in ("", "-2", "-3")], str(written))
 
 print("\n--- the /backup command ---")
 import asyncio   # noqa: E402
@@ -290,11 +301,18 @@ for key, file in (("settings", "settings.json"), ("permissions", "permissions.js
     ask, asked = scripted("n")
     check(f"{key} is warned about like a part that runs code",
           transfer.import_(ask, chosen_from(approving, key), approving) == []
-          and len(asked) == 1 and not os.path.exists(os.path.join(HOME, file)), str(asked))
+          and len(asked) == 1 and transfer.BY_KEY[key].label in asked[0]
+          and not os.path.exists(os.path.join(HOME, file)), str(asked))
 make("settings.json", '{"VIM_MODE": false}')
 ask, asked = scripted("y", "n")
-check("a part whose files were all kept is not called restored",
-      transfer.import_(ask, chosen_from(approving, "settings"), approving) == [], str(asked))
+printed, real_out = io.StringIO(), sys.stdout
+sys.stdout = printed
+try:
+    kept_all = transfer.import_(ask, chosen_from(approving, "settings"), approving)
+finally:
+    sys.stdout = real_out
+check("a part whose files were all kept is not called restored, and that is said",
+      kept_all == [] and "Nothing was restored" in printed.getvalue(), printed.getvalue())
 if os.name != "nt":
     make("mcp-oauth.json", '{"token": "old"}')
     os.chmod(os.path.join(HOME, "mcp-oauth.json"), 0o644)

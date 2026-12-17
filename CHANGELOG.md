@@ -39,7 +39,8 @@ own, and out to a package of its own only when someone needs it there.
   and login tokens, permissions, hooks, memory, skills, commands, plugins,
   sessions, input history - into one owner-only zip, and which of them to
   bring in on the other machine. Keys and tokens travel in plain text, so
-  choosing them is warned about and asked twice.
+  choosing them is warned about and asked twice. On Windows the zip has its
+  folder's permissions, not owner-only ones.
 - **`get_url` through r.jina.ai.** `/set GET_URL_READER jina` reads pages as
   markdown through r.jina.ai (the URL is sent there; `JINA_API_KEY` raises
   its limits), falling back to a direct fetch. Off by default.
