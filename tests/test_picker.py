@@ -474,6 +474,51 @@ if os.name != "nt":
     check("and the summary lines stay on the screen",
           "? Database › SQLite" in plain and "? Auth › OAuth" in plain, repr(plain[-200:]))
 
+print("\n--- a tall picker gets a screen of its own ---")
+many = picker.Picker([{"question": "Q", "header": "Q", "plain": True,
+                       "options": [{"label": f"row {i}"} for i in range(40)]}])
+check("forty rows on a 40-row terminal: the alternate screen, so the prompt is not left at the top",
+      picker._tall(many, 80, 40))
+few = picker.Picker([{"question": "Q", "header": "Q", "options": [{"label": "a"}, {"label": "b"}]}])
+check("two rows: in line", not picker._tall(few, 80, 40))
+tabs = picker.Picker([{"question": "A", "header": "A", "plain": True, "options": []},
+                      {"question": "B", "header": "B", "plain": True,
+                       "options": [{"label": f"r{i}"} for i in range(40)]}], tabs=True)
+check("tabs: the tallest decides, wherever it opens", picker._tall(tabs, 80, 40) and tabs.tab == 0)
+
+print("\n--- a drag over a picker copies, as at the prompt ---")
+from prompt_toolkit.data_structures import Point                     # noqa: E402
+from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType  # noqa: E402
+from aetheris import screen                                           # noqa: E402
+
+
+def mouse(kind, x, y, button=MouseButton.LEFT):
+    return MouseEvent(Point(x=x, y=y), kind, button, frozenset())
+
+
+copied, real_copy = [], screen.copy
+screen.copy = lambda text: copied.append(text) or True
+wheel = []
+sel = picker.Selection(lambda up: wheel.append(up))
+drawing = [("", "  ? Pick"), ("", "\n"), ("class:bold", "  1. 한글 row"), ("", "\n"),
+           ("", "  2. second"), ("", "\n"), ("", "  keys")]
+sel.lit(drawing)
+sel.mouse(mouse(MouseEventType.MOUSE_DOWN, 5, 1))
+sel.mouse(mouse(MouseEventType.MOUSE_MOVE, 6, 2))
+shown = sel.lit(drawing)
+check("the rows dragged over are lit", any("reverse" in style for style, _ in shown))
+sel.mouse(mouse(MouseEventType.MOUSE_UP, 6, 2, MouseButton.NONE))
+check("letting go copies what was crossed, to the column let go on, wide characters as two",
+      copied == ["한글 row\n  2. se"], copied)
+check("and says so over the key line", "copied" in "".join(t for _, t in sel.lit(drawing)).splitlines()[-1])
+copied.clear()
+sel.mouse(mouse(MouseEventType.MOUSE_DOWN, 3, 1))
+sel.mouse(mouse(MouseEventType.MOUSE_UP, 3, 1, MouseButton.NONE))
+check("a click copies nothing", not copied and sel.ends is None)
+sel.mouse(mouse(MouseEventType.SCROLL_DOWN, 0, 0, MouseButton.NONE))
+check("the wheel moves the list", wheel == [False])
+screen.copy = real_copy
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

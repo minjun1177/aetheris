@@ -964,6 +964,7 @@ def ollama_pull(model: str, host: str = "", progress=None) -> str:
     finally:
         _ollama_installed.pop(host, None)
         _ollama_capability_lists.pop((host, model), None)
+        _ollama_think_lists.pop((host, model), None)
     return problem
 
 
@@ -1013,6 +1014,34 @@ def ollama_capabilities(model: str, host: str = "") -> list:
         found = []
     _ollama_capability_lists[key] = found
     return found
+
+
+_ollama_think_lists: dict = {}
+
+
+def ollama_think_values(model: str, host: str = ""):
+    """The `think` values this model takes (`thinking.values` from /api/show),
+    or None when Ollama does not say - older servers list none.
+
+    Asked over HTTP: the ollama client's `show()` drops fields it does not
+    know, and this is one of them. Cached like `ollama_capabilities`.
+    """
+    if not model:
+        return None
+    key = (host, model)
+    if key not in _ollama_think_lists:
+        try:
+            # shortcut: the client's own httpx session, so host and headers match;
+            # use show() once the ollama package keeps `thinking`.
+            reply = ollama_client(host, timeout=2.0)._client.post("/api/show", json={"model": model})
+            if reply.status_code != 200:
+                return None             # not an answer: asked again next time
+            thinking = reply.json().get("thinking")
+        except Exception:
+            return None
+        listed = thinking.get("values") if isinstance(thinking, dict) else None
+        _ollama_think_lists[key] = listed if isinstance(listed, list) and listed else None
+    return _ollama_think_lists[key]
 
 
 def ollama_vision_models(host: str = "") -> list:
@@ -1167,10 +1196,18 @@ class OllamaProvider(Provider):
         """
         return "vision" in ollama_capabilities(self.model, self.host)
 
-    # Ollama's `think`: off and on for every thinking model, and a named level
-    # for the ones that have levels. A name a model does not have is answered
-    # at its default, by Ollama, rather than refused.
-    effort_levels = ("off", "on", "low", "medium", "high")
+    # Ollama's `think`: what this model takes, as its `/api/show` lists it -
+    # off and on for most thinking models, named levels for a few. An Ollama
+    # too old to list them gets every name; one a model lacks is answered at
+    # its default rather than refused.
+    @property
+    def effort_levels(self) -> tuple:
+        values = ollama_think_values(self.model, self.host)
+        if values is None:
+            return ("off", "on", "low", "medium", "high")
+        names = [("on" if value else "off") if isinstance(value, bool) else str(value)
+                 for value in values]
+        return () if names == ["off"] else tuple(dict.fromkeys(names))
 
     def thinks(self) -> bool:
         return "thinking" in ollama_capabilities(self.model, self.host)
@@ -1182,7 +1219,8 @@ class OllamaProvider(Provider):
         request with "does not support thinking", even for `false`.
         """
         level = self.wants_effort(max_tokens)
-        if not level or not self.thinks():
+        # A level saved for another model this one does not take: its default.
+        if not level or not self.thinks() or level not in self.effort_levels:
             return None
         return {"off": False, "on": True}.get(level, level)
 

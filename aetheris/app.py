@@ -1897,6 +1897,57 @@ def _listing(show, title: str, entries: list) -> None:
     print()
 
 
+def _mcp_listing(detail: str, only: str = "") -> None:
+    """`/mcp tools|prompts|all [name]`: printed, or - taller than the terminal
+    - a list of the tools and prompts, one shown in full on Enter."""
+    server = mcp_client.get_server(only) if only else None
+    servers = [server] if server else [] if only else mcp_client.all_servers()
+    entries = []
+    for server in servers:
+        if server.state != "connected":
+            continue
+        if detail in ("tools", "all"):
+            entries += [(mcp_client.qualified_name(server, tool.get("name", "")),
+                         " ".join(str(tool.get("description") or "").split())[:100],
+                         (lambda server=server, tool=tool: _print_mcp_item(server, tool)))
+                        for tool in server.tools]
+        if detail in ("prompts", "all"):
+            entries += [(f"prompt {prompt.get('name', '')}",
+                         " ".join(str(prompt.get("description") or "").split())[:100],
+                         (lambda server=server, prompt=prompt: _print_mcp_item(server, prompt, True)))
+                        for prompt in server.prompts]
+    title = f"{only} - MCP" if only else "MCP"
+    _listing(lambda: _show_mcp(detail, only), f"{title} {detail}", entries)
+
+
+def _print_mcp_item(server, item: dict, prompt: bool = False) -> None:
+    """One MCP tool or prompt in full: what it says it does, and what it takes."""
+    import textwrap
+    width = max(30, tui.tw() - 8)
+    name = item.get("name", "")
+    print(f"  {S.ACCENT}{'prompt ' + name if prompt else mcp_client.qualified_name(server, name)}"
+          f"{S.R}  {S.MUTED}[{server.name}]{S.R}")
+    for paragraph in str(item.get("description") or "").splitlines() or [""]:
+        for line in textwrap.wrap(paragraph, width) or [""]:
+            print(f"    {S.GRAY}{line}{S.R}")
+    if prompt:
+        arguments = [(a.get("name", ""), a.get("required"), "", a.get("description", ""))
+                     for a in item.get("arguments") or [] if isinstance(a, dict)]
+    else:
+        schema = item.get("inputSchema") or {}
+        required = set(schema.get("required") or [])
+        arguments = [(key, key in required, (spec or {}).get("type", ""),
+                      (spec or {}).get("description", ""))
+                     for key, spec in (schema.get("properties") or {}).items()]
+    if arguments:
+        print(f"    {S.BOLD}takes{S.R}")
+    for key, needed, kind, about in arguments:
+        about = " ".join(str(about or "").split())
+        print(f"    {S.WHITE}{key}{S.R}{S.WARN}{' *' if needed else ''}{S.R}"
+              f"{f'  {S.MUTED}{kind}{S.R}' if kind else ''}"
+              f"{f'  {S.GRAY}{about[:width]}{S.R}' if about else ''}")
+
+
 def _connect_mcp_servers() -> list:
     """Bring up the configured MCP servers. Returns the ones that failed.
 
@@ -4561,11 +4612,12 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
 
     if not sub:
         _listing(_show_mcp, "MCP servers",
-                 [(f"{s.name}  {s.state}", f"{len(s.tools)} tools · {s.error or s.target}"[:100],
-                   (lambda s=s: _show_mcp("all", s.name))) for s in mcp_client.all_servers()]
+                 [(f"{s.name}  {s.state}{' · not signed in' if s.signed_out else ''}",
+                   f"{len(s.tools)} tools · {s.error or s.target}"[:100],
+                   (lambda s=s: _mcp_listing("all", s.name))) for s in mcp_client.all_servers()]
                  if config.MCP_ENABLED else [])
     elif sub in ("tools", "prompts", "all"):
-        _show_mcp(sub, args[0] if args else "")
+        _mcp_listing(sub, args[0] if args else "")
     elif sub in ("reload", "refresh"):
         _settle_trust()
         sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers… Ctrl+C skips{S.R}")
@@ -4681,7 +4733,7 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
     elif sub in ("disable", "enable"):
         _mcp_switch_server(chat, sub == "enable", args)
     elif mcp_client.get_server(parts[1]) is not None:
-        _show_mcp("all", parts[1])      # one server, its whole story
+        _mcp_listing("all", parts[1])   # one server, its whole story
     else:
         print(f"  {S.ERR}✗ Usage: /mcp [<name>|tools|prompts|all|resources|reload|connect <name>|disable <name>|enable <name>|login <name>|logout <name>|prompt <server> <name>|on|off]{S.R}\n")
 

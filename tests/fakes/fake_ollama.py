@@ -78,8 +78,10 @@ class FakeOllama:
 
     def __init__(self, script=(), *, native_tools: bool = False, models=(DEFAULT_MODEL,),
                  context_length: int = 32768, chunk: int = 7,
-                 after_tool: str = "Done.", default: str = "Hello.", port: int = 0):
+                 after_tool: str = "Done.", default: str = "Hello.", port: int = 0,
+                 thinking=None):
         self.script = list(script)
+        self.thinking = thinking      # /api/show's `thinking` object, or None to leave it out
         self.native_tools = native_tools
         self.models = list(models)
         self.context_length = context_length
@@ -225,7 +227,9 @@ class FakeOllama:
                     if model not in fake.models:
                         return self._missing(model)
                     capabilities = ["completion"] + (["tools"] if fake.native_tools else [])
+                    shown = {} if fake.thinking is None else {"thinking": fake.thinking}
                     return self._send(200, {
+                        **shown,
                         "capabilities": capabilities,
                         "template": "{{ .Prompt }}",
                         "details": {"format": "gguf", "family": "fake", "parameter_size": "4B"},

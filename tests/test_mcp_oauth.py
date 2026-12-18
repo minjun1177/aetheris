@@ -58,8 +58,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path)
-        if path.path == "/.well-known/oauth-protected-resource/mcp":
-            return self._json(200, {"resource": f"{BASE}/mcp", "authorization_servers": [BASE]})
+        if path.path in ("/.well-known/oauth-protected-resource/mcp",
+                         "/.well-known/oauth-protected-resource/open"):
+            return self._json(200, {"resource": f"{BASE}/{path.path.rsplit('/', 1)[1]}",
+                                    "authorization_servers": [BASE]})
         if path.path == "/.well-known/oauth-authorization-server":
             return self._json(200, {"issuer": BASE, "authorization_endpoint": f"{BASE}/authorize",
                                     "token_endpoint": f"{BASE}/token",
@@ -99,9 +101,10 @@ class Handler(BaseHTTPRequestHandler):
                 state["valid"].add("access-2")
                 return self._json(200, {"access_token": "access-2", "expires_in": 3600})
             return self._json(400, {"error": "invalid_grant"})
-        if path == "/mcp":
+        if path in ("/mcp", "/open", "/public"):
             token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
-            if token not in state["valid"]:
+            # /open lets anyone list its tools, as Google's servers do; /public has no login at all.
+            if path == "/mcp" and token not in state["valid"]:
                 return self._json(401, {"error": "unauthorized"}, headers=[(
                     "WWW-Authenticate",
                     f'Bearer resource_metadata="{BASE}/.well-known/oauth-protected-resource/mcp"')])
@@ -133,6 +136,37 @@ check("connecting without a token fails", not server.connect())
 check("and the error names the command", "/mcp login secured" in server.error, server.error)
 check("keeping the challenge for the login", "resource_metadata" in server.www_authenticate)
 
+print("\n--- one that lists its tools to anyone, but has a login ---")
+listed = mcp_client.MCPServer("listed", {"url": f"{BASE}/open"})
+check("connects", listed.connect(), listed.error)
+check("but is not taken for signed in: it publishes where to log in", listed.signed_out)
+listed.close()
+public = mcp_client.MCPServer("public", {"url": f"{BASE}/public"})
+check("one with no login to make is just connected", public.connect() and not public.signed_out)
+public.close()
+keyed_header = mcp_client.MCPServer("headed", {"url": f"{BASE}/open",
+                                               "headers": {"Authorization": "Bearer mine"}})
+check("and one given its own Authorization is taken at its word",
+      keyed_header.connect() and not keyed_header.signed_out)
+keyed_header.close()
+api_key = mcp_client.MCPServer("api-key", {"url": f"{BASE}/open", "headers": {"X-API-Key": "k"}})
+check("so is one with a key header of another name", api_key.connect() and not api_key.signed_out)
+api_key.close()
+real_has_login = mcp_oauth.has_login
+mcp_oauth.has_login = lambda url: (_ for _ in ()).throw(OSError("store unreadable"))
+try:
+    troubled = mcp_client.MCPServer("troubled", {"url": f"{BASE}/open"})
+    check("a login store that cannot be read does not fail the connect",
+          troubled.connect() and not troubled.signed_out, troubled.error)
+    troubled.close()
+finally:
+    mcp_oauth.has_login = real_has_login
+listed.signed_out = True
+listed.spec = {"url": f"{BASE}/public"}
+check("a reconnect asks again, not keeping the last answer",
+      listed.connect() and not listed.signed_out, listed.error)
+listed.close()
+
 print("\n--- the login ---")
 mcp_oauth.login(f"{BASE}/mcp", {}, server.www_authenticate, open_browser=browser, say=lambda t: None)
 kinds = [k for k, _ in state["seen"]]
@@ -145,6 +179,7 @@ check("the token is stored", mcp_oauth.access_token(f"{BASE}/mcp") == "access-1"
 check("owner-only", os.stat(mcp_oauth.TOKEN_PATH).st_mode & 0o077 == 0 or os.name == "nt")
 
 check("now the server connects", server.connect(), server.error)
+check("signed in", not server.signed_out)
 
 print("\n--- a refused token is refreshed once ---")
 state["valid"].discard("access-1")

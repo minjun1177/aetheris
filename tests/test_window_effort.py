@@ -209,6 +209,7 @@ ollama = providers.build("ollama")
 ollama.settings.update(model="thinker", effort="off")
 providers._ollama_capability_lists[(ollama.host, "thinker")] = ["completion", "thinking"]
 providers._ollama_capability_lists[(ollama.host, "plain")] = ["completion"]
+providers._ollama_think_lists[(ollama.host, "thinker")] = None    # an Ollama that lists none
 check("Ollama: off is think false", ollama.think_value() is False)
 ollama.settings["effort"] = "high"
 check("a level goes as the level", ollama.think_value() == "high")
@@ -216,6 +217,35 @@ check("not on a side call", ollama.think_value(6) is None)
 ollama.settings["model"] = "plain"
 check("and never to a model that does not think - Ollama refuses the request",
       ollama.think_value() is None)
+
+for name, values in (("onoff", [False, True]), ("levels", [False, "low", "high", "max"]),
+                     ("never", [False])):
+    providers._ollama_capability_lists[(ollama.host, name)] = ["completion", "thinking"]
+    providers._ollama_think_lists[(ollama.host, name)] = values
+ollama.settings.update(model="onoff", effort="high")
+check("a model that lists only on and off is offered only those",
+      ollama.effort_levels == ("off", "on"), ollama.effort_levels)
+check("and a level kept from another model is not sent to it", ollama.think_value() is None)
+ollama.settings["model"] = "levels"
+check("a model with named levels is offered its own",
+      ollama.effort_levels == ("off", "low", "high", "max"), ollama.effort_levels)
+check("and gets the one chosen", ollama.think_value() == "high")
+ollama.settings["model"] = "never"
+check("[false] is no effort to set", ollama.effort_levels == ())
+ollama.settings["model"] = "thinker"
+check("an Ollama that lists nothing gets every name",
+      ollama.effort_levels == ("off", "on", "low", "medium", "high"))
+
+from tests.fakes.fake_ollama import FakeOllama
+with FakeOllama(thinking={"values": [False, True], "default": True}) as fake:
+    check("the list is read from /api/show, which the ollama client drops",
+          providers.ollama_think_values("gemma4:e4b", fake.url) == [False, True])
+with FakeOllama() as fake:
+    check("and is None where the server says nothing",
+          providers.ollama_think_values("gemma4:e4b", fake.url) is None)
+check("an Ollama that did not answer is asked again, not remembered as silent",
+      providers.ollama_think_values("gemma4:e4b", "http://127.0.0.1:9") is None
+      and ("http://127.0.0.1:9", "gemma4:e4b") not in providers._ollama_think_lists)
 
 print("\n--- /effort ---")
 providers.connect("openai", model="o-1", api_key="k")

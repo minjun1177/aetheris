@@ -137,7 +137,8 @@ def _mcp_rows() -> list:
     rows = [(S.INFO, "MCP")]
     for server in servers:
         style, said = label.get(server.state, (S.MUTED, server.state))
-        if server.state == "failed" and getattr(server, "www_authenticate", ""):
+        if (server.state == "failed" and getattr(server, "www_authenticate", "")) \
+                or (server.state == "connected" and getattr(server, "signed_out", False)):
             style, said = S.WARN, "sign in"
         elif server.state == "failed" and "cancelled" in getattr(server, "error", ""):
             style, said = S.MUTED, "cancelled"      # the person's Ctrl+C, not a fault

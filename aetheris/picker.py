@@ -577,7 +577,6 @@ def page(title: str, text: str, input=None, output=None) -> None:
         from prompt_toolkit.application import Application, get_app
         from prompt_toolkit.key_binding import KeyBindings
         from prompt_toolkit.layout import Layout, Window
-        from prompt_toolkit.layout.controls import FormattedTextControl
         from prompt_toolkit.styles import Style
     except ImportError as error:
         raise RuntimeError(f"prompt_toolkit is not available: {error}") from error
@@ -608,13 +607,181 @@ def page(title: str, text: str, input=None, output=None) -> None:
             output = config.create_output(stdout=screen.beneath(remote.unmirrored_stdout()))
     except Exception as error:
         raise RuntimeError(f"no terminal to draw the viewer on: {error}") from error
-    app = Application(layout=Layout(Window(FormattedTextControl(draw), wrap_lines=False)),
+    def wheel(up: bool) -> None:
+        for _ in range(3):
+            state.press("up" if up else "down")
+    app = Application(layout=Layout(Window(_selectable(draw, Selection(wheel)), wrap_lines=False)),
                       key_bindings=keys, style=Style.from_dict(STYLE),
-                      full_screen=True, input=input, output=output)
+                      full_screen=True, mouse_support=_mouse_wanted(),
+                      input=input, output=output)
     try:
         app.run(in_thread=True)
     except Exception as error:
         raise RuntimeError(f"the viewer failed: {error}") from error
+
+
+class Selection:
+    """A drag with the mouse over what a picker or the viewer draws, copied
+    when the button comes up - what a drag does at the prompt (`promptkeys`).
+
+    Only with `MOUSE_SELECT` on, as there: the mouse is then the program's,
+    and the terminal's own selection takes Shift. The wheel moves the list.
+    `lit` is given the drawing and returns it with the selection lit, and
+    the copy's note over the key line for a moment.
+    """
+
+    FLASH = 0.35              # seconds a copied selection stays lit
+    NOTE_SECONDS = 2.5        # ... and its note stays over the key line
+
+    def __init__(self, on_wheel=None):
+        self.on_wheel = on_wheel          # called with True for up, False for down
+        self.ends = None                  # [(row, column) where it began, where it is]
+        self.held = False
+        self.note = ""
+        self.lines: list[str] = []        # the rows last drawn, as plain text
+
+    def _span(self, row: int) -> tuple:
+        (r0, c0), (r1, c1) = sorted(self.ends)
+        return (c0 if row == r0 else 0), (c1 if row == r1 else 10 ** 6)
+
+    def _chosen(self, row: int) -> bool:
+        return bool(self.ends) and self.ends[0] != self.ends[1] \
+            and min(self.ends)[0] <= row <= max(self.ends)[0]
+
+    def lit(self, fragments: list) -> list:
+        from prompt_toolkit.utils import get_cwidth
+        lines = [[]]
+        for style, text, *_ in fragments:
+            for i, part in enumerate(text.split("\n")):
+                if i:
+                    lines.append([])
+                if part:
+                    lines[-1].append((style, part))
+        if self.note:
+            lines[-1] = [("class:muted", f"  {self.note}")]
+        self.lines = ["".join(text for _, text in line) for line in lines]
+        out = []
+        for row, line in enumerate(lines):
+            if row:
+                out.append(("", "\n"))
+            if not self._chosen(row):
+                out.extend(line)
+                continue
+            start, end = self._span(row)
+            column = 0
+            for style, text in line:
+                for char in text:
+                    out.append((f"{style} reverse" if start <= column <= end else style, char))
+                    column += get_cwidth(char)
+        return out
+
+    def text(self) -> str:
+        """What the selection covers, each row without its trailing spaces."""
+        from prompt_toolkit.utils import get_cwidth
+        picked = []
+        for row in range(len(self.lines)):
+            if not self._chosen(row):
+                continue
+            start, end = self._span(row)
+            column, chars = 0, []
+            for char in self.lines[row]:
+                if start <= column <= end:
+                    chars.append(char)
+                column += get_cwidth(char)
+            picked.append("".join(chars).rstrip())
+        return "\n".join(picked).strip("\n")
+
+    def mouse(self, event) -> None:
+        from prompt_toolkit.mouse_events import MouseButton, MouseEventType as Kind
+        point = (event.position.y, event.position.x)
+        if event.event_type in (Kind.SCROLL_UP, Kind.SCROLL_DOWN):
+            if self.on_wheel is not None:
+                self.on_wheel(event.event_type == Kind.SCROLL_UP)
+        elif event.event_type == Kind.MOUSE_DOWN and event.button == MouseButton.LEFT:
+            self.ends, self.held, self.note = [point, point], True, ""
+        elif event.event_type == Kind.MOUSE_MOVE and self.held:
+            self.ends[1] = point
+        elif event.event_type == Kind.MOUSE_UP and self.held:
+            self.held = False
+            self.ends[1] = point
+            if self.ends[0] == self.ends[1]:
+                self.ends = None              # a click, not a drag
+            else:
+                self._copy()
+
+    def _copy(self) -> None:
+        from prompt_toolkit.application import get_app
+        from aetheris import screen
+        text = self.text()
+        if not text:
+            self.ends = None
+            return
+        app = get_app()
+        took = screen.copy(text)
+        asked = screen.osc52(text)
+        if asked:
+            app.output.write_raw(asked)
+            app.output.flush()
+        size = f"{text.count(chr(10)) + 1} lines" if "\n" in text else f"{len(text)} characters"
+        # The terminal never says whether it took an OSC 52, so that is not "copied".
+        self.note = (f"⧉ copied {size}" if took else f"⧉ {size} sent to the terminal to copy"
+                     if asked else "⧉ nothing here can reach the clipboard")
+        ends, note = self.ends, self.note
+
+        def unlight():
+            if self.ends is ends:
+                self.ends = None
+            app.invalidate()
+
+        def unsay():
+            if self.note == note:
+                self.note = ""
+            app.invalidate()
+        try:
+            app.loop.call_later(self.FLASH, unlight)
+            app.loop.call_later(self.NOTE_SECONDS, unsay)
+        except Exception:
+            self.ends = None
+
+
+def _selectable(draw, selection: Selection):
+    """A control drawing `draw()`, its drags going to `selection`."""
+    from prompt_toolkit.layout.controls import FormattedTextControl
+
+    class Control(FormattedTextControl):
+        def mouse_handler(self, mouse_event):
+            try:
+                selection.mouse(mouse_event)
+            except Exception:
+                selection.ends, selection.held = None, False   # a convenience: never what closes it
+            return None
+
+    return Control(lambda: selection.lit(draw()))
+
+
+def _mouse_wanted() -> bool:
+    try:
+        from aetheris import config
+        return bool(config.MOUSE_SELECT)
+    except Exception:
+        return False
+
+
+def _tall(state: Picker, width: int, rows: int) -> bool:
+    """Whether any tab of `state`, whole, needs more than half the terminal.
+
+    Such a picker is drawn on the alternate screen. Drawn in line, it scrolls
+    what was printed off the top, and erasing it when done leaves the prompt
+    at the top of an empty screen.
+    """
+    tab, tallest = state.tab, 0
+    try:
+        for state.tab in range(len(state.questions)):
+            lines = sum(1 for _, text in render(state, width, 10 ** 6) if text == "\n") + 1
+            tallest = max(tallest, lines)
+    finally:
+        state.tab = tab
+    return tallest > rows // 2
 
 
 def _drive(state: Picker, input=None, output=None) -> Picker:
@@ -623,7 +790,6 @@ def _drive(state: Picker, input=None, output=None) -> Picker:
         from prompt_toolkit.application import Application, get_app
         from prompt_toolkit.key_binding import KeyBindings
         from prompt_toolkit.layout import Layout, Window
-        from prompt_toolkit.layout.controls import FormattedTextControl
         from prompt_toolkit.styles import Style
     except ImportError as error:
         raise RuntimeError(f"prompt_toolkit is not available: {error}") from error
@@ -674,11 +840,13 @@ def _drive(state: Picker, input=None, output=None) -> Picker:
             output = config.create_output(stdout=screen.beneath(remote.unmirrored_stdout()))
     except Exception as error:
         raise RuntimeError(f"no terminal to draw the picker on: {error}") from error
-    app = Application(layout=Layout(Window(FormattedTextControl(draw), wrap_lines=False,
+    size = output.get_size()
+    selection = Selection(lambda up: state.press("up" if up else "down"))
+    app = Application(layout=Layout(Window(_selectable(draw, selection), wrap_lines=False,
                                            dont_extend_height=True)),
                       key_bindings=keys, style=Style.from_dict(STYLE),
-                      full_screen=False, erase_when_done=True,
-                      input=input, output=output)
+                      full_screen=_tall(state, size.columns, size.rows), erase_when_done=True,
+                      mouse_support=_mouse_wanted(), input=input, output=output)
     # prompt_toolkit's own 0.5s wait after Esc is kept: shorter, an arrow whose
     # bytes arrive apart (ssh, tmux) reads as Esc and cancels every answer.
     try:

@@ -178,6 +178,18 @@ tui._typed("\x1b", lambda: None, lambda: escapes.append(1))
 check("a lone Esc is", escapes == [1])
 tui.typed_ahead = ""
 
+print("\n--- Shift+Tab moves the mode while the model works ---")
+from aetheris import modes   # noqa: E402
+modes.set_mode("manual")
+shown = io.StringIO()
+with contextlib.redirect_stdout(shown):
+    tui._typed("a\x1b[Zb", lambda: None, lambda: escapes.append(1))
+check("one press, one mode on", modes.current() == modes.MODES[1], modes.current())
+check("and the new one is shown", "shift+tab to cycle" in shown.getvalue(), shown.getvalue())
+check("it is neither Esc nor typing", escapes == [1] and tui.typed_ahead == "ab", repr(tui.typed_ahead))
+modes.set_mode("manual")
+tui.typed_ahead = ""
+
 print("\n--- an arrow split across two reads is still an arrow ---")
 
 

@@ -206,7 +206,7 @@ def parse_challenge(header: str) -> dict:
     return found
 
 
-def _get_json(url: str) -> dict | None:
+def _get_json(url: str, timeout: float = HTTP_TIMEOUT) -> dict | None:
     """A metadata document. Only from an address `_secure` accepts, and no
     redirect followed: these addresses come from the server, which must not be
     able to point this machine's requests at another one - or at plain http,
@@ -215,7 +215,7 @@ def _get_json(url: str) -> dict | None:
     if not _secure(url):
         return None
     try:
-        response = requests.get(url, timeout=HTTP_TIMEOUT, headers={"Accept": "application/json"},
+        response = requests.get(url, timeout=timeout, headers={"Accept": "application/json"},
                                 allow_redirects=False)
     except Exception:
         return None

@@ -326,6 +326,34 @@ class StdioTransport:
                 pass
 
 
+def _login_offered(transport) -> bool:
+    """Whether a server that let this machine in without a login still has one.
+
+    Some (Google's) answer `initialize` and `tools/list` to anyone and refuse
+    each call with a 401, so "connected" with a full tool list says nothing
+    about being signed in. One that publishes OAuth protected resource
+    metadata (RFC 9728) and has no login here, no credential-looking header
+    and no query string (where some put a key) is signed out.
+
+    Never what fails a connect: any trouble here is "not known to be signed
+    out", and each probe waits a few seconds at most.
+    """
+    from urllib.parse import urlsplit
+    from aetheris import mcp_oauth
+    try:
+        if any(word in name.lower() for name in transport.headers
+               for word in ("auth", "key", "token")) \
+                or urlsplit(transport.url).query \
+                or mcp_oauth.has_login(transport.url):
+            return False
+        for url in mcp_oauth.resource_metadata_urls(transport.url, {}):
+            if (mcp_oauth._get_json(url, timeout=3.0) or {}).get("authorization_servers"):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 class HTTPTransport:
     """Streamable HTTP: every message is POSTed; replies arrive inline or as SSE."""
 
@@ -601,6 +629,7 @@ class MCPServer:
         self.state = "idle"                 # idle | connected | failed | disabled
         self.error = ""
         self.www_authenticate = ""          # the last 401's challenge, for /mcp login
+        self.signed_out = False             # connected, but its tools want a login not made
         self.info: dict = {}
         self.capabilities: dict = {}
         self.instructions = ""
@@ -756,6 +785,7 @@ class MCPServer:
             if self._given_up >= mine:
                 return False        # cancelled before it began; cancel() said so
             self.error = ""
+            self.signed_out = False
         from aetheris import mcp_oauth
         keys = mcp_oauth.user_config(self.name, self.config_file)
         missing = [n for n in user_config_names(self.spec) if not keys.get(n)]
@@ -791,6 +821,7 @@ class MCPServer:
 
             self.notify("notifications/initialized")
             self.refresh()
+            self.signed_out = isinstance(transport, HTTPTransport) and _login_offered(transport)
             with self._lock:        # against `cancel`: one of the two decides
                 late = self._given_up >= mine
                 if not late:

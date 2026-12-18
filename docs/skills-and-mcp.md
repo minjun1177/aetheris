@@ -350,5 +350,10 @@ on (its name goes into `MCP_DISABLED`; its own file is not touched) and
 reconnects, and `/mcp prompt <server> <name> key=value` runs a prompt template
 the server offers as your next message.
 
+A server that answers without a login but publishes OAuth protected resource
+metadata (Google's do: they list their tools to anyone and refuse each call
+with a 401) is shown as connected but **not signed in**, in `/mcp` and the
+sidebar, until `/mcp login <name>` stores a login for it.
+
 The protocol client is a self-contained JSON-RPC implementation in
 `mcp_client.py` - no SDK dependency, and no new packages to install.

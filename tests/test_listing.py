@@ -158,6 +158,42 @@ out = run("/plugins")
 check("/plugins lists the plugins, as /plugin does", "Plugins" in out and "None." in out, out)
 check("and it is in the / menu", any(row[0] == "/plugins" for row in tui.complete_command("/plug")))
 
+print("\n--- /mcp tools <name> ---")
+from aetheris import mcp_client   # noqa: E402
+
+
+class Server:
+    def __init__(self, name, count):
+        self.name, self.state, self.source, self.prompts, self.resources = name, "connected", "user", [], []
+        self.info, self.transport, self.spec, self.target, self.error = {}, None, {"url": "u"}, "u", ""
+        self.config_file, self.slug, self.signed_out = "", name, False
+        self.tools = [{"name": f"{name}_tool{i}", "description": f"does {i}",
+                       "inputSchema": {"type": "object", "required": ["query"],
+                                       "properties": {"query": {"type": "string",
+                                                                "description": "what to find"},
+                                                      "limit": {"type": "integer"}}}}
+                      for i in range(count)]
+
+
+servers = {"gmail": Server("gmail", 30), "drive": Server("drive", 30)}
+real_all, real_get = mcp_client.all_servers, mcp_client.get_server
+mcp_client.all_servers = lambda: list(servers.values())
+mcp_client.get_server = lambda name: servers.get(name)
+calls.clear()
+tools._can_pick, tui.th = (lambda: True), (lambda: 20)
+picker.browse = lambda *a, **k: calls.append(a) or 2
+try:
+    out = run("/mcp tools gmail")
+finally:
+    tools._can_pick, tui.th, picker.browse = real_can_pick, real_th, real_browse
+    mcp_client.all_servers, mcp_client.get_server = real_all, real_get
+check("thirty tools of one server open as a list of that server's tools only",
+      len(calls) == 1 and len(calls[0][1]) == 30
+      and all("gmail_tool" in label for label in calls[0][1]), str(calls[:1])[:300])
+check("and the picked one is shown in full, with what it takes",
+      "gmail_tool2" in out and "query" in out and "what to find" in out
+      and "gmail_tool3" not in out, out)
+
 os.chdir(origin)
 shutil.rmtree(HOME, ignore_errors=True)
 print()

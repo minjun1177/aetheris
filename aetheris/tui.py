@@ -762,6 +762,9 @@ def _show_mcp(detail: str = "", only: str = ""):
             elif mcp_client.lazy_enabled() and server.name in config.LOADED_MCP_SERVERS:
                 counts.append(f"{S.OK}loaded{S.R}{S.GRAY} this conversation")
             print(f"  {S.MUTED}│{S.R}  {S.GRAY}{' · '.join(counts)}{S.R}")
+            if server.signed_out:
+                print(f"  {S.MUTED}│{S.R}  {S.WARN}not signed in - its tools are listed, but "
+                      f"calling them fails until /mcp login {server.name}{S.R}")
             if detail in ("tools", "all") and server.tools:
                 for tool in server.tools:
                     description = " ".join(str(tool.get("description") or "").split())
@@ -1062,12 +1065,13 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
     import re
     if _ESCAPES is None:
         _ESCAPES = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?", re.DOTALL)
-    escape = False
+    escape, shift_tabs = False, 0
 
     def sequence(match):
-        nonlocal escape
+        nonlocal escape, shift_tabs
         # A lone Esc is the key; with more after it, an arrow or Alt+key.
         escape = escape or match.group(0) == "\x1b"
+        shift_tabs += match.group(0) == "\x1b[Z"
         return ""
     for char in _ESCAPES.sub(sequence, text):
         if char == "\x0f":
@@ -1084,6 +1088,14 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
             typed_ahead = ""
         elif char >= " " or char == "\t":
             typed_ahead += char
+    if shift_tabs:
+        # Shift+Tab moves the mode at once, as at the prompt: the next tool
+        # call is asked about, or not, under the new one.
+        from aetheris import modes
+        for _ in range(shift_tabs):
+            modes.cycle()
+        sys.stdout.write("\r\033[K")
+        print(modes.status_line())
     if escape and on_escape is not None:
         on_escape()
 
@@ -1097,7 +1109,10 @@ def _watch_console(loop, on_ctrl_o, on_escape):
         while msvcrt.kbhit():
             key = msvcrt.getwch()
             if key in ("\x00", "\xe0"):
-                msvcrt.getwch()          # the second half of an arrow key
+                # The second half of an arrow key - or of Shift+Tab, which
+                # the console sends as 0 then 15.
+                if msvcrt.getwch() == "\x0f" and key == "\x00":
+                    _typed("\x1b[Z", on_ctrl_o, on_escape)
                 continue
             _typed(key, on_ctrl_o, on_escape)
         handle[0] = loop.call_later(0.05, poll)
@@ -1197,7 +1212,8 @@ def watch_move_key(on_ctrl_b):
                         while msvcrt.kbhit():
                             key = msvcrt.getwch()
                             if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
-                                msvcrt.getwch()
+                                if msvcrt.getwch() == "\x0f" and key == "\x00":
+                                    keys += "\x1b[Z"          # Shift+Tab
                                 continue
                             keys += key
                     finally:
