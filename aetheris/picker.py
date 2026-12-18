@@ -28,8 +28,12 @@ class Picker:
     only when there is more than one question.
     """
 
-    def __init__(self, questions: list[dict]):
+    def __init__(self, questions: list[dict], tabs: bool = False):
         self.questions = questions
+        # Tabs to look through, not questions to answer: no Submit tab, Enter
+        # on a row ends it, and typing filters the tab's rows.
+        self.tabs = tabs
+        self.search = [""] * len(questions)
         self.tab = 0
         self.cursor = 0
         self.done = False
@@ -45,11 +49,22 @@ class Picker:
 
     @property
     def on_submit(self) -> bool:
-        return self.tab == len(self.questions)
+        return not self.tabs and self.tab == len(self.questions)
+
+    def visible(self, tab: int | None = None) -> list[int]:
+        """The rows of a tab its search leaves, by their place in `options`."""
+        tab = self.tab if tab is None else tab
+        options = self.questions[tab]["options"]
+        words = self.search[tab].lower().split()
+        return [i for i, option in enumerate(options)
+                if all(word in f"{option['label']} {option.get('description', '')}".lower()
+                       for word in words)]
 
     def rows(self) -> int:
         if self.on_submit:
             return 2                    # "Submit answers", "Cancel"
+        if self.tabs:
+            return len(self.visible())
         plain = self.questions[self.tab].get("plain")       # a list to browse: no Other
         return len(self.questions[self.tab]["options"]) + (0 if plain else 1)
 
@@ -83,6 +98,9 @@ class Picker:
             key = "down" if key in ("tab", "right") else "up"
         if key == "escape":
             self.done = self.cancelled = True
+        elif self.tabs and key not in ("up", "down", "pageup", "pagedown", "home", "end",
+                                       "left", "right", "tab", "s-tab"):
+            self._on_tabs(key)
         elif key == "up":
             self.cursor = max(0, self.cursor - 1)
         elif key == "down":
@@ -138,6 +156,25 @@ class Picker:
             if self.cursor < self.other_row():
                 self.checked[tab] ^= {self.cursor}
 
+    def _on_tabs(self, key: str) -> None:
+        """Enter picks the row; anything typed searches this tab."""
+        tab = self.tab
+        if key == "enter":
+            shown = self.visible()
+            if shown:
+                self.chosen[tab] = shown[min(self.cursor, len(shown) - 1)]
+                self.done = True
+            return
+        if key == "backspace":
+            self.search[tab] = self.search[tab][:-1]
+        elif key == "space":
+            self.search[tab] += " "
+        elif len(key) == 1 and key.isprintable():
+            self.search[tab] += key
+        else:
+            return
+        self.cursor = 0
+
     def _on_other(self, key: str) -> None:
         tab = self.tab
         if key == "backspace":
@@ -171,6 +208,10 @@ class Picker:
             self._go(self.tab + 1)
 
     def _go(self, tab: int) -> None:
+        if self.tabs:
+            self.tab = tab % len(self.questions)
+            self.cursor = 0
+            return
         last = len(self.questions) if len(self.questions) > 1 else 0
         self.tab = max(0, min(last, tab))
         if self.on_submit:
@@ -230,6 +271,12 @@ def _clip(line: list, width: int) -> list:
 
 
 def _tab_row(p: Picker) -> list:
+    if p.tabs:
+        row = [("", "  ")]
+        for i, q in enumerate(p.questions):
+            row.append(("class:tab.on" if i == p.tab else "class:tab", f" {q['header']} "))
+            row.append(("", " "))
+        return row
     row = [("class:muted", "  ← ")]
     for i, q in enumerate(p.questions):
         mark = "☒" if p.answer(i) is not None else "☐"
@@ -259,6 +306,21 @@ def _option_rows(p: Picker, width: int = 10_000) -> tuple[list, int]:
     q = p.questions[p.tab]
     multi = q.get("multi")
     rows, at = [], 0
+    if p.tabs:
+        shown = p.visible()
+        if not shown:
+            rows.append([("class:muted", "    " + (q.get("empty") or "Nothing here")
+                          + (" matches" if p.search[p.tab] else ""))])
+        for place, i in enumerate(shown):
+            option = q["options"][i]
+            here = place == p.cursor
+            if here:
+                at = len(rows)
+            rows.append([("class:accent", "  ❯ " if here else "    "),
+                         ("class:accent" if here else "", option["label"])])
+            if option.get("description"):
+                rows.append([("class:muted", f"      {option['description']}")])
+        return rows, at
     for i, option in enumerate(q["options"]):
         here = i == p.cursor
         picked = i in p.checked[p.tab] if multi else p.chosen[p.tab] == i
@@ -313,11 +375,16 @@ def render(p: Picker, width: int, height: int) -> list:
         body, at = _review_rows(p)
     else:
         top.append([("class:info", "  ? "), ("class:bold", p.questions[p.tab]["question"])])
+        if p.tabs:
+            top.append([("class:muted", "  Search: "), ("", p.search[p.tab]), ("reverse", " ")])
         body, at = _option_rows(p, width)
     top.append([])
     # How to get out comes first: a narrow terminal cuts the line from the end.
     keys = "Ctrl+C/Esc cancel · ↑↓ move · "
-    if not p.on_submit and p.questions[p.tab].get("confirm"):
+    if p.tabs:
+        keys = (f"Esc close · ↑↓ move · ←→/Tab tabs · type to search · "
+                f"Enter {p.questions[p.tab].get('enter', 'opens it')}")
+    elif not p.on_submit and p.questions[p.tab].get("confirm"):
         keys += f"Space toggle · a all · Enter on {p.questions[p.tab]['confirm']}"
         if any(o.get("details") for o in p.questions[p.tab]["options"]):
             keys += " · v full"
@@ -327,7 +394,7 @@ def render(p: Picker, width: int, height: int) -> list:
         keys += f"PgUp/PgDn page · Enter {p.questions[p.tab].get('enter', 'shows one in full')}"
     else:
         keys += "Enter choose"
-    if not p.on_submit and len(p.questions) > 1:
+    if not p.on_submit and len(p.questions) > 1 and not p.tabs:
         keys += " · ←→ tabs"
     bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]
     bottom.append([("class:muted", _fit_keys(f"  {keys}", width))])
@@ -386,6 +453,25 @@ def browse(question: str, labels, descriptions=None, input=None, output=None,
     state = _drive(Picker([{"question": question, "header": question, "options": options,
                             "plain": True, "enter": enter}]), input, output)
     return None if state.cancelled else state.chosen[0]
+
+
+def browse_tabs(tabs: list, start: int = 0, input=None, output=None,
+                searches: dict = None) -> tuple | None:
+    """Tabs of rows to look through: (tab, row) where Enter was pressed, or None on Esc.
+
+    Each tab is a dict: `header` (its name on the tab line), `question` (the
+    line under it), `options` [{label, description}], and optionally `enter`
+    (what Enter does, for the key line) and `empty` (said when it has no rows).
+    Typing searches the tab's rows; `searches` {tab: text} starts with some
+    typed. Raises RuntimeError when it could not be shown, as `run` does."""
+    state = Picker([dict(tab, plain=True) for tab in tabs], tabs=True)
+    state.tab = max(0, min(start, len(tabs) - 1))
+    for tab, text in (searches or {}).items():
+        state.search[tab] = text
+    state = _drive(state, input, output)
+    if state.cancelled or state.chosen[state.tab] is None:
+        return None
+    return state.tab, state.chosen[state.tab]
 
 
 # OSC sequences, CSI sequences other than colour (`m`), other ESC sequences,

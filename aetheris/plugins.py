@@ -1,12 +1,14 @@
 """Plugins: Claude Code's installed plugins and local folders.
 
 A plugin is a directory with `.claude-plugin/plugin.json` and, by convention,
-`skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Two
-sources are read:
+`skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json` - or the
+paths its manifest names for them. Three sources are read:
 
 * Claude Code's `~/.claude/plugins/installed_plugins.json` (version 2), filtered
   by `enabledPlugins` in its settings files - only with `CLAUDE_COMPAT`, and
   never written;
+* plugins installed here from a marketplace or the directory (`marketplace`),
+  in `~/.aetheris/plugins/installed_plugins.json`;
 * folders added with `/plugin add`, kept in `~/.aetheris/plugins.json`.
 
 A plugin runs hooks and MCP servers, so nothing from one is used until the
@@ -34,7 +36,7 @@ class Plugin:
     name: str
     version: str
     root: str
-    source: str                 # "claude" | "local"
+    source: str                 # "claude" | "market" | "local"
     enabled: bool = True        # Claude Code's switch; a local plugin is always enabled
     problem: str = ""
     manifest: dict = field(default_factory=dict, repr=False)
@@ -102,16 +104,50 @@ def _marketplace_entry(key: str) -> tuple[dict, str]:
     return {}, ""
 
 
+COMPONENTS = ("commands", "agents", "skills")
+
+
+def _merged(manifest: dict, entry: dict) -> tuple[dict, str]:
+    """(the manifest Claude Code builds from plugin.json and the marketplace
+    entry, a problem or "").
+
+    No plugin.json: the entry is the manifest - how all of Claude Code's own
+    *-lsp plugins are built. With one, `strict` (the default) adds the entry's
+    commands, agents and skills to it; `strict: false` with components in both
+    is the conflict Claude Code refuses."""
+    if not entry:
+        return manifest, ""
+    if not manifest:
+        return dict(entry), ""
+    listed = [kind for kind in COMPONENTS if kind in entry]
+    if not listed:
+        return manifest, ""
+    if entry.get("strict") is False:
+        return manifest, ("both plugin.json and its marketplace entry list components "
+                          f"({', '.join(listed)}), which Claude Code refuses")
+    merged = dict(manifest)
+    for kind in listed:
+        merged[kind] = _as_list(manifest.get(kind)) + _as_list(entry[kind])
+    return merged, ""
+
+
+def _as_list(value) -> list:
+    return [] if value is None else list(value) if isinstance(value, list) else [value]
+
+
 def _build(name: str, root: str, source: str, enabled: bool, fallback: str = "",
-           key: str = "") -> Plugin:
+           key: str = "", entry: dict = None) -> Plugin:
     manifest = _manifest(root) if os.path.isdir(root) else {}
     manifest_file = ""
-    if not manifest and key and os.path.isdir(root):
-        # Claude Code: a plugin folder with no plugin.json has its marketplace
-        # entry as its manifest - how all of its own *-lsp plugins are built.
-        manifest, manifest_file = _marketplace_entry(key)
+    if entry is None and key and os.path.isdir(root):
+        entry, manifest_file = _marketplace_entry(key)
+    own = manifest
+    manifest, conflict = _merged(own, entry or {})
+    if manifest is own:
+        manifest_file = ""      # plugin.json alone says what the plugin is
     version = str(manifest.get("version") or fallback or "0")
     problem = "" if os.path.isdir(root) else f"{root} is not there"
+    problem = problem or conflict
     # Both are printed on the trust screen, and both come from the plugin.
     return Plugin(config.visible(str(name)), config.visible(version), root, source,
                   enabled, problem, manifest, manifest_file)
@@ -134,7 +170,12 @@ def _inputs() -> list[str]:
             os.path.join(home, ".claude", "settings.json"),
             os.path.abspath(os.path.join(".claude", "settings.json")),
             os.path.abspath(os.path.join(".claude", "settings.local.json")),
-            local_file()]
+            local_file(), marketplace_installed_file()]
+
+
+def marketplace_installed_file() -> str:
+    from aetheris import marketplace
+    return marketplace.installed_file()
 
 
 def discover() -> list[Plugin]:
@@ -172,6 +213,11 @@ def _discover() -> list[Plugin]:
                                     enabled.get(str(key), False), str(entry.get("version") or ""),
                                     str(key)))
                 break
+    from aetheris import marketplace
+    for key, record in marketplace.installed().items():
+        entry = record.get("entry") if isinstance(record.get("entry"), dict) else {}
+        found.append(_build(key.split("@")[0], record["installPath"], "market", True,
+                            str(record.get("version") or ""), key, entry))
     listed = _json(local_file()).get("local")
     for path in listed if isinstance(listed, list) else ():
         if isinstance(path, str):
@@ -262,16 +308,58 @@ def files(plugin: Plugin, kind: str) -> list[str]:
                     if os.path.realpath(default) != p]
 
 
+def components(plugin: Plugin, kind: str) -> tuple[list, list]:
+    """(where a plugin's skills, commands or agents are, what its manifest names
+    for them that is not used).
+
+    Claude Code's rules: `skills` adds folders to the default `skills/`;
+    `commands` and `agents` replace `commands/` and `agents/`. Every path starts
+    with ./ and stays inside the plugin's folder; a skills path is a folder of
+    skill folders or one skill folder, an agents path is an .md file, and a
+    commands path is either."""
+    default = os.path.join(plugin.root, CONVENTION[kind])
+    declared = plugin.manifest.get(kind)
+    if declared is None:
+        return ([default] if os.path.exists(default) else []), []
+    found = [default] if kind == "skills" and os.path.isdir(default) else []
+    if isinstance(declared, dict):
+        return found, [f"a {kind} table in the manifest (only paths are read)"]
+    skipped = []
+    root = os.path.realpath(plugin.root)
+    for item in _as_list(declared):
+        if not isinstance(item, str):
+            skipped.append(f"a {kind} entry that is not a path")
+            continue
+        if not item.startswith("./") and not (kind == "skills" and item == "."):
+            skipped.append(f"{item} ({kind} paths start with ./)")
+            continue
+        path = os.path.realpath(os.path.join(root, item))
+        if not _inside(path, root):
+            skipped.append(f"{item} (outside the plugin's folder)")
+        elif not os.path.exists(path):
+            skipped.append(f"{item} (not there)")
+        elif kind == "agents" and not (os.path.isfile(path) and path.lower().endswith(".md")):
+            skipped.append(f"{item} (an agents path is an .md file)")
+        elif kind == "skills" and not os.path.isdir(path):
+            skipped.append(f"{item} (a skills path is a folder)")
+        elif kind == "commands" and os.path.isfile(path) and not path.lower().endswith(".md"):
+            skipped.append(f"{item} (a command is an .md file)")
+        elif all(os.path.realpath(p) != path for p in found):
+            found.append(path)
+    return found, skipped
+
+
 def unsupported(plugin: Plugin) -> list[str]:
     """What the plugin's manifest declares that is not used here, to say so."""
-    return [text for kind in _DECLARED for text in _declared(plugin, kind)[1]]
+    return ([text for kind in _DECLARED for text in _declared(plugin, kind)[1]]
+            + [text for kind in COMPONENTS for text in components(plugin, kind)[1]])
 
 
 def contributes(plugin: Plugin) -> list[str]:
-    return [kind for kind, rel in CONVENTION.items()
+    return [kind for kind in CONVENTION
             if (bool(lsp_servers(plugin)[0]) if kind == "lsp" else
                 files(plugin, kind) if kind in _DECLARED else
-                os.path.exists(os.path.join(plugin.root, rel)))]
+                components(plugin, kind)[0])]
 
 
 # Claude Code's server config is a strict object: a key it does not know fails
@@ -351,10 +439,12 @@ def lsp_servers(plugin: Plugin) -> tuple[dict, list]:
 
 
 def contributions(kind: str) -> list[tuple[str, str]]:
-    """(source label, path) of what trusted plugins contribute, e.g. dirs("skills")."""
+    """(source label, path) of what trusted plugins contribute, e.g. dirs("skills").
+
+    A commands or agents path may be one .md file, and a skills path one skill's folder."""
     if kind in _DECLARED:
         return [(f"plugin:{p.name}", path) for p in active() for path in files(p, kind)]
-    return [(f"plugin:{p.name}", os.path.join(p.root, CONVENTION[kind])) for p in active()]
+    return [(f"plugin:{p.name}", path) for p in active() for path in components(p, kind)[0]]
 
 
 def root_of(path: str) -> str:

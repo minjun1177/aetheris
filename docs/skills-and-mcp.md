@@ -95,7 +95,9 @@ most serious first, and change nothing.
 
 ## Plugins
 
-A plugin is a folder with `.claude-plugin/plugin.json` (`name`, `version`) and, optionally, `skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Each of those is added after your own: skills, commands, agents, hooks and MCP servers work as if they were in the usual places. `hooks` and `mcpServers` in `plugin.json` may name more `.json` files inside the plugin's folder, read along with the default ones as Claude Code does; an inline object or an `.mcpb` bundle there is not read, and `/plugin` and the trust screen say so. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder in its hook commands and MCP configs. A plugin command whose name is already taken is called `/<plugin>:<command>`. A Claude Code plugin installed without a `plugin.json` - all of Claude Code's own `*-lsp` plugins - has its marketplace entry as its manifest, as in Claude Code; that `marketplace.json` is then protected from tools like the plugin's folder.
+A plugin is a folder with `.claude-plugin/plugin.json` (`name`, `version`) and, optionally, `skills/`, `commands/`, `agents/`, `hooks/hooks.json` and `.mcp.json`. Each of those is added after your own: skills, commands, agents, hooks and MCP servers work as if they were in the usual places. `hooks` and `mcpServers` in `plugin.json` may name more `.json` files inside the plugin's folder, read along with the default ones as Claude Code does; an inline object or an `.mcpb` bundle there is not read, and `/plugin` and the trust screen say so. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder in its hook commands and MCP configs. A plugin command whose name is already taken is called `/<plugin>:<command>`. A Claude Code plugin installed without a `plugin.json` - all of Claude Code's own `*-lsp` plugins - has its marketplace entry as its manifest, as in Claude Code; that `marketplace.json` is then protected from tools like the plugin's folder. With a `plugin.json`, the entry's `skills`, `commands` and `agents` are added to it, unless the entry says `"strict": false` - then components in both are a problem, as Claude Code refuses them.
+
+The manifest may name where its parts are, with Claude Code's rules: `skills` adds folders to `skills/` (each a folder of skill folders, or one skill's own folder); `commands` replaces `commands/` with `.md` files or folders of them; `agents` replaces `agents/` with `.md` files. Every path starts with `./` and stays inside the plugin's folder. A path that breaks a rule, or a `commands` table, is not used, and `/plugin` says why.
 
 ### Language servers
 
@@ -110,10 +112,41 @@ With `SANDBOX` on, a server runs in the sandbox, as the linter it stands in for 
 
 `requestTimeout` (default 60 s), `startupTimeout`, `restartOnCrash` (default on), `maxRestarts` (default 3) and `shutdownTimeout` work as in Claude Code, except that on quit a server without `shutdownTimeout` gets 5 seconds rather than 60. Two plugins claiming one extension: the first keeps it, and `/plugin` names the other as shadowed. `socket` transport is accepted and run over stdio, as Claude Code does.
 
-Two sources:
+Three sources:
 
+- **Installed here**: `/plugin install`, from a marketplace or the plugin directory (below), kept in `~/.aetheris/plugins/installed_plugins.json`.
 - **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. Aetheris never writes these files.
 - **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
+
+### Marketplaces
+
+A marketplace is Claude Code's catalog: a `.claude-plugin/marketplace.json` in a git repository, a folder, or one file at an https address.
+
+| Command | What it does |
+| :--- | :--- |
+| `/plugin marketplace add <source>` | `owner/repo[@ref]` (GitHub), a git URL (`#ref` for a branch, tag or sha), an https URL of a `marketplace.json`, or a folder |
+| `/plugin marketplace [list]` | The marketplaces added here, and with `CLAUDE_COMPAT` Claude Code's (read, never written) |
+| `/plugin marketplace update [name]` | Fetch it again (all of yours with no name) |
+| `/plugin marketplace remove <name>` | Forget it, and uninstall what came from it |
+| `/plugin search <text>` | Name, description and category in every marketplace, then the plugin directory |
+| `/plugin install <name>[@<marketplace>]` | Fetch and install it; the marketplace may be left out when only one lists it |
+| `/plugin update [name]` | Install a newer version, if the marketplace or directory has one |
+| `/plugin uninstall <name>` | Forget it and delete its copy (`/plugin remove` does the same) |
+
+At a terminal, `/plugin` on its own opens all of this as Claude Code's plugin screen does: **Discover** lists every plugin of every marketplace (`✓ installed` where it is), **Directory** the plugin directory below, **Installed** every plugin and its state, **Marketplaces** yours and Claude Code's with a row to add one, **Errors** everything that is not working - a plugin's problem, what its manifest names that is not used, a language server that is not valid, a marketplace that cannot be read, the directory. A directory that cannot be read is marked `!` on its tab, and its first row says why; Enter on it tries again. ←→ or Tab move between tabs and typing searches the one shown; Enter opens a row - its details, then Install, Update, Uninstall, Turn on/off, or for a marketplace Show its plugins, Update, Remove - and Esc closes. The commands above do the same from the prompt, a script or the remote.
+
+A plugin's `source` may be a `./path` in the marketplace (a bare name is looked for under `metadata.pluginRoot`), or `github`, `url` or `git-subdir` - a git repository, fetched at its pinned `sha` (else its `ref`) with only that commit and, for a sub-folder, only that part of the tree. `command` (it runs a program to make the plugin), `npm` and `archive` sources are not fetched, and `install` says so. Old names in `renames` lead to the new one.
+
+A copy goes to `~/.aetheris/plugins/cache/<marketplace>/<name>/<version>/`, without `.git` and without any link that leads out of it; the version is `plugin.json`'s, else the entry's, else the commit's first 12 characters, as in Claude Code. A plugin from a marketplace on this machine (a folder) is used where it is. Nothing of a plugin runs until you say yes: installing shows it and asks, and a new version is asked about again. Marketplace and plugin names are checked before they become folders, a `..` in any path is refused, and an Anthropic marketplace's name (`claude-plugins-official` and the others Claude Code keeps) is accepted only from `github.com/anthropics/`. git does the fetching, with the fetched repository's hooks off and no password prompt.
+
+### The plugin directory (unofficial)
+
+The list behind claude.ai/plugins - about seven thousand plugins and connectors - comes from `https://api.anthropic.com/api/directory/plugins`. **That is not a documented or public API**: it may change or stop working at any time. So the first `/plugin` screen, `/plugin search` or `/plugin install` that would use it warns you of that, and that what you search for goes to Anthropic, and asks `y`/`n`; the answer is kept in `~/.aetheris/plugins/directory.json`, and `/plugin directory on|off` changes it. Off, only your marketplaces are searched. The whole list is read a thousand at a time and kept for a day in `~/.aetheris/plugins/directory-cache.json`, so the Directory tab searches as you type; when the API fails, the kept copy is shown and says how old it is.
+
+Search results give each listing's name (`owner/repo` for most), kind, and who stands behind it: `anthropic`, `partner` or `community`, and whether it was reviewed - most community plugins were not. `/plugin install <name>` then:
+
+- a **plugin repository** is fetched at the commit the directory lists, and installed as `<name>@anthropic-plugin-directory` - shown and asked about like any other;
+- a **connector** (a remote MCP server) is added to `~/.aetheris/mcp.json` when it has one fixed `https` address; `/mcp login <name>` signs in. One whose address you supply is named, not guessed.
 
 **Claude Code's own skills and MCP servers** (`CLAUDE_COMPAT` on) are followed
 too: skills in `~/.claude/skills` and the project's `.claude/skills`, and

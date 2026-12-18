@@ -3939,7 +3939,7 @@ def _harness_controls() -> dict:
     vouched for. A tool writing one of them turns "may write a file" into "may
     run anything", and the approval prompt for a write said nothing of that.
     """
-    from aetheris import hooks as _hooks, plugins, trust
+    from aetheris import hooks as _hooks, marketplace, plugins, trust
     # Claude Code's user settings run their hooks here with no trust question.
     # The two plugin lists say which folders are plugins: one added there that
     # claims a trusted plugin's name would be loaded as that plugin.
@@ -3947,6 +3947,10 @@ def _harness_controls() -> dict:
     claude = [("hooks", os.path.join(home, ".claude", "settings.json")),
               ("plugin list", os.path.join(home, ".claude", "plugins", "installed_plugins.json")),
               ("plugin list", plugins.local_file()),
+              ("plugin list", plugins.marketplace_installed_file()),
+              ("plugin marketplaces", marketplace.known_file()),
+              ("plugin directory answer", marketplace.consent_file()),
+              ("plugin directory list", marketplace.directory_cache_file()),
               ("record of the .git entries made before the sandbox", git_ops._ledger_file())]
     found = {}
     for label, path in (("settings", config.SETTINGS_FILE),

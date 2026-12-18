@@ -70,7 +70,10 @@ def discover() -> tuple[dict, list]:
     found: dict = {}
     problems: list = []
     for source, folder in directories():
-        for path in sorted(glob.glob(os.path.join(glob.escape(folder), "*.md"))):
+        # A plugin's manifest names agent files one by one.
+        listed = [folder] if os.path.isfile(folder) else \
+            sorted(glob.glob(os.path.join(glob.escape(folder), "*.md")))
+        for path in listed:
             if source == "project" and not trust.is_trusted(path):
                 problems.append(f"{path} is not trusted, so it is not used")
                 continue

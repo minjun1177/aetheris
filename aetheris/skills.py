@@ -194,6 +194,13 @@ def scan(source: str, directory: str) -> list[dict]:
     """The skills one directory holds, in name order. Never raises."""
     if not os.path.isdir(directory):
         return []
+    single = os.path.join(directory, SKILL_FILENAME)
+    if source.startswith("plugin:") and os.path.isfile(single):
+        # A plugin's manifest may name one skill's own folder (Claude Code's
+        # `"skills": ["./my-skill"]`).
+        skill = _load_skill_file(single, source, os.path.basename(os.path.normpath(directory)),
+                                 directory, True)
+        return [skill] if skill else []
     try:
         entries = sorted(os.listdir(directory))
     except Exception:

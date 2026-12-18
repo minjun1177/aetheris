@@ -34,6 +34,24 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Plugin marketplaces and Claude's plugin directory.** `/plugin marketplace
+  add` takes a Claude Code marketplace - `owner/repo`, a git URL, a
+  `marketplace.json` address or a folder - and `/plugin search`, `install`,
+  `update` and `uninstall` work from it without Claude Code: `./path`,
+  `github`, `url` and `git-subdir` sources, fetched at their pinned commit,
+  which is 315 of the 316 plugins in `claude-plugins-official` (the other
+  runs a program to make itself, and is refused). The list behind
+  claude.ai/plugins is searched too, through an API that is not documented:
+  the first use says so and asks, and the answer is kept. Every plugin is
+  still shown and asked about before anything of it runs. At a terminal,
+  `/plugin` opens Claude Code's plugin screen - Discover, Directory,
+  Installed, Marketplaces and Errors tabs, searched as you type, Enter to install,
+  update, turn off or remove.
+- **Manifest component paths.** `skills`, `commands` and `agents` in
+  `plugin.json` or a marketplace entry are read with Claude Code's rules
+  (`skills` adds, the other two replace), and so is `strict`. Three plugins
+  in `claude-plugins-official` - `amd-skills`, `box`, `learn-with-coursera` -
+  name their skills only there, and gave nothing here before.
 - **Language servers from plugins.** A plugin that declares `lspServers`
   (Claude Code's format - `.lsp.json`, or inline in `plugin.json` as all of
   Claude Code's `*-lsp` plugins do) now works here as it does there, checked

@@ -1156,11 +1156,523 @@ def _print_plugin(plugin) -> None:
         print(_trust_row(label, value))
 
 
-def _plugin_command(rest: str) -> None:
-    """`/plugin`: list, add a folder, remove one, turn one on or off."""
+def _directory_allowed() -> bool:
+    """Whether the plugin directory may be read; asks once, and keeps the answer."""
+    from aetheris import marketplace
+    answer = marketplace.directory_consent()
+    if answer is not None:
+        return answer
+    print()
+    print(f"  {S.WARN}⚠  {S.BOLD}Claude's plugin directory (claude.ai/plugins){S.R}")
+    rows = [("address", marketplace.DIRECTORY_URL),
+            ("status", "unofficial - not a documented or public API"),
+            ("may", "change or stop working at any time, without notice"),
+            ("sends", "what you search for, to Anthropic"),
+            ("listings", "most are community plugins nobody has reviewed")]
+    for label, value in rows:
+        print(_trust_row(label, value))
+    print(f"  {S.MUTED}Each plugin you install from it is still shown and asked about "
+          f"before anything of it runs.{S.R}")
+    try:
+        reply = tui.ask_the_driver(
+            "Use the unofficial plugin directory API?", rows[:2],
+            [("y", "Use it"), ("n", "Do not use it")],
+            f"  {S.WARN}Use the plugin directory? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n"
+            f"{S.MUTED}] {S.WARN}›{S.R} ")
+    except KeyboardInterrupt:
+        print()
+        return False
+    accepted = (reply or "").strip().lower() in ("y", "yes")
+    try:
+        marketplace.set_directory_consent(accepted)
+    except marketplace.MarketError as error:
+        print(f"  {S.ERR}✗ {error}{S.R}")
+    print(f"  {S.OK}✓ plugin directory on{S.R}" if accepted else
+          f"  {S.MUTED}✗ plugin directory off{S.R}")
+    print(f"  {S.MUTED}/plugin directory on|off changes it.{S.R}")
+    return accepted
+
+
+def _trust_installed(record: dict) -> None:
+    """After an install: show the plugin and ask, as for a folder added by hand."""
     from aetheris import trust
+    path = os.path.realpath(record["installPath"])
+    mine = [p for p in plugins.discover()
+            if p.source == "market" and os.path.realpath(p.root) == path]
+    if mine and mine[0].problem:
+        print(f"  {S.ERR}✗ {mine[0].problem}{S.R}")
+    elif mine and trust.plugin_decision(mine[0].key) is None:
+        _ask_plugin(mine[0])
+    _reload_after_trust()
+
+
+def _market_command(argument: str) -> None:
+    """`/plugin marketplace [list | add <source> | update [name] | remove <name>]`."""
+    from aetheris import marketplace
+    verb, _, rest = argument.partition(" ")
+    verb, rest = verb.lower(), rest.strip()
+    if verb in ("", "list"):
+        found = marketplace.known()
+        print()
+        print(f"  {S.BOLD}{S.ACCENT}Plugin marketplaces{S.R}")
+        if not found:
+            print(f"  {S.GRAY}None. /plugin marketplace add owner/repo adds one.{S.R}")
+        for name, record in found.items():
+            count = len(marketplace.catalog(name).get("plugins") or [])
+            source = record.get("source") if isinstance(record.get("source"), dict) else {}
+            where = source.get("repo") or source.get("url") or source.get("path") or ""
+            print(f"  {S.WHITE}{config.visible(name)}{S.R}  {S.MUTED}{record['owner']}{S.R}  "
+                  f"{S.GRAY}{config.visible(str(where))} · {count} plugins{S.R}")
+        print()
+        return
+    try:
+        if verb == "add" and rest:
+            print(f"  {S.MUTED}fetching {config.visible(rest)}...{S.R}")
+            name = marketplace.add_marketplace(rest)
+            count = len(marketplace.catalog(name).get("plugins") or [])
+            print(f"  {S.OK}✓ added marketplace {name} ({count} plugins) - "
+                  f"/plugin search to look through it{S.R}\n")
+        elif verb == "update":
+            names = [rest] if rest else [n for n, r in marketplace.known().items()
+                                         if r["owner"] == "aetheris"]
+            for name in names:
+                print(f"  {S.OK}✓ {config.visible(marketplace.update_marketplace(name))}{S.R}")
+            print()
+        elif verb == "remove" and rest:
+            removed = marketplace.remove_marketplace(rest)
+            print(f"  {S.OK}✓ removed marketplace {rest}"
+                  + (f" and its plugins: {', '.join(removed)}" if removed else "") + f"{S.R}\n")
+            _reload_after_trust()
+        else:
+            print(f"  {S.ERR}✗ Usage: /plugin marketplace [list | add <owner/repo | git URL | "
+                  f"https URL | folder> | update [name] | remove <name>]{S.R}\n")
+    except marketplace.MarketError as error:
+        print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}\n")
+
+
+def _search_plugins(text: str) -> None:
+    """`/plugin search <text>`: the marketplaces, then the directory."""
+    from aetheris import marketplace
+    shown = 30
+    found = marketplace.search(text)
+    print()
+    print(f"  {S.BOLD}{S.ACCENT}Marketplaces{S.R}")
+    if not found:
+        print(f"  {S.GRAY}Nothing{' for ' + config.visible(text) if text else ''}."
+              f"{'' if marketplace.known() else ' /plugin marketplace add owner/repo adds one.'}{S.R}")
+    for market, item in found[:shown]:
+        description = " ".join(str(item.get("description") or "").split())[:72]
+        print(f"  {S.WHITE}{config.visible(item['name'])}@{config.visible(market)}{S.R}"
+              + (f"  {S.MUTED}{config.visible(str(item['category']))}{S.R}"
+                 if item.get("category") else ""))
+        if description:
+            print(f"    {S.GRAY}{config.visible(description)}{S.R}")
+    if len(found) > shown:
+        print(f"  {S.MUTED}...and {len(found) - shown} more; search for more words{S.R}")
+    if text and _directory_allowed():
+        print()
+        print(f"  {S.BOLD}{S.ACCENT}Plugin directory{S.R}  {S.MUTED}(unofficial API){S.R}")
+        try:
+            listings = marketplace.search_directory(text)
+        except marketplace.MarketError as error:
+            print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}")
+            listings = []
+        for listing in listings:
+            kind = marketplace.listing_kind(listing)
+            summary = " ".join(str(listing.get("summary") or "").split())[:72]
+            handle = listing.get("slug") or listing.get("name") or listing.get("id")
+            print(f"  {S.WHITE}{config.visible(str(handle))}{S.R}  {S.MUTED}{kind} · "
+                  f"{config.visible(marketplace.listing_label(listing))}{S.R}")
+            if summary:
+                print(f"    {S.GRAY}{config.visible(summary)}{S.R}")
+    print(f"  {S.MUTED}/plugin install <name>@<marketplace> or <directory name> installs one.{S.R}")
+    print()
+
+
+def _install_plugin(argument: str) -> None:
+    """`/plugin install <name>[@<marketplace>] | <directory name>`."""
+    from aetheris import marketplace
+    name, at, market = argument.partition("@")
+    try:
+        if not at:
+            markets = [m for m in marketplace.known() if marketplace.entry(name, m)]
+            if len(markets) > 1:
+                print(f"  {S.ERR}✗ {config.visible(name)} is in more than one marketplace: "
+                      + ", ".join(f"{name}@{m}" for m in markets) + f"{S.R}\n")
+                return
+            market = markets[0] if markets else ""
+        if market:
+            item = marketplace.entry(name, market)
+            if item:
+                print(f"  {S.MUTED}fetching {config.visible(item.get('name', name))}@"
+                      f"{config.visible(market)} from "
+                      f"{config.visible(marketplace.describe_source(item.get('source')))}...{S.R}")
+            record = marketplace.install(name, market)
+        elif not _directory_allowed():
+            print(f"  {S.ERR}✗ No marketplace lists {config.visible(name)}, and the plugin "
+                  f"directory is off (/plugin directory on).{S.R}\n")
+            return
+        else:
+            _install_listing(marketplace.directory_listing(name))
+            return
+    except marketplace.MarketError as error:
+        print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}\n")
+        return
+    print(f"  {S.OK}✓ installed {config.visible(record['entry']['name'])} "
+          f"{config.visible(record['version'])}{S.R}")
+    _trust_installed(record)
+    print()
+
+
+def _install_listing(listing: dict) -> None:
+    """Install one directory listing: a plugin repository, or a connector's MCP server."""
+    from aetheris import marketplace
+    name = str(listing.get("slug") or listing.get("name") or "")
+    try:
+        kind = marketplace.listing_kind(listing)
+        label = config.visible(str(listing.get("name") or name))
+        print(f"  {S.MUTED}{label} · {kind} · "
+              f"{config.visible(marketplace.listing_label(listing))}{S.R}")
+        if kind == "connector":
+            servers, problems = marketplace.connector_servers(listing)
+            for problem in problems:
+                print(f"  {S.WARN}{config.visible(problem)}{S.R}")
+            added = marketplace.add_connector(servers)
+            for server in added:
+                print(f"  {S.OK}✓ MCP server {config.visible(server)} → "
+                      f"{config.visible(servers[server]['url'])}{S.R}")
+            if servers and not added:
+                print(f"  {S.WARN}{', '.join(servers)} already in "
+                      f"{mcp_client.USER_CONFIG_FILE}{S.R}")
+            if added:
+                print(f"  {S.MUTED}/mcp login <name> signs in where it asks.{S.R}")
+                mcp_client.load_servers(force=True)
+            print()
+            return
+        if kind != "repository":
+            print(f"  {S.ERR}✗ {label} has nothing Aetheris can install "
+                  f"(it is not a plugin repository or an MCP server).{S.R}\n")
+            return
+        repository = listing["source"]["repository"]
+        print(f"  {S.MUTED}fetching {config.visible(str(repository.get('url')))}"
+              f"{' (' + config.visible(str(repository['path'])) + ')' if repository.get('path') else ''}"
+              f"...{S.R}")
+        record = marketplace.install_listing(listing)
+    except marketplace.MarketError as error:
+        print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}\n")
+        return
+    print(f"  {S.OK}✓ installed {config.visible(record['entry']['name'])} "
+          f"{config.visible(record['version'])}{S.R}")
+    _trust_installed(record)
+    print()
+
+
+def _menu(question: str, labels: list) -> int | None:
+    """One choice from a short list of actions; None on Esc."""
+    from aetheris import picker
+    try:
+        with config.speaking(), tui.hearing_ctrl_c():
+            return picker.browse(question, labels, enter="does it")
+    except (RuntimeError, KeyboardInterrupt):
+        return None
+
+
+def _detail_rows(rows: list) -> None:
+    for label, value in _visible_rows([(k, v) for k, v in rows if v]):
+        print(_trust_row(label, value))
+
+
+def _discover_rows() -> list:
+    """(label, description, action) of every marketplace plugin."""
+    from aetheris import marketplace
+    have = set(marketplace.installed())
+    if config.CLAUDE_COMPAT:        # Claude Code's installs, by the same name@market
+        table = plugins._json(os.path.join(os.path.expanduser("~"), ".claude", "plugins",
+                                           "installed_plugins.json")).get("plugins")
+        have |= set(table) if isinstance(table, dict) else set()
+    rows = []
+    for market, item in marketplace.search(""):
+        key = f"{item['name']}@{market}"
+        description = " ".join(str(item.get("description") or "").split())[:110]
+
+        def act(item=item, market=market, key=key):
+            print(f"  {S.BOLD}{config.visible(key)}{S.R}")
+            _detail_rows([("about", " ".join(str(item.get("description") or "").split())),
+                          ("category", str(item.get("category") or "")),
+                          ("from", marketplace.describe_source(item.get("source"))),
+                          ("homepage", str(item.get("homepage") or ""))])
+            mine = key in marketplace.installed()
+            labels = ["Update", "Uninstall", "Back"] if mine else ["Install", "Back"]
+            chosen = _menu(f"{key}{' (installed)' if mine else ''}", labels)
+            picked = labels[chosen] if chosen is not None else "Back"
+            if picked == "Install":
+                _install_plugin(key)
+            elif picked in ("Update", "Uninstall"):
+                _plugin_command(f"{picked.lower()} {key}")
+        rows.append((key + ("  ✓ installed" if key in have else ""), description, act))
+    return rows
+
+
+def _directory_rows(go_to: dict, refresh: bool = False) -> tuple:
+    """((label, description, action) of every directory listing, what went wrong or "").
+
+    What went wrong is the tab's first row - Enter tries again - and an Errors row."""
+    from aetheris import marketplace
+    if marketplace.directory_consent() is not True:
+        def turn_on():
+            try:
+                os.remove(marketplace.consent_file())   # undecided again, so it is asked
+            except OSError:
+                pass
+            _directory_allowed()
+        return [("Use Claude's plugin directory", "an unofficial API - Enter shows what that "
+                 "means and asks", turn_on)], ""
+    print(f"  {S.MUTED}reading the plugin directory...{S.R}")
+
+    def again():
+        print(f"  {S.ERR}✗ {config.visible(problem)}{S.R}")
+        if _menu("The plugin directory", ["Try again", "Back"]) == 0:
+            go_to["refresh"] = True
+    try:
+        listings, problem = marketplace.directory_all(refresh=refresh)
+    except marketplace.MarketError as error:
+        listings, problem = [], str(error)
+    rows = [("✗ " + ("Could not be read" if not listings else "Showing an older copy"),
+             problem[:110], again)] if problem else []
+    for listing in listings:
+        handle = str(listing.get("slug") or listing.get("name") or listing.get("id") or "")
+        kind = marketplace.listing_kind(listing)
+        summary = " ".join(str(listing.get("summary") or "").split())[:90]
+
+        def act(listing=listing, handle=handle):
+            print(f"  {S.BOLD}{config.visible(str(listing.get('name') or handle))}{S.R}")
+            repository = (listing.get("source") or {}).get("repository") or {}
+            _detail_rows([("about", " ".join(str(listing.get("summary") or "").split())),
+                          ("kind", marketplace.listing_kind(listing)),
+                          ("trust", marketplace.listing_label(listing)),
+                          ("from", str(repository.get("url") or "")),
+                          ("commit", str(repository.get("reviewed_commit") or "")[:12])])
+            if _menu(f"{handle} (from the unofficial directory)", ["Install", "Back"]) == 0:
+                _install_listing(listing)
+        rows.append((handle, f"{kind} · {marketplace.listing_label(listing)} · {summary}", act))
+    return rows, problem
+
+
+def _error_rows(directory_problem: str) -> list:
+    """(label, description, action) of everything about plugins that is not working:
+    a plugin's problem, what its manifest names that is not used, a language
+    server that is not valid, a marketplace that cannot be read, the directory."""
+    from aetheris import marketplace
+    rows = []
+
+    def show(title: str, text: str, plugin=None):
+        def act():
+            if plugin is not None:
+                _print_plugin(plugin)
+            else:
+                print(f"  {S.BOLD}{config.visible(title)}{S.R}")
+                print(f"  {S.ERR}✗ {config.visible(text)}{S.R}")
+        return act
+    for plugin in plugins.discover():
+        found = ([plugin.problem] if plugin.problem else []) + \
+            [f"not used: {text}" for text in plugins.unsupported(plugin)]
+        if not plugin.problem:
+            found += plugins.lsp_servers(plugin)[1]
+        for text in found:
+            rows.append((f"✗ {plugin.name}", config.visible(text)[:110],
+                         show(plugin.name, text, plugin)))
+    for name, record in marketplace.known().items():
+        if not marketplace.catalog(name).get("plugins"):
+            text = (f"its marketplace.json cannot be read at "
+                    f"{record.get('installLocation') or 'an unknown place'}")
+            rows.append((f"✗ marketplace {name}", text[:110], show(f"marketplace {name}", text)))
+    if directory_problem:
+        rows.append(("✗ plugin directory", directory_problem[:110],
+                     show("plugin directory", directory_problem)))
+    return rows
+
+
+def _installed_rows() -> list:
+    from aetheris import marketplace
+    rows = []
+    for plugin in plugins.discover():
+        state = plugins.state(plugin)
+        detail = plugin.problem or ", ".join(plugins.contributes(plugin)) or "nothing"
+
+        def act(plugin=plugin, state=state):
+            _print_plugin(plugin)
+            labels = ["Turn off" if state == "on" else "Turn on"]
+            if plugin.source == "market":
+                labels += ["Update", "Uninstall"]
+            elif plugin.source == "local":
+                labels += ["Remove"]
+            labels.append("Back")
+            chosen = _menu(f"{plugin.name} {plugin.version}", labels)
+            picked = labels[chosen] if chosen is not None else "Back"
+            key = next((k for k in marketplace.installed()
+                        if k.partition("@")[0] == plugin.name), plugin.name)
+            verbs = {"Turn off": f"disable {plugin.name}", "Turn on": f"enable {plugin.name}",
+                     "Update": f"update {key}", "Uninstall": f"uninstall {key}",
+                     "Remove": f"remove {plugin.name}"}
+            if picked in verbs:
+                _plugin_command(verbs[picked])
+        rows.append((f"{plugin.name} {plugin.version}  {state}",
+                     f"{plugin.source} · {detail}", act))
+    return rows
+
+
+def _marketplace_rows(go_to: dict) -> list:
+    from aetheris import marketplace
+
+    def add():
+        text = tui.ask_the_driver(
+            "Add a plugin marketplace", [],
+            [], f"  {S.INFO}›{S.R} {S.MUTED}owner/repo, a git URL, an https URL of a "
+            f"marketplace.json, or a folder (blank: none){S.R} ", free_text=True)
+        if text and text.strip():
+            _market_command(f"add {text.strip()}")
+    rows = [("+ Add a marketplace", "owner/repo, a git URL, a marketplace.json URL, or a folder",
+             add)]
+    for name, record in marketplace.known().items():
+        count = len(marketplace.catalog(name).get("plugins") or [])
+        source = record.get("source") if isinstance(record.get("source"), dict) else {}
+        where = str(source.get("repo") or source.get("url") or source.get("path") or "")
+
+        def act(name=name, record=record):
+            labels = ["Show its plugins"]
+            if record["owner"] == "aetheris":
+                labels += ["Update", "Remove"]
+            labels.append("Back")
+            chosen = _menu(f"{name} ({'Claude Code' if record['owner'] == 'claude' else 'yours'})",
+                           labels)
+            picked = labels[chosen] if chosen is not None else "Back"
+            if picked == "Show its plugins":
+                go_to.update(tab=0, search=f"@{name}")
+            elif picked in ("Update", "Remove"):
+                _market_command(f"{picked.lower()} {name}")
+        rows.append((f"{name}  {count} plugins",
+                     f"{'Claude Code' if record['owner'] == 'claude' else 'added here'} · {where}",
+                     act))
+    return rows
+
+
+def _plugin_browser() -> bool:
+    """`/plugin` at a terminal, as Claude Code's: Discover, Directory, Installed,
+    Marketplaces and Errors tabs. Enter opens a row and offers what can be done with it; Esc
+    closes. False when no list could be shown (the caller prints one instead)."""
+    from aetheris import marketplace, picker
+    if marketplace.directory_consent() is None:
+        _directory_allowed()        # asked once, before the first look
+    go_to = {"tab": 0, "search": ""}
+    directory = None
+    while True:
+        refresh = go_to.pop("refresh", False)
+        if directory is None or refresh or marketplace.directory_consent() is not True:
+            directory, problem = _directory_rows(go_to, refresh)
+        listed = len(directory) - (1 if problem else 0)
+        tabs = [("Discover", "", "Plugins in your marketplaces", _discover_rows(),
+                 "No marketplace yet - add one in Marketplaces"),
+                ("Directory", f"{listed}{' !' if problem else ''}",
+                 "Claude's plugin directory (unofficial API)", directory, ""),
+                ("Installed", "", "Plugins here, Claude Code's and your folders",
+                 _installed_rows(), "No plugins yet"),
+                ("Marketplaces", "", "Where plugins come from", _marketplace_rows(go_to), ""),
+                ("Errors", "", "What is not working, and why", _error_rows(problem),
+                 "Nothing is wrong")]
+        counts = {"Discover": len(tabs[0][3]), "Installed": len(tabs[2][3]),
+                  "Marketplaces": len(tabs[3][3]) - 1, "Errors": len(tabs[4][3])}
+        shown = [{"header": f"{header} ({counts.get(header, count)})", "question": question,
+                  "options": [{"label": label, "description": about}
+                              for label, about, _ in rows],
+                  "enter": "opens it", "empty": empty}
+                 for header, count, question, rows, empty in tabs]
+        tabs = [(header, question, rows, empty) for header, _, question, rows, empty in tabs]
+        start, search = go_to["tab"], go_to["search"]
+        go_to.update(search="")
+        try:
+            with config.speaking(), tui.hearing_ctrl_c():
+                picked = picker.browse_tabs(shown, start, searches={start: search} if search else None)
+        except RuntimeError:
+            return False
+        except KeyboardInterrupt:
+            picked = None
+        if picked is None:
+            print(f"  {S.MUTED}/plugin - closed{S.R}\n")
+            return True
+        tab, row = picked
+        go_to["tab"] = tab
+        print()
+        tabs[tab][2][row][2]()
+        print()
+
+
+def _installed_keys(argument: str) -> list:
+    from aetheris import marketplace
+    keys = list(marketplace.installed())
+    return [k for k in keys if argument in (k, k.partition("@")[0])] if argument else keys
+
+
+def _plugin_command(rest: str) -> None:
+    """`/plugin`: list, add a folder, remove one, turn one on or off; marketplaces,
+    search, install, update and the directory."""
+    from aetheris import trust
+    from aetheris import marketplace
     verb, _, argument = rest.strip().partition(" ")
     verb, argument = verb.lower(), argument.strip()
+    if verb in ("marketplace", "marketplaces", "market"):
+        _market_command(argument)
+        return
+    if verb in ("search", "find", "browse"):
+        _search_plugins(argument)
+        return
+    if verb == "install" and argument:
+        _install_plugin(argument)
+        return
+    if verb in ("uninstall", "update"):
+        keys = _installed_keys(argument)
+        if not keys:
+            print(f"  {S.ERR}✗ Nothing installed from a marketplace"
+                  f"{' is called ' + config.visible(argument) if argument else ''}.{S.R}\n")
+            return
+        if verb == "uninstall" and (not argument or len(keys) > 1):
+            print(f"  {S.ERR}✗ Name one: {', '.join(keys)}{S.R}\n")
+            return
+        for key in keys:
+            try:
+                if verb == "uninstall":
+                    marketplace.uninstall(key)
+                    print(f"  {S.OK}✓ uninstalled {key}{S.R}")
+                else:
+                    print(f"  {S.MUTED}checking {key}...{S.R}")
+                    print(f"  {S.OK}✓ {config.visible(marketplace.update(key))}{S.R}")
+            except marketplace.MarketError as error:
+                print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}")
+        if verb == "update":
+            for plugin in plugins.discover():
+                if plugin.source == "market" and trust.plugin_decision(plugin.key) is None \
+                        and not plugin.problem:
+                    _ask_plugin(plugin)     # a new version is asked about again
+        _reload_after_trust()
+        print()
+        return
+    if verb == "directory":
+        if argument.lower() in ("on", "off"):
+            try:
+                marketplace.set_directory_consent(argument.lower() == "on")
+                print(f"  {S.OK}✓ plugin directory {argument.lower()}{S.R}\n")
+            except marketplace.MarketError as error:
+                print(f"  {S.ERR}✗ {error}{S.R}\n")
+            return
+        answer = marketplace.directory_consent()
+        if answer is None:
+            _directory_allowed()
+        else:
+            print(f"  plugin directory {'on' if answer else 'off'} {S.MUTED}(unofficial API: "
+                  f"{marketplace.DIRECTORY_URL}) - /plugin directory on|off{S.R}")
+        print()
+        return
+    if verb == "" and tools._can_pick() and _plugin_browser():
+        return
     if verb in ("", "list"):
         _listing(_list_plugins, "Plugins",
                  [(f"{p.name} {p.version}  {plugins.state(p)}",
@@ -1184,6 +1696,10 @@ def _plugin_command(rest: str) -> None:
     if verb in ("remove", "enable", "disable") and argument:
         if not mine:
             print(f"  {S.ERR}✗ No plugin called {argument}. /plugin lists them.{S.R}\n")
+        elif verb == "remove" and mine[0].source == "market":
+            for key in _installed_keys(argument):
+                marketplace.uninstall(key)
+                print(f"  {S.OK}✓ uninstalled {key}{S.R}")
         elif verb == "remove":
             if mine[0].source != "local":
                 print(f"  {S.WARN}{argument} belongs to Claude Code: remove it there. "
@@ -1201,7 +1717,8 @@ def _plugin_command(rest: str) -> None:
         _reload_after_trust()
         return
     print(f"  {S.ERR}✗ Usage: /plugin [add <dir> | remove <name> | enable <name> | "
-          f"disable <name>]{S.R}\n")
+          f"disable <name> | search <text> | install <name>[@market] | uninstall <name> | "
+          f"update [name] | marketplace ... | directory [on|off]]{S.R}\n")
 
 
 def _mcp_switch_server(chat, enable: bool, names: list) -> None:

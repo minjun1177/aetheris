@@ -190,6 +190,45 @@ check("v again hides them", "tail-end" not in "".join(lines(picker.render(p, 60,
 p = pressed(detailed, "v")
 check("a row without details has nothing to open", p.expanded == set(), p.expanded)
 
+print("\n--- tabs to look through (/plugin) ---")
+
+
+def tabs_state(*keys):
+    state = picker.Picker([dict(question("One", ("alpha", "beta", "gamma")), plain=True),
+                           dict(question("Two", ("delta", "epsilon")), plain=True)], tabs=True)
+    for key in keys:
+        state.press(key)
+    return state
+
+
+p = tabs_state("down", "enter")
+check("Enter picks the row and ends it", p.done and not p.cancelled and p.chosen[0] == 1)
+p = tabs_state("e", "t", "enter")
+check("typing searches the tab; Enter picks what is left, by its place in the list",
+      p.visible() == [1] and p.chosen[0] == 1, str(p.visible()))
+p = tabs_state("b", "backspace")
+check("Backspace takes a letter back", p.search[0] == "" and p.rows() == 3)
+p = tabs_state("2")
+check("a digit is searched for, not a row number", p.search[0] == "2" and not p.done)
+p = tabs_state("down", "right")
+check("→ moves to the next tab, at its top", p.tab == 1 and p.cursor == 0 and not p.done)
+p = tabs_state("left")
+check("← from the first tab wraps to the last; there is no Submit tab",
+      p.tab == 1 and not p.on_submit)
+p = tabs_state("z", "z", "enter")
+check("Enter with nothing left does nothing", not p.done)
+p = tabs_state("escape")
+check("Esc closes", p.done and p.cancelled)
+shown = lines(picker.render(tabs_state("e"), 80, 40))
+check("the tab line names the tabs, with no checkboxes or Submit",
+      "One" in shown[0] and "Two" in shown[0] and "Submit" not in shown[0] and "☐" not in shown[0],
+      shown[0])
+check("the search line shows what was typed", any(line.startswith("  Search: e") for line in shown))
+check("only matching rows are drawn",
+      any("beta" in line for line in shown) and not any("alpha" in line for line in shown))
+empty = lines(picker.render(tabs_state("q", "q"), 80, 40))
+check("an empty result says so", any("Nothing here matches" in line for line in empty))
+
 print("\n--- the run, through a pipe ---")
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402

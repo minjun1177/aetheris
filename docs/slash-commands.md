@@ -78,9 +78,14 @@ More commands:
 | `/perms deny <rule>` | Add a deny rule |
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
-| `/plugin` | (`/plugins` too) List plugins (Claude Code's installed ones and your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
+| `/plugin` | (`/plugins` too) At a terminal, Claude Code's plugin screen: **Discover** (your marketplaces' plugins), **Directory** (Claude's plugin directory), **Installed**, **Marketplaces** and **Errors** tabs - ←→ or Tab between them, type to search, Enter opens a row and offers what can be done with it (install, turn on or off, update, uninstall; add, update or remove a marketplace). Elsewhere, the list of plugins (installed here, Claude Code's, your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |
 | `/plugin add <dir>` | Use a plugin folder; kept in `~/.aetheris/plugins.json`. Asks once before anything of it runs |
-| `/plugin remove <name>` | Stop using a plugin folder you added (Claude Code's own are never touched) |
+| `/plugin remove <name>` | Stop using a plugin folder you added, or uninstall one installed here (Claude Code's own are never touched) |
+| `/plugin search <text>` | Find plugins in your marketplaces and, once you allow it, Claude's plugin directory. See [Marketplaces](skills-and-mcp.md#marketplaces) |
+| `/plugin install <name>[@<marketplace>]` | Install a plugin from a marketplace, or a directory listing by name; asks before anything of it runs |
+| `/plugin update [name]`, `/plugin uninstall <name>` | Newer versions of the plugins installed here; remove one |
+| `/plugin marketplace [list \| add <source> \| update [name] \| remove <name>]` | Marketplaces: `owner/repo`, a git URL, a `marketplace.json` URL or a folder |
+| `/plugin directory [on\|off]` | Whether Claude's plugin directory is used - an unofficial API, asked about once |
 | `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris |
 | `/agents` | Show the other harnesses running in this project, what they hold, and what has been said |
 | `/agents defined` | List the sub-agents defined by agent files (`.claude/agents`, `.aetheris/agents`) |

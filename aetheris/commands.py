@@ -59,14 +59,22 @@ def _read(path: str) -> tuple:
 _cache: dict = {"key": None, "value": ({}, [])}
 
 
+def _files(directory: str) -> list:
+    """(file name, path) of the .md files a directory holds; a plugin may name
+    one command file instead of a folder. Raises OSError for neither."""
+    if os.path.isfile(directory):
+        return [(os.path.basename(directory), directory)]
+    return [(name, os.path.join(directory, name)) for name in sorted(os.listdir(directory))]
+
+
 def _fingerprint(reserved) -> tuple:
     seen = []
     for _, directory in directories():
         try:
-            for entry in sorted(os.scandir(directory), key=lambda e: e.name):
-                if entry.name.lower().endswith(".md"):
-                    stat = entry.stat()
-                    seen.append((entry.path, stat.st_mtime_ns, stat.st_size))
+            for name, path in _files(directory):
+                if name.lower().endswith(".md"):
+                    stat = os.stat(path)
+                    seen.append((path, stat.st_mtime_ns, stat.st_size))
         except OSError:
             continue
     from aetheris import skills
@@ -94,15 +102,14 @@ def _scan(reserved) -> tuple:
     found, problems = {}, []
     for source, directory in directories():
         try:
-            names = sorted(os.listdir(directory))
+            names = _files(directory)
         except OSError:
             continue
-        for filename in names:
+        for filename, path in names:
             stem, extension = os.path.splitext(filename)
             if extension.lower() != ".md":
                 continue
             name = stem.lower()
-            path = os.path.join(directory, filename)
             if not os.path.isfile(path):
                 continue
             if not _NAME.match(name):
