@@ -360,6 +360,24 @@ check("and so does disable", "Name one" in out and trust.plugin_decision(far_acm
 trust.remember_plugin(far_acme.key, True)
 _, out = quiet(app._plugin_command, "disable far@acme")
 check("name@market names one", trust.plugin_decision(far_acme.key) is False, out[-200:])
+far_both = [p for p in plugins.discover() if p.name == "far"]
+for plugin in far_both:
+    trust.remember_plugin(plugin.key, True)
+real_menu = app._menu
+app._menu = lambda question, labels: labels.index("Turn off")
+for label, _, act in app._installed_rows():
+    if label.startswith("far "):
+        quiet(act)
+app._menu = real_menu
+check("the Installed tab turns off the plugin of its row, though the name is shared",
+      len(far_both) == 2 and all(trust.plugin_decision(p.key) is False for p in far_both),
+      str([trust.plugin_decision(p.key) for p in far_both]))
+real_forget = trust.forget_plugins
+trust.forget_plugins = lambda keys: "trusted-configs.json could not be written (test)"
+check("an answer that cannot be forgotten stops the uninstall",
+      fails(marketplace.uninstall, "far@acme", contains="would still apply")
+      and "far@acme" in marketplace.installed())
+trust.forget_plugins = real_forget
 marketplace._record("far@other", None)
 removed = marketplace.remove_marketplace("acme")
 check("removing the marketplace uninstalls its plugins",

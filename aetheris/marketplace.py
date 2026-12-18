@@ -577,8 +577,8 @@ def _place(key: str, item: dict, root: str, sha: str, extra: dict) -> dict:
         # from another commit. Replacing it would also run new code under a
         # "yes" given to the old - trust is by name, version and folder.
         return dict(old, kept=True)
-    _copy_plugin(root, destination)
     _forget_trust(destination)      # new files here: no earlier "yes" carries over
+    _copy_plugin(root, destination)
     if old and old.get("installPath") != destination and _below(old["installPath"], _root("cache")):
         _remove(old["installPath"])
     record = {"installPath": destination, "version": version, "gitCommitSha": sha,
@@ -670,10 +670,10 @@ def uninstall(key: str) -> bool:
     record = installed().get(key)
     if not record:
         return False
-    _record(key, None)
     path = record.get("installPath", "")
+    _forget_trust(path)             # first: if it cannot be, nothing is uninstalled
+    _record(key, None)
     if _below(path, _root("cache")):
-        _forget_trust(path)
         _remove(path)
     return True
 
@@ -686,8 +686,9 @@ def _forget_trust(folder: str) -> None:
     from aetheris import trust
     suffix = "@" + os.path.normcase(os.path.realpath(folder))
     stale = [k for k in trust.plugin_decisions() if k.startswith("plugin:") and k.endswith(suffix)]
-    if stale:
-        trust.forget_plugins(stale)
+    problem = trust.forget_plugins(stale) if stale else ""
+    if problem:
+        raise MarketError(f"{problem}; the answer given for {folder} would still apply")
 
 
 def update(key: str) -> str:

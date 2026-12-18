@@ -166,7 +166,7 @@ is kept: `/skills enable <name>` or `/mcp enable <name>` changes it later, and
 one you were using, start-up says so once in a line, and it is gone here too.
 
 A plugin runs hooks and starts MCP servers, so **nothing of it is used until you say yes**. The first time one is seen, or its version or folder changes, Aetheris shows its hook commands and MCP servers and asks once - one
-checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. Since 1.4 the folder is part of what is remembered, so a plugin trusted under 1.3 is asked about once more; one you refused stays refused. `/plugin enable|disable <name>` changes it later; when two plugins share a name, name one installed here as `<name>@<market>`. Uninstalling one forgets its answer, so installing it again asks again. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
+checklist row each, beside any project file still to be trusted; the answer is kept in `trusted-configs.json`. Since 1.4 the folder is part of what is remembered, so a plugin trusted under 1.3 is asked about once more; one you refused stays refused. `/plugin enable|disable <name>` changes it later; when two plugins share a name, name one installed here as `<name>@<market>`, or choose it in `/plugin`'s Installed tab. Uninstalling one forgets its answer, so installing it again asks again. A plugin whose folder has gone is skipped quietly; `/plugin` and `/doctor` list it as a problem.
 
 ## MCP Servers
 

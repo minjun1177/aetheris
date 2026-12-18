@@ -1546,10 +1546,11 @@ def _installed_rows() -> list:
             key = next((k for k, r in marketplace.installed().items()
                         if os.path.realpath(r["installPath"]) == os.path.realpath(plugin.root)),
                        plugin.name)
-            verbs = {"Turn off": f"disable {plugin.name}", "Turn on": f"enable {plugin.name}",
-                     "Update": f"update {key}", "Uninstall": f"uninstall {key}",
+            verbs = {"Update": f"update {key}", "Uninstall": f"uninstall {key}",
                      "Remove": f"remove {plugin.name}"}
-            if picked in verbs:
+            if picked in ("Turn off", "Turn on"):
+                _switch_plugin(plugin, picked == "Turn on")     # this one, whatever its name
+            elif picked in verbs:
                 _plugin_command(verbs[picked])
         rows.append((f"{plugin.name} {plugin.version}  {state}",
                      f"{plugin.source} · {detail}", act))
@@ -1645,6 +1646,19 @@ def _installed_keys(argument: str) -> list:
     from aetheris import marketplace
     keys = list(marketplace.installed())
     return [k for k in keys if argument in (k, k.partition("@")[0])] if argument else keys
+
+
+def _switch_plugin(plugin, on: bool) -> None:
+    """Turn one plugin on or off in Aetheris."""
+    from aetheris import trust
+    if not plugin.enabled and on:
+        print(f"  {S.WARN}{plugin.name} is disabled in Claude Code; enable it there first.{S.R}\n")
+    elif on and trust.plugin_decision(plugin.key) is None:
+        _ask_plugin(plugin)         # never asked: show its hooks and MCP servers first
+    else:
+        trust.remember_plugin(plugin.key, on)
+        print(f"  {S.OK}✓ {plugin.name} {'on' if on else 'off'}{S.R}")
+    _reload_after_trust()
 
 
 def _named_plugins(argument: str) -> tuple:
@@ -1758,15 +1772,19 @@ def _plugin_command(rest: str) -> None:
             print(f"  {S.ERR}✗ No plugin called {argument}. /plugin lists them.{S.R}\n")
         elif len(mine) > 1:
             print(f"  {S.ERR}✗ More than one plugin is called {argument}: "
-                  f"{', '.join(labels)}. Name one as <name>@<market>.{S.R}\n")
+                  f"{', '.join(labels)}. Name one installed here as <name>@<market>, "
+                  f"or choose it in /plugin's Installed tab.{S.R}\n")
             return
         elif verb == "remove" and mine[0].source == "market":
             path = os.path.realpath(mine[0].root)
             keys = [k for k, r in marketplace.installed().items()
                     if os.path.realpath(r["installPath"]) == path]
             for key in keys:
-                marketplace.uninstall(key)
-                print(f"  {S.OK}✓ uninstalled {key}{S.R}")
+                try:
+                    marketplace.uninstall(key)
+                    print(f"  {S.OK}✓ uninstalled {key}{S.R}")
+                except marketplace.MarketError as error:
+                    print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}")
         elif verb == "remove":
             if mine[0].source != "local":
                 print(f"  {S.WARN}{argument} belongs to Claude Code: remove it there. "
@@ -1774,13 +1792,9 @@ def _plugin_command(rest: str) -> None:
             else:
                 plugins.remove_local(argument)
                 print(f"  {S.OK}✓ removed {argument}{S.R}")
-        elif not mine[0].enabled and verb == "enable":
-            print(f"  {S.WARN}{argument} is disabled in Claude Code; enable it there first.{S.R}\n")
-        elif verb == "enable" and trust.plugin_decision(mine[0].key) is None:
-            _ask_plugin(mine[0])        # never asked: show its hooks and MCP servers first
         else:
-            trust.remember_plugin(mine[0].key, verb == "enable")
-            print(f"  {S.OK}✓ {argument} {'on' if verb == 'enable' else 'off'}{S.R}")
+            _switch_plugin(mine[0], verb == "enable")
+            return
         _reload_after_trust()
         return
     print(f"  {S.ERR}✗ Usage: /plugin [add <dir> | remove <name> | enable <name> | "
