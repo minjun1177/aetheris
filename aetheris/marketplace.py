@@ -439,9 +439,17 @@ def remove_marketplace(name: str) -> list:
         if name in known():
             raise MarketError(f"{name} belongs to Claude Code: remove it there")
         raise MarketError(f"no marketplace called {name}")
-    removed = [key for key in installed() if key.partition("@")[2] == name]
-    for key in removed:
-        uninstall(key)
+    removed, failed = [], []
+    for key in [key for key in installed() if key.partition("@")[2] == name]:
+        try:
+            uninstall(key)
+            removed.append(key)
+        except MarketError as error:
+            failed.append(f"{key} ({error})")
+    if failed:
+        # Kept, so that removing it again finishes the job once the cause is fixed.
+        raise MarketError(f"{name} is kept: could not uninstall {'; '.join(failed)}"
+                          + (f" - uninstalled {', '.join(removed)}" if removed else ""))
     record = mine.pop(name)
     _save(known_file(), mine)
     location = str(record.get("installLocation", "")) if isinstance(record, dict) else ""

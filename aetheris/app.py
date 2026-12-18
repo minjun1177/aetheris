@@ -1245,10 +1245,12 @@ def _market_command(argument: str) -> None:
                 print(f"  {S.OK}✓ {config.visible(marketplace.update_marketplace(name))}{S.R}")
             print()
         elif verb == "remove" and rest:
-            removed = marketplace.remove_marketplace(rest)
+            try:
+                removed = marketplace.remove_marketplace(rest)
+            finally:
+                _reload_after_trust()   # some of its plugins may be gone even when it failed
             print(f"  {S.OK}✓ removed marketplace {rest}"
                   + (f" and its plugins: {', '.join(removed)}" if removed else "") + f"{S.R}\n")
-            _reload_after_trust()
         else:
             print(f"  {S.ERR}✗ Usage: /plugin marketplace [list | add <owner/repo | git URL | "
                   f"https URL | folder> | update [name] | remove <name>]{S.R}\n")
@@ -1656,8 +1658,11 @@ def _switch_plugin(plugin, on: bool) -> None:
     elif on and trust.plugin_decision(plugin.key) is None:
         _ask_plugin(plugin)         # never asked: show its hooks and MCP servers first
     else:
-        trust.remember_plugin(plugin.key, on)
-        print(f"  {S.OK}✓ {plugin.name} {'on' if on else 'off'}{S.R}")
+        problem = trust.remember_plugin(plugin.key, on)
+        if problem:
+            print(f"  {S.ERR}✗ {plugin.name} is still {'off' if on else 'on'}: {problem}{S.R}\n")
+        else:
+            print(f"  {S.OK}✓ {plugin.name} {'on' if on else 'off'}{S.R}")
     _reload_after_trust()
 
 

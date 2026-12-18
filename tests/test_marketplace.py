@@ -377,11 +377,24 @@ trust.forget_plugins = lambda keys: "trusted-configs.json could not be written (
 check("an answer that cannot be forgotten stops the uninstall",
       fails(marketplace.uninstall, "far@acme", contains="would still apply")
       and "far@acme" in marketplace.installed())
+real_remember = trust.remember_plugin
+trust.remember_plugin = lambda key, trusted: "trusted-configs.json could not be written (test)"
+_, out = quiet(app._plugin_command, "enable far@acme")
+trust.remember_plugin = real_remember
+check("a switch that cannot be saved says so, not ✓",
+      "still off" in out and "✓" not in out and trust.plugin_decision(far_acme.key) is False, out[-200:])
+far_path = os.path.normcase(os.path.realpath(marketplace.installed()["far@acme"]["installPath"]))
+trust.forget_plugins = lambda keys: ("trusted-configs.json could not be written (test)"
+                                     if any(k.endswith("@" + far_path) for k in keys) else real_forget(keys))
+message = fails(marketplace.remove_marketplace, "acme", contains="acme is kept")
+check("a plugin that cannot be uninstalled keeps the marketplace, and says what went",
+      message and "acme" in marketplace.known() and "far@acme" in marketplace.installed()
+      and "whole@acme" not in marketplace.installed())
 trust.forget_plugins = real_forget
 marketplace._record("far@other", None)
 removed = marketplace.remove_marketplace("acme")
-check("removing the marketplace uninstalls its plugins",
-      sorted(removed) == ["far@acme", "whole@acme"] and marketplace.installed() == {})
+check("removing it again finishes the job",
+      removed == ["far@acme"] and marketplace.installed() == {})
 check("and forgets it", "acme" not in marketplace.known())
 
 print("local folder marketplace: plugins used in place")
