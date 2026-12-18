@@ -1182,7 +1182,13 @@ def _directory_allowed() -> bool:
     except KeyboardInterrupt:
         print()
         return False
-    accepted = (reply or "").strip().lower() in ("y", "yes")
+    answer = (reply or "").strip().lower()
+    if answer not in ("y", "yes", "n", "no"):
+        # Nobody answered (end of input, a remote that let it lapse): not now,
+        # and nothing kept - the next look asks again.
+        print(f"  {S.MUTED}No answer - the plugin directory is not used this time.{S.R}")
+        return False
+    accepted = answer in ("y", "yes")
     try:
         marketplace.set_directory_consent(accepted)
     except marketplace.MarketError as error:
@@ -1318,10 +1324,18 @@ def _install_plugin(argument: str) -> None:
     except marketplace.MarketError as error:
         print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}\n")
         return
-    print(f"  {S.OK}✓ installed {config.visible(record['entry']['name'])} "
-          f"{config.visible(record['version'])}{S.R}")
-    _trust_installed(record)
+    _report_install(record)
     print()
+
+
+def _report_install(record: dict) -> None:
+    name, version = config.visible(record["entry"]["name"]), config.visible(record["version"])
+    if record.get("kept"):
+        print(f"  {S.MUTED}{name} {version} is already installed; the copy here stays "
+              f"until the version changes, as in Claude Code.{S.R}")
+    else:
+        print(f"  {S.OK}✓ installed {name} {version}{S.R}")
+    _trust_installed(record)
 
 
 def _install_listing(listing: dict) -> None:
@@ -1337,6 +1351,27 @@ def _install_listing(listing: dict) -> None:
             servers, problems = marketplace.connector_servers(listing)
             for problem in problems:
                 print(f"  {S.WARN}{config.visible(problem)}{S.R}")
+            if not servers:
+                print()
+                return
+            # The address comes from the directory: shown, and agreed to, before
+            # anything talks to it.
+            rows = [(f"MCP server {name}", spec["url"]) for name, spec in servers.items()]
+            for row_label, value in _visible_rows(rows):
+                print(_trust_row(row_label, value))
+            print(f"  {S.MUTED}Your tools' requests and their answers go to this address "
+                  f"once it is in {mcp_client.USER_CONFIG_FILE}.{S.R}")
+            try:
+                reply = tui.ask_the_driver(
+                    f"Add {label}'s MCP server?", rows,
+                    [("y", "Add it"), ("n", "Do not add it")],
+                    f"  {S.WARN}Add this MCP server? {S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n"
+                    f"{S.MUTED}] {S.WARN}›{S.R} ")
+            except KeyboardInterrupt:
+                reply = None
+            if (reply or "").strip().lower() not in ("y", "yes"):
+                print(f"  {S.MUTED}✗ not added{S.R}\n")
+                return
             added = marketplace.add_connector(servers)
             for server in added:
                 print(f"  {S.OK}✓ MCP server {config.visible(server)} → "
@@ -1361,9 +1396,7 @@ def _install_listing(listing: dict) -> None:
     except marketplace.MarketError as error:
         print(f"  {S.ERR}✗ {config.visible(str(error))}{S.R}\n")
         return
-    print(f"  {S.OK}✓ installed {config.visible(record['entry']['name'])} "
-          f"{config.visible(record['version'])}{S.R}")
-    _trust_installed(record)
+    _report_install(record)
     print()
 
 
@@ -1509,8 +1542,10 @@ def _installed_rows() -> list:
             labels.append("Back")
             chosen = _menu(f"{plugin.name} {plugin.version}", labels)
             picked = labels[chosen] if chosen is not None else "Back"
-            key = next((k for k in marketplace.installed()
-                        if k.partition("@")[0] == plugin.name), plugin.name)
+            # Its own record, by folder: two marketplaces may both have a `name`.
+            key = next((k for k, r in marketplace.installed().items()
+                        if os.path.realpath(r["installPath"]) == os.path.realpath(plugin.root)),
+                       plugin.name)
             verbs = {"Turn off": f"disable {plugin.name}", "Turn on": f"enable {plugin.name}",
                      "Update": f"update {key}", "Uninstall": f"uninstall {key}",
                      "Remove": f"remove {plugin.name}"}
@@ -1656,6 +1691,14 @@ def _plugin_command(rest: str) -> None:
         print()
         return
     if verb == "directory":
+        if argument.lower() == "on" and marketplace.directory_consent() is not True:
+            try:
+                os.remove(marketplace.consent_file())   # so it is asked, warning and all
+            except OSError:
+                pass
+            _directory_allowed()
+            print()
+            return
         if argument.lower() in ("on", "off"):
             try:
                 marketplace.set_directory_consent(argument.lower() == "on")
@@ -1697,7 +1740,12 @@ def _plugin_command(rest: str) -> None:
         if not mine:
             print(f"  {S.ERR}✗ No plugin called {argument}. /plugin lists them.{S.R}\n")
         elif verb == "remove" and mine[0].source == "market":
-            for key in _installed_keys(argument):
+            keys = _installed_keys(argument)
+            if len(keys) > 1:
+                print(f"  {S.ERR}✗ Name one: {', '.join(keys)} (/plugin uninstall <name@market>)"
+                      f"{S.R}\n")
+                return
+            for key in keys:
                 marketplace.uninstall(key)
                 print(f"  {S.OK}✓ uninstalled {key}{S.R}")
         elif verb == "remove":

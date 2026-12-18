@@ -142,7 +142,7 @@ write(os.path.join(MARKET, "plugins", "impostor", ".claude-plugin", "plugin.json
       {"name": "someone-else"})
 
 
-def catalog(far_sha):
+def catalog(far_sha, whole_sha=None):
     return {"name": "acme", "owner": {"name": "Acme"}, "renames": {"old-near": "near"},
             "plugins": [
                 {"name": "near", "description": "a near one", "source": "./plugins/near"},
@@ -151,7 +151,7 @@ def catalog(far_sha):
                             "path": "plugins/far", "ref": "main", "sha": far_sha},
                  "skills": ["./solo"]},
                 {"name": "whole", "source": {"source": "url", "url": uri(WHOLE),
-                                             "sha": LINKED},
+                                             "sha": whole_sha or LINKED},
                  "commands": ["./extra/only.md"]},
                 {"name": "runner", "source": {"source": "command", "command": "make-plugin"}},
                 {"name": "npmish", "source": {"source": "npm", "package": "x"}},
@@ -295,10 +295,50 @@ check("the new one is in place", "body 2" in open(os.path.join(
 check("a new version is asked about again",
       plugins.state([p for p in plugins.discover() if p.name == "far"][0]) == "untrusted")
 
+# A newer commit under the same version: Claude Code keeps the copy it has,
+# and so must this - replacing it would run new code under the old "yes".
+whole_before = marketplace.installed()["whole@acme"]
+write(os.path.join(WHOLE, "extra", "only.md"), "---\ndescription: only\n---\nchanged code\n")
+os.remove(os.path.join(WHOLE, "leak.txt")) if LINKS else None
+WHOLE_NEW = commit(WHOLE)
+write(os.path.join(MARKET, ".claude-plugin", "marketplace.json"), catalog(SECOND, WHOLE_NEW))
+commit(MARKET)
+shutil.rmtree(f"{MARKET}.git")
+shutil.copytree(os.path.join(MARKET, ".git"), f"{MARKET}.git")
+git(f"{MARKET}.git", "config", "core.bare", "true")
+marketplace.update_marketplace("acme")
+message = marketplace.update("whole@acme")
+check("same version, newer commit: up to date, and it says why",
+      "up to date" in message and "until the version changes" in message, message)
+check("and the copy here is the one that was trusted",
+      "just this" in open(os.path.join(whole_before["installPath"], "extra", "only.md")).read()
+      and marketplace.installed()["whole@acme"]["gitCommitSha"] == whole_before["gitCommitSha"])
+_, out = quiet(app._plugin_command, "install whole@acme")
+check("installing it again says it is already there", "already installed" in out, out[-200:])
+
+print("names and deletes")
+check("Windows device names are not names",
+      not any(marketplace.valid_name(n) for n in ("con", "NUL", "aux.json", "com1", "lpt9")))
+check("nor is one ending in a dot", not marketplace.valid_name("plugin."))
+check("an ordinary name is", marketplace.valid_name("console") and marketplace.valid_name("a.b"))
+cache_root = marketplace._root("cache")
+check("the cache itself is not one of its entries to delete",
+      not marketplace._below(cache_root, cache_root)
+      and marketplace._below(os.path.join(cache_root, "x"), cache_root))
+check("a ref that is an option is refused", fails(marketplace._checkout, uri(REMOTE), "--upload-pack=x",
+                                                 "", "", os.path.join(WORK, "never")))
+
 print("uninstall and marketplace remove")
 path = marketplace.installed()["near@acme"]["installPath"]
 check("uninstall", marketplace.uninstall("near@acme") and not os.path.exists(path))
 check("uninstall of nothing is False", marketplace.uninstall("near@acme") is False)
+marketplace._record("far@other", dict(marketplace.installed()["far@acme"],
+                                      installPath=os.path.join(WORK, "far-other")))
+os.makedirs(os.path.join(WORK, "far-other"), exist_ok=True)
+_, out = quiet(app._plugin_command, "remove far")
+check("one name in two marketplaces: remove asks which",
+      "Name one" in out and "far@acme" in marketplace.installed(), out[-200:])
+marketplace._record("far@other", None)
 removed = marketplace.remove_marketplace("acme")
 check("removing the marketplace uninstalls its plugins",
       sorted(removed) == ["far@acme", "whole@acme"] and marketplace.installed() == {})
@@ -381,10 +421,15 @@ check("the first search warns that the API is unofficial and asks",
 check("a no is kept", marketplace.directory_consent() is False and asked == [])
 quiet(app._plugin_command, "search packed")
 check("and not asked again", len(prompts) == 1 and asked == [])
-quiet(app._plugin_command, "directory on")
-check("/plugin directory on turns it on", marketplace.directory_consent() is True)
-marketplace.set_directory_consent(False)
+tui.ask_the_driver = answer("y")
+_, out = quiet(app._plugin_command, "directory on")
+check("/plugin directory on shows the warning and asks, then turns it on",
+      marketplace.directory_consent() is True and len(prompts) == 2 and "any time" in out.lower())
 os.remove(marketplace.consent_file())
+tui.ask_the_driver = answer(None)
+_, out = quiet(app._plugin_command, "search packed")
+check("no answer keeps nothing: asked again next time",
+      marketplace.directory_consent() is None and asked == [] and "No answer" in out)
 tui.ask_the_driver = answer("y")
 _, out = quiet(app._plugin_command, "search packed")
 check("a yes is kept and the directory is searched",
@@ -406,6 +451,13 @@ check("the directory slug is kept for updates", record and record["directory"] =
 check("update at the same reviewed commit: up to date",
       "up to date" in marketplace.update(f"packed@{marketplace.DIRECTORY}"))
 
+tui.ask_the_driver = answer("n")
+prompts.clear()
+_, out = quiet(app._plugin_command, "install remote-thing")
+check("a connector shows its address and asks before it is added",
+      prompts == ["Add Remote Thing's MCP server?"] and "mcp.example.com" in out
+      and not os.path.exists(mcp_client.USER_CONFIG_FILE), str(prompts))
+tui.ask_the_driver = answer("y")
 _, out = quiet(app._plugin_command, "install remote-thing")
 servers = json.load(open(mcp_client.USER_CONFIG_FILE))["mcpServers"]
 check("a connector adds its fixed address as a remote MCP server",

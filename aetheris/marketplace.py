@@ -95,8 +95,14 @@ def _save(path: str, data: dict) -> None:
         raise MarketError(f"{path} could not be written ({error})")
 
 
+# Names Windows will not make a folder of, whatever follows the dot.
+_WINDOWS_DEVICES = frozenset(["CON", "PRN", "AUX", "NUL"] + [f"COM{i}" for i in range(10)]
+                             + [f"LPT{i}" for i in range(10)])
+
+
 def valid_name(name) -> bool:
-    return isinstance(name, str) and bool(NAME.match(name)) and ".." not in name
+    return (isinstance(name, str) and bool(NAME.match(name)) and ".." not in name
+            and not name.endswith(".") and name.split(".")[0].upper() not in _WINDOWS_DEVICES)
 
 
 def _inside(path: str, root: str) -> bool:
@@ -105,6 +111,11 @@ def _inside(path: str, root: str) -> bool:
         return os.path.commonpath([path, root]) == root
     except ValueError:
         return False
+
+
+def _below(path: str, root: str) -> bool:
+    """Inside `root` and not `root` itself: what may be deleted as one of ours."""
+    return _inside(path, root) and os.path.realpath(path) != os.path.realpath(root)
 
 
 def _relative(path, what: str) -> str:
@@ -155,6 +166,8 @@ def _checkout(url: str, ref: str, sha: str, subdir: str, folder: str) -> str:
 
     `sha` wins over `ref`, as in Claude Code. Only that commit is fetched, and
     with `subdir` only that part of the tree is checked out."""
+    if url.startswith("-") or ref.startswith("-"):
+        raise MarketError(f"'{url if url.startswith('-') else ref}' is not a git URL or ref")
     _git(["init", "-q", folder])
     _git(["remote", "add", "origin", url], cwd=folder)
     target = sha or ref or "HEAD"
@@ -198,19 +211,34 @@ def _copy_plugin(source: str, destination: str) -> None:
 
     A link to `~/.ssh` in a plugin would otherwise make that file part of
     what a skill or a tool reads as the plugin's own."""
-    if os.path.exists(destination):
+    staged = destination + ".new"
+    try:
+        _remove(staged)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        shutil.copytree(source, staged, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        for folder, directories, files in os.walk(staged):
+            for name in directories + files:
+                path = os.path.join(folder, name)
+                if os.path.islink(path) and not _inside(path, staged):
+                    os.unlink(path)
+        # Copied whole before the old copy goes: a failed copy leaves it as it was.
         _remove(destination)
-    os.makedirs(os.path.dirname(destination), exist_ok=True)
-    shutil.copytree(source, destination, symlinks=True, ignore=shutil.ignore_patterns(".git"))
-    for folder, directories, files in os.walk(destination):
-        for name in directories + files:
-            path = os.path.join(folder, name)
-            if os.path.islink(path) and not _inside(path, destination):
-                os.unlink(path)
+        os.replace(staged, destination)
+    except OSError as error:
+        _remove(staged)
+        raise MarketError(f"{destination} could not be written ({error})")
 
 
 def _scratch() -> str:
+    import time
     os.makedirs(_root("tmp"), exist_ok=True)
+    for name in os.listdir(_root("tmp")):       # what a run that died left, a day on
+        path = os.path.join(_root("tmp"), name)
+        try:
+            if time.time() - os.path.getmtime(path) > 86400:
+                _remove(path)
+        except OSError:
+            pass
     return tempfile.mkdtemp(prefix="fetch-", dir=_root("tmp"))
 
 
@@ -417,7 +445,7 @@ def remove_marketplace(name: str) -> list:
     record = mine.pop(name)
     _save(known_file(), mine)
     location = str(record.get("installLocation", "")) if isinstance(record, dict) else ""
-    if location and _inside(location, _root("marketplaces")):
+    if location and _below(location, _root("marketplaces")):
         _remove(location)
     return removed
 
@@ -542,9 +570,15 @@ def _place(key: str, item: dict, root: str, sha: str, extra: dict) -> dict:
         raise MarketError(f"{key}: its plugin.json calls it {declared!r}, not {name!r}")
     version = _version(root, item, sha)
     destination = _root("cache", market, name, version)
-    _copy_plugin(root, destination)
     old = installed().get(key)
-    if old and old.get("installPath") != destination and _inside(old["installPath"], _root("cache")):
+    if old and old.get("version") == version and old.get("installPath") == destination \
+            and os.path.isdir(destination):
+        # Claude Code's rule: the same version is the copy already here, even
+        # from another commit. Replacing it would also run new code under a
+        # "yes" given to the old - trust is by name, version and folder.
+        return dict(old, kept=True)
+    _copy_plugin(root, destination)
+    if old and old.get("installPath") != destination and _below(old["installPath"], _root("cache")):
         _remove(old["installPath"])
     record = {"installPath": destination, "version": version, "gitCommitSha": sha,
               "installedAt": (old or {}).get("installedAt") or _now(), "lastUpdated": _now(),
@@ -629,7 +663,7 @@ def uninstall(key: str) -> bool:
         return False
     _record(key, None)
     path = record.get("installPath", "")
-    if _inside(path, _root("cache")):
+    if _below(path, _root("cache")):
         _remove(path)
     return True
 
@@ -654,9 +688,21 @@ def update(key: str) -> str:
         if pinned and pinned == record.get("gitCommitSha"):
             return f"{key} is up to date ({record.get('version')})"
         new = install(item["name"], market)
+    if new.get("kept") and new.get("gitCommitSha") == record.get("gitCommitSha") \
+            and _newer_commit(key, record):
+        return (f"{key} is up to date ({record.get('version')}) - a newer commit keeps that "
+                "version, and as in Claude Code the copy here stays until the version changes")
     if new.get("version") == record.get("version"):
         return f"{key} is up to date ({new.get('version')})"
     return f"{key} {record.get('version')} → {new.get('version')}"
+
+
+def _newer_commit(key: str, record: dict) -> bool:
+    """Whether the marketplace pins another commit than the one installed."""
+    name, _, market = key.partition("@")
+    source = entry(name, market).get("source") if market != DIRECTORY else None
+    pinned = source.get("sha") if isinstance(source, dict) else ""
+    return bool(pinned) and pinned != record.get("gitCommitSha")
 
 
 # ---------------------------------------------------------------------------
