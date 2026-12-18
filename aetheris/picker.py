@@ -104,7 +104,7 @@ class Picker:
         elif key == "up":
             self.cursor = max(0, self.cursor - 1)
         elif key == "down":
-            self.cursor = min(self.rows() - 1, self.cursor + 1)
+            self.cursor = max(0, min(self.rows() - 1, self.cursor + 1))
         elif key in ("pageup", "pagedown", "home", "end"):
             # A long list: ten rows a page is near enough without knowing the height.
             target = {"pageup": self.cursor - 10, "pagedown": self.cursor + 10,

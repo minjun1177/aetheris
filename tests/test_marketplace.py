@@ -282,7 +282,7 @@ SECOND = commit(REMOTE)
 check("same pinned sha: up to date", "up to date" in marketplace.update("far@acme"))
 write(os.path.join(MARKET, ".claude-plugin", "marketplace.json"), catalog(SECOND))
 commit(MARKET)
-shutil.rmtree(f"{MARKET}.git")
+marketplace._remove(f"{MARKET}.git")    # git objects are read-only: plain rmtree fails on Windows
 shutil.copytree(os.path.join(MARKET, ".git"), f"{MARKET}.git")
 git(f"{MARKET}.git", "config", "core.bare", "true")
 check("marketplace updated", marketplace.update_marketplace("acme") == "acme updated")
@@ -303,7 +303,7 @@ os.remove(os.path.join(WHOLE, "leak.txt")) if LINKS else None
 WHOLE_NEW = commit(WHOLE)
 write(os.path.join(MARKET, ".claude-plugin", "marketplace.json"), catalog(SECOND, WHOLE_NEW))
 commit(MARKET)
-shutil.rmtree(f"{MARKET}.git")
+marketplace._remove(f"{MARKET}.git")    # git objects are read-only: plain rmtree fails on Windows
 shutil.copytree(os.path.join(MARKET, ".git"), f"{MARKET}.git")
 git(f"{MARKET}.git", "config", "core.bare", "true")
 marketplace.update_marketplace("acme")
@@ -327,17 +327,39 @@ check("the cache itself is not one of its entries to delete",
       and marketplace._below(os.path.join(cache_root, "x"), cache_root))
 check("a ref that is an option is refused", fails(marketplace._checkout, uri(REMOTE), "--upload-pack=x",
                                                  "", "", os.path.join(WORK, "never")))
+if LINKS:
+    CHECKOUT = os.path.join(WORK, "checkout")
+    os.makedirs(CHECKOUT)
+    os.symlink(WORK, os.path.join(CHECKOUT, "out"))
+    check("a plugin path that is a link out of the checkout is refused",
+          fails(marketplace._subfolder, CHECKOUT, "out", "x", contains="leads out"))
 
 print("uninstall and marketplace remove")
 path = marketplace.installed()["near@acme"]["installPath"]
+near_key = [p for p in plugins.discover() if p.name == "near"][0].key
 check("uninstall", marketplace.uninstall("near@acme") and not os.path.exists(path))
+check("and its answer goes with it", trust.plugin_decision(near_key) is None)
 check("uninstall of nothing is False", marketplace.uninstall("near@acme") is False)
+trust.remember_plugin(near_key, True)       # a "yes" left behind, from whatever cause
+marketplace.install("near", "acme")
+check("the same version installed again is asked about again",
+      trust.plugin_decision(near_key) is None
+      and plugins.state([p for p in plugins.discover() if p.name == "near"][0]) == "untrusted")
+marketplace.uninstall("near@acme")
 marketplace._record("far@other", dict(marketplace.installed()["far@acme"],
                                       installPath=os.path.join(WORK, "far-other")))
-os.makedirs(os.path.join(WORK, "far-other"), exist_ok=True)
+shutil.copytree(marketplace.installed()["far@acme"]["installPath"], os.path.join(WORK, "far-other"))
 _, out = quiet(app._plugin_command, "remove far")
 check("one name in two marketplaces: remove asks which",
-      "Name one" in out and "far@acme" in marketplace.installed(), out[-200:])
+      "Name one" in out and "far@other" in out and "far@acme" in marketplace.installed(), out[-200:])
+far_acme = [p for p in plugins.discover()
+            if os.path.realpath(p.root) == os.path.realpath(marketplace.installed()["far@acme"]["installPath"])][0]
+before = trust.plugin_decision(far_acme.key)
+_, out = quiet(app._plugin_command, "disable far")
+check("and so does disable", "Name one" in out and trust.plugin_decision(far_acme.key) == before, out[-200:])
+trust.remember_plugin(far_acme.key, True)
+_, out = quiet(app._plugin_command, "disable far@acme")
+check("name@market names one", trust.plugin_decision(far_acme.key) is False, out[-200:])
 marketplace._record("far@other", None)
 removed = marketplace.remove_marketplace("acme")
 check("removing the marketplace uninstalls its plugins",
@@ -542,6 +564,11 @@ requests.get = lambda *a, **k: FakeResponse({"error": {"message": "gone"}}, 500)
 listings, note = marketplace.directory_all(refresh=True)
 check("an API that fails falls back to the kept copy, and says so",
       len(listings) == len(LISTINGS) and "copy from" in note, note)
+cache = json.load(open(marketplace.directory_cache_file()))
+write(marketplace.directory_cache_file(), dict(cache, fetched="damaged"))
+requests.get = fake_get
+listings, note = marketplace.directory_all()
+check("a damaged date in the cache reads the list again", len(listings) == len(LISTINGS), note)
 
 print("/plugin: errors")
 known = json.load(open(marketplace.known_file()))

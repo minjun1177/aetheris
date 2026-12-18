@@ -86,7 +86,7 @@ More commands:
 | `/plugin update [name]`, `/plugin uninstall <name>` | Newer versions of the plugins installed here; remove one |
 | `/plugin marketplace [list \| add <source> \| update [name] \| remove <name>]` | Marketplaces: `owner/repo`, a git URL, a `marketplace.json` URL or a folder |
 | `/plugin directory [on\|off]` | Whether Claude's plugin directory is used - an unofficial API, asked about once |
-| `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris |
+| `/plugin enable <name>`, `/plugin disable <name>` | Turn a plugin on or off in Aetheris. When two share a name, `<name>@<market>` names one installed here |
 | `/agents` | Show the other harnesses running in this project, what they hold, and what has been said |
 | `/agents defined` | List the sub-agents defined by agent files (`.claude/agents`, `.aetheris/agents`) |
 | `/agents say <text>` | Say something to all of them yourself |

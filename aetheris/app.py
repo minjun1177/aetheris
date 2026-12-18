@@ -1647,6 +1647,23 @@ def _installed_keys(argument: str) -> list:
     return [k for k in keys if argument in (k, k.partition("@")[0])] if argument else keys
 
 
+def _named_plugins(argument: str) -> tuple:
+    """The plugins `argument` names, and a label for each: a plain name, or
+    `<name>@<market>` for one installed here from a marketplace."""
+    from aetheris import marketplace
+    found, records = plugins.discover(), marketplace.installed()
+    keys = {os.path.realpath(r["installPath"]): k for k, r in records.items()}
+    if argument in records:
+        path = os.path.realpath(records[argument]["installPath"])
+        mine = [p for p in found if p.source == "market" and os.path.realpath(p.root) == path]
+    else:
+        mine = [p for p in found if p.name == argument]
+    labels = [keys.get(os.path.realpath(p.root), "") if p.source == "market"
+              else f"{p.name} ({'Claude Code' if p.source == 'claude' else p.root})"
+              for p in mine]
+    return mine, labels
+
+
 def _plugin_command(rest: str) -> None:
     """`/plugin`: list, add a folder, remove one, turn one on or off; marketplaces,
     search, install, update and the directory."""
@@ -1735,16 +1752,18 @@ def _plugin_command(rest: str) -> None:
         _reload_after_trust()
         print()
         return
-    mine = [p for p in plugins.discover() if p.name == argument]
+    mine, labels = _named_plugins(argument)
     if verb in ("remove", "enable", "disable") and argument:
         if not mine:
             print(f"  {S.ERR}✗ No plugin called {argument}. /plugin lists them.{S.R}\n")
+        elif len(mine) > 1:
+            print(f"  {S.ERR}✗ More than one plugin is called {argument}: "
+                  f"{', '.join(labels)}. Name one as <name>@<market>.{S.R}\n")
+            return
         elif verb == "remove" and mine[0].source == "market":
-            keys = _installed_keys(argument)
-            if len(keys) > 1:
-                print(f"  {S.ERR}✗ Name one: {', '.join(keys)} (/plugin uninstall <name@market>)"
-                      f"{S.R}\n")
-                return
+            path = os.path.realpath(mine[0].root)
+            keys = [k for k, r in marketplace.installed().items()
+                    if os.path.realpath(r["installPath"]) == path]
             for key in keys:
                 marketplace.uninstall(key)
                 print(f"  {S.OK}✓ uninstalled {key}{S.R}")

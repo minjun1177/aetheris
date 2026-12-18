@@ -215,8 +215,8 @@ check("→ moves to the next tab, at its top", p.tab == 1 and p.cursor == 0 and 
 p = tabs_state("left")
 check("← from the first tab wraps to the last; there is no Submit tab",
       p.tab == 1 and not p.on_submit)
-p = tabs_state("z", "z", "enter")
-check("Enter with nothing left does nothing", not p.done)
+p = tabs_state("z", "z", "down", "enter")
+check("Enter with nothing left does nothing", not p.done and p.cursor == 0, p.cursor)
 p = tabs_state("escape")
 check("Esc closes", p.done and p.cancelled)
 shown = lines(picker.render(tabs_state("e"), 80, 40))

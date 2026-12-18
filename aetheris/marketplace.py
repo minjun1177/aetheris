@@ -578,6 +578,7 @@ def _place(key: str, item: dict, root: str, sha: str, extra: dict) -> dict:
         # "yes" given to the old - trust is by name, version and folder.
         return dict(old, kept=True)
     _copy_plugin(root, destination)
+    _forget_trust(destination)      # new files here: no earlier "yes" carries over
     if old and old.get("installPath") != destination and _below(old["installPath"], _root("cache")):
         _remove(old["installPath"])
     record = {"installPath": destination, "version": version, "gitCommitSha": sha,
@@ -651,9 +652,17 @@ def install(name: str, market: str) -> dict:
     try:
         folder = os.path.join(scratch, "clone")
         head = _checkout(url, ref, sha, subdir, folder)
-        return _place(key, item, os.path.join(folder, subdir) if subdir else folder, head, {})
+        return _place(key, item, _subfolder(folder, subdir, key), head, {})
     finally:
         _remove(scratch)
+
+
+def _subfolder(folder: str, subdir: str, what: str) -> str:
+    """The plugin's folder in a checkout; a link out of the checkout is refused."""
+    root = os.path.join(folder, subdir) if subdir else folder
+    if not _inside(root, folder):
+        raise MarketError(f"{what}: its path {subdir!r} leads out of the repository")
+    return root
 
 
 def uninstall(key: str) -> bool:
@@ -664,8 +673,21 @@ def uninstall(key: str) -> bool:
     _record(key, None)
     path = record.get("installPath", "")
     if _below(path, _root("cache")):
+        _forget_trust(path)
         _remove(path)
     return True
+
+
+def _forget_trust(folder: str) -> None:
+    """Drop the answers given for whatever plugin was in `folder`.
+
+    Trust is by name, version and folder, so the same version installed again
+    into the same folder would otherwise run new files under the old answer."""
+    from aetheris import trust
+    suffix = "@" + os.path.normcase(os.path.realpath(folder))
+    stale = [k for k in trust.plugin_decisions() if k.startswith("plugin:") and k.endswith(suffix)]
+    if stale:
+        trust.forget_plugins(stale)
 
 
 def update(key: str) -> str:
@@ -772,7 +794,10 @@ def directory_all(refresh: bool = False) -> tuple:
     import time
     cached = _json(directory_cache_file())
     listings = cached.get("listings") if isinstance(cached.get("listings"), list) else None
-    age = time.time() - float(cached.get("fetched") or 0)
+    try:
+        age = time.time() - float(cached.get("fetched") or 0)
+    except (TypeError, ValueError):
+        age = -1                    # a damaged stamp: read the list again
     if listings is not None and not refresh and 0 <= age < DIRECTORY_MAX_AGE:
         return listings, ""
     try:
@@ -856,7 +881,7 @@ def install_listing(listing: dict, expected: str = "") -> dict:
     try:
         folder = os.path.join(scratch, "clone")
         head = _checkout(git_url, ref, sha, subdir, folder)
-        root = os.path.join(folder, subdir) if subdir else folder
+        root = _subfolder(folder, subdir, str(listing.get("name")))
         name = (expected or _manifest(root).get("name")
                 or _slug_name(str(listing.get("slug") or "").split("/")[-1])
                 or _slug_name(listing.get("name")))
