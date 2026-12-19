@@ -258,14 +258,45 @@ in - reversed, split up, hashed, or sent to a server. So whether a command
 that has a secret filled in runs at all is decided on its own, **auto mode
 or not**:
 
+What you decide about a key is **where it may be sent**, not which exact
+command may send it - a model writes the same request a dozen ways. So the
+first thing that lets such a call run is a grant of a secret to a host, kept
+in the project's `.permissions.json`:
+
+```json
+{
+  "allow": ["run_cmd(git *)"],
+  "secrets": {
+    "STRIPE_KEY": ["api.stripe.com"],
+    "DB_PASSWORD": ["*.db.example.com"]
+  }
+}
+```
+
+A call is covered when every host it reaches is granted for every secret it
+fills in. The hosts are read off the call only where that is certain: a
+`call_api` URL, or a `run_cmd` whose URLs are all there is to it - no `;`,
+`&&`, `` ` ``, `$(…)` or redirect, no proxy or `--resolve` option, no
+`NAME=value` in front, and a `|` only into an output filter (`jq`, `grep`,
+`head`, `wc`, …). Anything else - `run_python`, which builds its own
+addresses, among them - cannot be granted this way and goes to the settings
+below. A project file you have not trusted has its grants ignored: a cloned
+repository does not get to send your keys anywhere.
+
+When a call is not covered, the question says where it goes and offers `y`
+(this once), `s` (these secrets to these hosts for the rest of this session),
+`a` (the same, kept in `.permissions.json`) and `n`. `/secrets allow STRIPE_KEY
+api.stripe.com` grants one by hand, `/secrets rules` lists them, `/secrets
+remove STRIPE_KEY [host]` takes one back, and `/perms` shows them too.
+
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax, for the calls that may use a secret: `run_cmd(curl https://api.stripe.com/*)`, `call_api(https://api.stripe.com/*)`. As with allow rules, a `;`, `&&`, `\|` or `$(…)` the rule does not itself contain is not covered |
 | `SECRET_USE` | `ask` | What happens to one no rule covers: `ask` - you are asked, even in auto mode, and no answer within `SECRET_ASK_TIMEOUT` is a no; `blind` - it runs, and the model is told only its exit code (or HTTP status), never its output; `deny` - it is not run |
 | `SECRET_ASK_TIMEOUT` | `120` | Seconds the question waits |
 
-`a` at the question adds a rule for exactly that call to `SECRET_RULES`. A
-call that is not run is refused to the model ("it is listed for the user"),
+Where the hosts cannot be told, `a` at the question adds a rule for exactly
+that call to `SECRET_RULES` instead. A call that is not run is refused to the model ("it is listed for the user"),
 and the turn goes on without it. A background sub-agent or a `-p` run, with
 nobody to ask, refuses at once. `/secrets` lists them, as the model wrote them
 (placeholders, never values); `/secrets run <n>` runs one with the secret

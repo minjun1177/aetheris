@@ -4059,7 +4059,8 @@ def _ask_secret(title: str, shown: str, names: list, question: str,
     from aetheris import tui
     seconds = max(1, int(config.SECRET_ASK_TIMEOUT))
     print(f"\n  {S.WARN}⚠  {S.BOLD}{title}{S.R}")
-    print(f"  {S.GRAY}{config.visible(shown)}{S.R}")
+    for line in shown.split("\n"):
+        print(f"  {S.GRAY}{config.visible(line)}{S.R}")
     print(f"  {S.MUTED}◆ {', '.join(names)} from .env - the model has not seen "
           f"{'it' if len(names) == 1 else 'them'}{S.R}")
     keys = "/".join(key for key, _ in choices)
@@ -4092,7 +4093,8 @@ def _secret_use(function_name: str, arguments: dict):
     if vault.approved_now(function_name, arguments):
         config.POLICY_AUTO_ALLOW = True         # approved through /secrets just now
         return None
-    if _secret_rule_covers(function_name, arguments):
+    hosts = permissions.destinations(function_name, arguments)
+    if _secret_rule_covers(function_name, arguments) or permissions.secrets_may_go(names, hosts):
         return None
     mode = str(config.SECRET_USE or "").strip().lower()
     mode = mode if mode in _SECRET_MODES else "ask"     # anything else: the careful one
@@ -4106,17 +4108,40 @@ def _secret_use(function_name: str, arguments: dict):
                                "this sub-agent runs in the background, where nobody can be asked")
     shown = vault.redact(permissions.target_for(arguments)
                          or json.dumps(arguments, ensure_ascii=False)[:400])
-    rule = _exact_secret_rule(function_name, arguments)
-    choices = [("y", "Run it"), ("n", "Do not run it")]
-    if rule:            # run_python has nothing a rule can name
+    where = ", ".join(hosts) if hosts else ""
+    rule = "" if hosts else _exact_secret_rule(function_name, arguments)
+    choices = [("y", "Run it")]
+    if hosts:
+        # Granted by where it goes, which is the decision a person makes about
+        # a key - not by the exact command, which a model words anew each time.
+        choices += [("s", f"{'/'.join(names)} to {where} for this session"),
+                    ("a", f"{'/'.join(names)} to {where} always (.permissions.json)")]
+    elif rule:          # run_python has nothing a rule can name
         choices.append(("a", "Always run exactly this"))
+    choices.append(("n", "Do not run it"))
+    if hosts:
+        shown += f"\n  → sends to {where}"
+    else:
+        shown += "\n  → where it sends to cannot be told from the call"
     answer = _ask_secret(f"{function_name} uses a secret", shown, names,
                          "Run it with the secret filled in?", choices)
-    if answer in ("y", "a"):
-        if answer == "a" and rule:
-            ok, where = config.set_setting("SECRET_RULES", list(config.SECRET_RULES or []) + [rule])
-            print(f"  {S.OK}✓ added to SECRET_RULES{S.R} {S.MUTED}({where}){S.R}" if ok
-                  else f"  {S.ERR}✗ Could not keep the rule: {where}{S.R}")
+    if answer in ("y", "s", "a"):
+        if answer == "s" and hosts:
+            permissions.grant_for_session(names, hosts)
+            print(f"  {S.OK}✓ {', '.join(names)} may go to {where} for the rest of this session{S.R}")
+        elif answer == "a" and hosts:
+            for name in names:
+                for host in hosts:
+                    ok, kept = permissions.add_secret_host(name, host)
+                    if not ok:
+                        print(f"  {S.ERR}✗ Could not keep it: {kept}{S.R}")
+                        break
+            else:
+                print(f"  {S.OK}✓ {', '.join(names)} may go to {where}{S.R} {S.MUTED}({kept}){S.R}")
+        elif answer == "a" and rule:
+            ok, kept = config.set_setting("SECRET_RULES", list(config.SECRET_RULES or []) + [rule])
+            print(f"  {S.OK}✓ added to SECRET_RULES{S.R} {S.MUTED}({kept}){S.R}" if ok
+                  else f"  {S.ERR}✗ Could not keep the rule: {kept}{S.R}")
         config.POLICY_AUTO_ALLOW = True          # this was the question; not asked twice
         return None
     from aetheris import tui

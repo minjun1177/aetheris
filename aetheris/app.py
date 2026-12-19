@@ -4658,6 +4658,39 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             f"{', '.join(item['names'])} and {item['why']}. The user has now run it "
             f"themselves (/secrets): {_shown_call(item)}\nResult:\n{result}")})
         return _HANDLED
+    if sub == "allow":
+        if len(parts) < 4:
+            print(f"  {S.ERR}✗ Usage: /secrets allow <NAME> <host>{S.MUTED} - e.g. "
+                  f"/secrets allow STRIPE_KEY api.stripe.com{S.R}\n")
+            return _HANDLED
+        if parts[2] not in vault.known():
+            print(f"  {S.WARN}⚠ {parts[2]} is not in any .env here - kept anyway.{S.R}")
+        for host in parts[3:]:
+            ok, where = permissions.add_secret_host(parts[2], host)
+            print(f"  {S.OK}✓ {parts[2]} may go to {host}{S.R} {S.MUTED}({where}){S.R}" if ok
+                  else f"  {S.ERR}✗ {where}{S.R}")
+        print()
+        return _HANDLED
+    if sub == "remove":
+        if len(parts) < 3:
+            print(f"  {S.ERR}✗ Usage: /secrets remove <NAME> [host]{S.R}\n")
+            return _HANDLED
+        ok, where = permissions.remove_secret_host(parts[2], parts[3] if len(parts) > 3 else "")
+        print(f"  {S.OK}✓ {parts[2]}: {parts[3] if len(parts) > 3 else 'every host'} taken back{S.R}"
+              f" {S.MUTED}({where}){S.R}\n" if ok else f"  {S.ERR}✗ {where}{S.R}\n")
+        return _HANDLED
+    if sub == "rules":
+        grants = permissions.secret_grants()
+        print(f"\n  {S.BOLD}{S.ACCENT}Where a .env value may be sent{S.R}")
+        for name, host, where in grants:
+            print(f"  {S.WHITE}{name}{S.R} → {host}  {S.MUTED}{where}{S.R}")
+        if not grants:
+            print(f"  {S.MUTED}Nowhere yet: each use is asked about. Answer s or a there, or "
+                  f"/secrets allow <NAME> <host>.{S.R}")
+        for rule in config.SECRET_RULES or []:
+            print(f"  {S.GRAY}SECRET_RULES{S.R} {config.visible(rule)}")
+        print()
+        return _HANDLED
     if sub in ("forget", "clear"):
         if vault.forget_skipped(number) is None and number:
             print(f"  {S.ERR}✗ There is no {number} in /secrets.{S.R}\n")

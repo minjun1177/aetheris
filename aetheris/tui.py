@@ -273,6 +273,10 @@ COMMANDS = (
                  "the commands not run because they use a secret"),
     ("/secrets run <n>", "Run one of those now, with the secret filled in; the model is told how it went"),
     ("/secrets forget [n]", "Drop one of them, or all"),
+    ("/secrets rules", "Where each .env value may be sent without asking, and SECRET_RULES"),
+    ("/secrets allow <NAME> <host>", "Let a .env value go to a host (*.example.com works), "
+                                     "kept in .permissions.json"),
+    ("/secrets remove <NAME> [host]", "Take that back, for one host or all"),
     ("/hooks", "Your own commands run before a tool, after one, and when a turn ends"),
     ("/hooks reload", "Re-read hooks.json and the project's .hooks.json"),
     ("/plugin", "Plugins in use: installed here, Claude Code's, and your own folders"),
@@ -643,6 +647,18 @@ def _show_skills():
     print(f"\n  {S.GRAY}Load one with {S.ACCENT}/skill <name>{S.GRAY}, or let the model call {S.ACCENT}use_skill{S.GRAY} on its own.{S.R}\n")
 
 
+def _show_secret_grants() -> None:
+    """Where each `.env` value may be sent without asking (`/secrets rules`)."""
+    from aetheris import permissions
+    grants = permissions.secret_grants()
+    if not grants:
+        return
+    print(f"\n  {S.INFO}secrets{S.R} {S.MUTED}(where a .env value may be sent - /secrets rules){S.R}")
+    for name, host, where in grants:
+        print(f"  {S.MUTED}│{S.R}  {S.WHITE}{name}{S.R} → {host} "
+              f"{S.MUTED}{'(this session)' if where == 'this session' else ''}{S.R}")
+
+
 def _show_perms():
     """`/perms` - the rules that decide what runs without asking."""
     from aetheris import permissions
@@ -653,7 +669,9 @@ def _show_perms():
     print(f"  {_hr(width=60)}")
 
     if not config.PERMISSIONS_ENABLED:
-        print(f"  {S.WARN}Permission rules are off (config.PERMISSIONS_ENABLED = False).{S.R}\n")
+        print(f"  {S.WARN}Permission rules are off (config.PERMISSIONS_ENABLED = False).{S.R}")
+        _show_secret_grants()        # these hold either way: SECRET_USE is not a rule
+        print()
         return
 
     for problem in permissions.errors:
@@ -692,6 +710,8 @@ def _show_perms():
         print(f"  {S.MUTED}╰─{S.R}")
         for path in permissions.rule_sources():
             print(f"  {S.MUTED}   {path}{S.R}")
+
+    _show_secret_grants()
 
     state = "OFF" if config.AUTO_ALLOW else "ON"
     print(f"\n  {S.GRAY}Approval prompts are {state}"

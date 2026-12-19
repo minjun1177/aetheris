@@ -28,6 +28,7 @@ always count: a rule that can only refuse more is safe to take from anyone.
 """
 
 import json
+import re
 import os
 import sys
 from fnmatch import fnmatch
@@ -76,6 +77,7 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
 
     _rules.clear()
     _rules.update({verdict: [] for verdict in VERDICTS})
+    _secret_grants.clear()
     _sources.clear()
     errors.clear()
     untrusted.clear()
@@ -108,6 +110,10 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
             untrusted.append(path)
             verdicts = ("deny",)
         _sources.append(path)
+        if verdicts != ("deny",):
+            # Where a secret may go is an allow: an untrusted repository's
+            # file does not get to send the person's keys anywhere.
+            _load_secret_grants(data, path)
         for verdict in verdicts:
             entries = data.get(verdict)
             if not isinstance(entries, list):
@@ -595,3 +601,177 @@ def add_rule(rule: str, verdict: str = "allow") -> tuple[bool, str]:
     trust.remember(path, True)
     load_rules(force=True)
     return True, path
+
+
+# ---------------------------------------------------------------------------
+# where a `.env` secret may go: {"secrets": {"STRIPE_KEY": ["api.stripe.com"]}}
+# ---------------------------------------------------------------------------
+#
+# What a person decides about a key is where it may be sent, not which exact
+# command may send it: a model writes the same request a dozen ways. So a
+# grant names a secret and the hosts it may go to, and a call is covered when
+# every host it reaches is granted for every secret it fills in. That holds
+# only where the hosts can be read off the call for certain - `destinations`
+# says None everywhere else, and those calls go to SECRET_RULES / SECRET_USE.
+
+# What output may be piped into without it going anywhere new.
+_SAFE_FILTERS = {"jq", "head", "tail", "grep", "egrep", "fgrep", "wc", "sort", "uniq",
+                 "cut", "tr", "column", "cat", "less", "more", "fold", "nl", "tac"}
+# Options that send a request somewhere other than the URL it names, or read
+# more options from elsewhere: curl's proxies, --resolve and config files.
+_REDIRECTING = {"-x", "--proxy", "--preproxy", "--socks4", "--socks4a", "--socks5",
+                "--socks5-hostname", "--resolve", "--connect-to", "--doh-url", "-K",
+                "--config", "-e", "--execute", "--next", "-:"}
+_URL_HOST = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/\s'\"]*@)?(\[[^\]\s]+\]|[^:/\s'\"?#@]+)")
+
+_secret_grants: dict = {}       # name -> [(host pattern, file)]
+_session_grants: dict = {}      # name -> {host}: `s` at the question, gone at exit
+
+
+def destinations(tool: str, arguments: dict):
+    """The hosts this call sends to, or None when that cannot be told for certain."""
+    if not isinstance(arguments, dict):
+        return None
+    if tool == "call_api":
+        from urllib.parse import urlsplit
+        try:
+            host = urlsplit(str(arguments.get("url") or "")).hostname or ""
+        except ValueError:
+            return None
+        return [host.lower().rstrip(".")] if host else None
+    if tool != "run_cmd":
+        return None             # run_python makes its own addresses; send_input has none
+    command = str(arguments.get("command") or "")
+    plain = command.replace("2>&1", " ").replace("2>/dev/null", " ")
+    if any(op in plain for op in (";", "&", "`", "$(", "${", ">", "<", "\n", "\r")):
+        return None
+    import shlex
+    segments = plain.split("|")
+    try:
+        first = shlex.split(segments[0], posix=True)
+        for segment in segments[1:]:
+            words = shlex.split(segment, posix=True)
+            if not words or os.path.basename(words[0]) not in _SAFE_FILTERS:
+                return None
+    except ValueError:
+        return None
+    if not first or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", first[0]):
+        return None             # `HTTPS_PROXY=... curl`: the environment decides
+    for word in first:
+        option = word.split("=", 1)[0]
+        if option in _REDIRECTING or "proxy" in word.lower() and "://" not in word:
+            return None
+        if word.startswith("-") and not word.startswith("--") and (
+                "x" in word[1:] or "K" in word[1:]):
+            return None         # `-sx host`: short options run together
+    hosts = sorted({match.group(1).strip("[]").lower().rstrip(".")
+                    for match in _URL_HOST.finditer(command)})
+    return hosts or None
+
+
+def _load_secret_grants(data: dict, path: str) -> None:
+    grants = data.get("secrets")
+    if not isinstance(grants, dict):
+        return
+    for name, hosts in grants.items():
+        if isinstance(name, str) and isinstance(hosts, list):
+            for host in hosts:
+                if isinstance(host, str) and host.strip():
+                    _secret_grants.setdefault(name, []).append((host.strip().lower(), path))
+
+
+def secret_hosts(name: str) -> list:
+    """The hosts `name` may be sent to, from the permission files."""
+    load_rules()
+    return list(dict.fromkeys(host for host, _ in _secret_grants.get(name, [])))
+
+
+def secret_grants() -> list:
+    """(name, host, where) for every grant, the session's among them."""
+    load_rules()
+    rows = [(name, host, path) for name, pairs in sorted(_secret_grants.items())
+            for host, path in pairs]
+    rows += [(name, host, "this session") for name, hosts in sorted(_session_grants.items())
+             for host in sorted(hosts)]
+    return rows
+
+
+def secrets_may_go(names: list, hosts) -> bool:
+    """Whether every one of `names` may be sent to every one of `hosts`."""
+    if not names or not hosts:
+        return False
+    for name in names:
+        allowed = secret_hosts(name) + sorted(_session_grants.get(name, ()))
+        if not all(any(fnmatch(host, pattern) for pattern in allowed) for host in hosts):
+            return False
+    return True
+
+
+def grant_for_session(names: list, hosts: list) -> None:
+    for name in names:
+        _session_grants.setdefault(name, set()).update(hosts)
+
+
+def forget_session_secrets() -> None:
+    _session_grants.clear()
+
+
+def _edit_project_file(change) -> tuple:
+    """Apply `change(data)` to the project's permission file. (ok, where)."""
+    path = os.path.abspath(PROJECT_CONFIG_FILES[0])
+    existed = os.path.isfile(path)
+    if existed and not trust.is_trusted(path):
+        return False, (f"{path} is not trusted, so nothing is added to it. "
+                       f"Restart and trust it, or edit it by hand.")
+    data = {}
+    if existed:
+        try:
+            with open(path, "r", encoding="utf-8-sig") as handle:
+                data = json.load(handle)
+        except Exception as error:
+            return False, f"{path} could not be read ({error})"
+    if not isinstance(data, dict):
+        return False, f"{path} does not hold a JSON object"
+    change(data)
+    try:
+        atomic.write_json(path, data)
+    except Exception as error:
+        return False, f"{path} could not be written ({error})"
+    trust.remember(path, True)
+    load_rules(force=True)
+    return True, path
+
+
+def add_secret_host(name: str, host: str) -> tuple:
+    """Let `name` go to `host` from now on, in the project's file. (ok, where)."""
+    host = (host or "").strip().lower().rstrip(".")
+    if not name or not host or "/" in host or " " in host:
+        return False, "give a secret's name and a host, e.g. STRIPE_KEY api.stripe.com"
+
+    def change(data):
+        grants = data.get("secrets") if isinstance(data.get("secrets"), dict) else {}
+        hosts = grants.get(name) if isinstance(grants.get(name), list) else []
+        if host not in hosts:
+            hosts.append(host)
+        grants[name] = hosts
+        data["secrets"] = grants
+    return _edit_project_file(change)
+
+
+def remove_secret_host(name: str, host: str = "") -> tuple:
+    """Take `host` (or every host) away from `name` in the project's file."""
+    host = (host or "").strip().lower()
+    _session_grants.pop(name, None) if not host else _session_grants.get(name, set()).discard(host)
+
+    def change(data):
+        grants = data.get("secrets") if isinstance(data.get("secrets"), dict) else {}
+        hosts = [h for h in grants.get(name, []) if host and h != host]
+        if hosts:
+            grants[name] = hosts
+        else:
+            grants.pop(name, None)
+        if grants:
+            data["secrets"] = grants
+        else:
+            data.pop("secrets", None)
+    return _edit_project_file(change)
