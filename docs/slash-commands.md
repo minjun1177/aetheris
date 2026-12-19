@@ -76,6 +76,9 @@ More commands:
 | `/perms reload` | Re-read the permission rule files |
 | `/perms allow <rule>` | Add an allow rule, e.g. `/perms allow run_cmd(git *)` |
 | `/perms deny <rule>` | Add a deny rule |
+| `/secrets` | The `.env` and credential files hidden from the model, `SECRET_USE`, and the calls not run because they use a secret - see [A command that uses a secret](permissions.md#a-command-that-uses-a-secret) |
+| `/secrets run <n>` | Run one of those now, with the secret filled in; the model is told how it went |
+| `/secrets forget [n]` | Drop one of them, or all |
 | `/hooks` | Show every hook that will run, by event, and any file that is not trusted or cannot be read. See [Hooks](hooks.md) |
 | `/hooks reload` | Re-read `~/.aetheris/hooks.json` and the project's `.hooks.json` |
 | `/plugin` | (`/plugins` too) At a terminal, Claude Code's plugin screen: **Discover** (your marketplaces' plugins), **Directory** (Claude's plugin directory), **Installed**, **Marketplaces** and **Errors** tabs - ←→ or Tab between them, type to search, Enter opens a row and offers what can be done with it (install, turn on or off, update, uninstall; add, update or remove a marketplace). Elsewhere, the list of plugins (installed here, Claude Code's, your own folders): source, version, what each provides, on / off / untrusted / problem. See [Plugins](skills-and-mcp.md#plugins) |

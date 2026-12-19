@@ -200,18 +200,25 @@ is not a way to find out either.
 **What counts as a secret**, exactly - because the rule is blunt on purpose
 and it shows:
 
-1. the file is `.env`, `.env.local`, `.env.development`, `.env.production`,
-   `.env.test` or `.envrc`, in the working directory or at the top of the git
-   tree. Anything with `example`, `sample`, `template`, `dist` or `default` in
-   the name is skipped: those exist to be read;
+1. the file is `.env`, `.env.<anything>` or `.envrc` (or a name in
+   `SECRET_FILES`), anywhere under the working directory or the git tree -
+   `apps/api/.env` in a monorepo included - except inside dependency, build
+   and cache folders (`node_modules`, `.venv`, `dist`, `build`, `target`, …).
+   A `.env` outside the project that a tool names (`read_file ../other/.env`)
+   counts too. Anything with `example`, `sample`, `template`, `dist` or
+   `default` in the name is skipped: those exist to be read;
 2. the line parses as `KEY=value`, `export KEY=value` or `KEY: value`, quotes
-   stripped;
+   stripped. A quoted value that runs over several lines - a PEM key - is read
+   to its closing quote;
 3. the **value** is at least `SECRET_MIN_LENGTH` (8) characters, is not a
    number, and is not one of a short list of words that are never secrets
    (`true`, `localhost`, `production`, …).
 
 Then that value is replaced **wherever it appears**, in any text going to the
-model or out over `/remote`. Which is the whole point and also the surprise:
+model or out over `/remote` - and so are the forms it is printed in: URL-encoded
+(a connection string, a curl line), JSON-escaped, base64'd (`| base64`), each
+line of a multi-line value on its own, and the password inside a URL-shaped
+value (`postgres://app:<password>@db`), decoded. Which is the whole point and also the surprise:
 `PROJECT_DIR=aetheris` in your `.env` makes `aetheris` a secret, so
 `!dir` comes back with `{{env:PROJECT_DIR}}` where the folder name was. Nothing
 is wrong - a value that is also an ordinary word matches like an ordinary word,
@@ -235,11 +242,58 @@ neither the model nor the person would see it happen. Writing
 `.env.example` full of placeholders is fine, and is the case that rule exists
 to keep working.
 
-**What this does not cover.** A secret that is not in one of these files -
-typed into the chat, printed by a command that generates it, pasted by you - is
-not known and is not redacted. This closes the biggest and most routine hole;
-it is not a sandbox and should not be described to anyone as one. `/set
-SECRET_REDACT off` turns it off.
+**Other credential files.** `credentials.json`, `.npmrc`, `.pypirc`,
+`.netrc`, `.git-credentials`, `*.pem` and SSH private keys (`id_rsa`,
+`id_ed25519`, …) in the project, and `~/.aws/credentials`, `~/.npmrc`,
+`~/.pypirc`, `~/.netrc`, `~/.git-credentials` and `~/.ssh/id_*` in your home
+folder, have their secret values hidden as `[hidden: <file> <key>]` - only the
+keys that hold one (`client_secret`, `_authToken`, `password`,
+`aws_secret_access_key`, a private key's body), not a username or a key id.
+These are never filled back in: npm, twine, ssh and aws read their own files.
+
+#### A command that uses a secret
+
+Hiding what a command prints cannot catch every form a secret can be printed
+in - reversed, split up, hashed, or sent to a server. So whether a command
+that has a secret filled in runs at all is decided on its own, **auto mode
+or not**:
+
+| Setting | Default | What it does |
+| :--- | :--- | :--- |
+| `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax, for the calls that may use a secret: `run_cmd(curl https://api.stripe.com/*)`, `call_api(https://api.stripe.com/*)`. As with allow rules, a `;`, `&&`, `\|` or `$(…)` the rule does not itself contain is not covered |
+| `SECRET_USE` | `ask` | What happens to one no rule covers: `ask` - you are asked, even in auto mode, and no answer within `SECRET_ASK_TIMEOUT` is a no; `blind` - it runs, and the model is told only its exit code (or HTTP status), never its output; `deny` - it is not run |
+| `SECRET_ASK_TIMEOUT` | `120` | Seconds the question waits |
+
+`a` at the question adds a rule for exactly that call to `SECRET_RULES`. A
+call that is not run is refused to the model ("it is listed for the user"),
+and the turn goes on without it. A background sub-agent or a `-p` run, with
+nobody to ask, refuses at once. `/secrets` lists them, as the model wrote them
+(placeholders, never values); `/secrets run <n>` runs one with the secret
+filled in and tells the model how it went; `/secrets forget [n]` drops one or
+all. `/secrets` also lists which files are being hidden.
+
+#### Never into a commit, and into an ignored .env only when you say
+
+An **auto-commit** whose staged lines hold a real secret - a `.env` value, a
+credential file's, a provider key, a credential from your environment, in any
+of the forms above - is not made. The file is left on disk, unstaged, and the
+harness names the secret it found.
+
+A placeholder written into a **git-ignored `.env*` file** (`.env.local` from
+`.env.example`, say) asks - in auto mode too, with the same timeout - whether
+to write the real values in. Yes fills them in; no, or no answer, writes the
+placeholders. A file git keeps is never filled in, and nobody is asked.
+
+**What this does not cover.** This is not complete protection, and nothing
+here should be described to anyone as a guarantee. A secret that is not in
+one of these files - typed into the chat, printed by a command that generates
+it, pasted by you - is not known and is not hidden; a command a `SECRET_RULES`
+rule or your `y` lets run can still send a secret anywhere it can reach; and a
+value shorter than `SECRET_MIN_LENGTH` is left alone. **For anything that
+matters, give the project a separate key with the least access it needs** -
+a restricted Stripe key, a read-only database user, a token scoped to one
+repository - so that a key that does get out can do little, and can be revoked
+without touching anything else. `/set SECRET_REDACT off` turns all of this off.
 
 ### Credentials in your environment
 

@@ -118,7 +118,10 @@ try:
     # ----------------------------------------------------------------------
     print("\n--- and the harness pastes it in where it runs ---")
     # Proof the *real* key reached the shell, without printing it: the command
-    # only succeeds if the value is there to be matched.
+    # only succeeds if the value is there to be matched. A command using a
+    # secret runs under a SECRET_RULES rule (test_secrets.py has the policy).
+    config.SECRET_RULES = ["run_cmd(test * && echo THE-REAL-VALUE-ARRIVED)",
+                           "run_cmd(if * echo THE-REAL-VALUE-ARRIVED)"]
     ran = quietly(tools.dispatch_tool, "run_cmd",
                   {"command": 'if "{{env:STRIPE_KEY}}"=="' + KEY + '" '
                               'echo THE-REAL-VALUE-ARRIVED' if WINDOWS

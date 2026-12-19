@@ -340,6 +340,24 @@ def _in_index(path: str, root: str) -> bool:
     return _git("ls-files", "--error-unmatch", "--", path, cwd=root).returncode == 0
 
 
+def _secrets_staged(paths: list, root: str) -> list:
+    """The names of the secrets the lines staged for `paths` would add to git."""
+    from aetheris import vault
+    diff = _git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--", *paths,
+                cwd=root).stdout or ""
+    added = "\n".join(line[1:] for line in diff.splitlines()
+                      if line.startswith("+") and not line.startswith("+++"))
+    return vault.secrets_in(added)
+
+
+def ignored(path: str) -> bool:
+    """Whether git ignores `path` - so nothing written there is ever committed."""
+    root = repo_root(os.path.dirname(os.path.abspath(path)) or ".")
+    if not root:
+        return False
+    return _git("check-ignore", "-q", "--", os.path.abspath(path), cwd=root).returncode == 0
+
+
 def _in_head(path: str, root: str) -> bool:
     return _git("cat-file", "-e", f"HEAD:{path}", cwd=root).returncode == 0
 
@@ -443,6 +461,21 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
         return ""
     if not _git("diff", "--cached", "--quiet", "--", *known, cwd=root).returncode:
         return ""            # nothing actually changed; a rewrite of the same bytes
+
+    leaked = _secrets_staged(known, root)
+    if leaked:
+        # Not committed, and left unstaged: the file is as the tool wrote it,
+        # and a secret in a commit is one `git push` from being public.
+        for path in present:
+            if _in_head(path, root):
+                _git("reset", "-q", "--", path, cwd=root)
+            else:
+                _git("rm", "-q", "--cached", "--", path, cwd=root)
+        from aetheris.config import S
+        print(f"  {S.ERR}✗ not committed:{S.R} {', '.join(inside)} would put "
+              f"{', '.join(leaked)} into git. {S.MUTED}The file is on disk, uncommitted - "
+              f"take the value out (a .env or the environment is where it goes).{S.R}")
+        return ""
 
     message = f"{MESSAGE_PREFIX}{tool}): {summary or ', '.join(inside)}"
     kept = []

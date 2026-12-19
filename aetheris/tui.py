@@ -269,6 +269,10 @@ COMMANDS = (
     ("/perms", "The rules that decide what runs without asking"),
     ("/perms reload", "Re-read the permission rule files"),
     ("/perms allow|deny <rule>", "Add a rule, e.g. /perms allow run_cmd(git *)"),
+    ("/secrets", "The .env and credential files hidden from the model, SECRET_USE, and "
+                 "the commands not run because they use a secret"),
+    ("/secrets run <n>", "Run one of those now, with the secret filled in; the model is told how it went"),
+    ("/secrets forget [n]", "Drop one of them, or all"),
     ("/hooks", "Your own commands run before a tool, after one, and when a turn ends"),
     ("/hooks reload", "Re-read hooks.json and the project's .hooks.json"),
     ("/plugin", "Plugins in use: installed here, Claude Code's, and your own folders"),
@@ -1491,11 +1495,90 @@ def hearing_ctrl_c():
 
 
 def ask_the_driver(title: str, details, choices, prompt: str,
-                   free_text: bool = False, secret: bool = False) -> str | None:
+                   free_text: bool = False, secret: bool = False,
+                   timeout: float = 0) -> str | None:
+    """`timeout` seconds without an answer is no answer (None), as end of input is."""
     from aetheris import hooks
     hooks.notify(title)          # Notification hooks: something is waiting for the person
     with config.speaking():
-        return _ask_the_driver(title, details, choices, prompt, free_text, secret)
+        return _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout)
+
+
+def _timed_input(prompt: str, seconds: float) -> str | None:
+    """`input(prompt)` that gives up after `seconds`: None then. EOFError at end of input.
+
+    Read a byte at a time once the line is there, never through `sys.stdin`'s
+    buffer: a buffered read takes what was typed after the line with it, and
+    the next question would wait for an answer already given.
+    """
+    import time
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    deadline = time.monotonic() + seconds
+    if os.name == "nt":
+        return _timed_input_windows(deadline)
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):
+        return input()
+    import select
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            try:
+                import termios
+                termios.tcflush(fd, termios.TCIFLUSH)   # half a line typed is not an answer
+            except Exception:
+                pass
+            print()
+            return None
+        if select.select([fd], [], [], min(left, 0.5))[0]:
+            break
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = os.read(fd, 1)
+        if not chunk:
+            if data:
+                break
+            raise EOFError
+        data += chunk
+    return data.decode("utf-8", "replace").rstrip("\r\n")
+
+
+def _timed_input_windows(deadline: float) -> str | None:
+    """The console's keys until Enter or `deadline`; no console falls back to `input()`."""
+    import time
+    try:
+        import msvcrt
+        console = sys.stdin.isatty()
+    except (ImportError, AttributeError, ValueError):
+        console = False
+    if not console:
+        return input()
+    typed = []
+    while time.monotonic() < deadline:
+        if not msvcrt.kbhit():
+            time.sleep(0.05)
+            continue
+        key = msvcrt.getwch()
+        if key in ("\r", "\n"):
+            print()
+            return "".join(typed)
+        if key == "\x03":
+            raise KeyboardInterrupt
+        if key in ("\x00", "\xe0"):
+            msvcrt.getwch()                     # an arrow or a function key: two codes
+        elif key == "\x08":
+            if typed:
+                typed.pop()
+                sys.stdout.write("\b \b")
+                sys.stdout.flush()
+        elif key >= " ":
+            typed.append(key)
+            sys.stdout.write(key)
+            sys.stdout.flush()
+    print()
+    return None
 
 
 def _skip_sequence(next_key) -> str | None:
@@ -1611,7 +1694,8 @@ def _read_secret(prompt: str) -> str:
 
 
 def _ask_the_driver(title: str, details, choices, prompt: str,
-                    free_text: bool = False, secret: bool = False) -> str | None:
+                    free_text: bool = False, secret: bool = False,
+                    timeout: float = 0) -> str | None:
     """One question, put to whoever is actually driving this turn.
 
     Every blocking question in the harness ends up here, which is the point:
@@ -1634,7 +1718,8 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     if remote.driven():
         print(f"  {S.MUTED}⇢ asked the remote, which is driving this turn…{S.R}")
         with hearing_ctrl_c():
-            answer = remote.ask(title, details, choices, free_text=free_text)
+            answer = remote.ask(title, details, choices, free_text=free_text,
+                                timeout=timeout)
         if not answer:
             print(f"  {S.WARN}⇠ the remote did not answer{S.MUTED} - taking that "
                   f"as no.{S.R}")
@@ -1650,7 +1735,13 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     while True:
         try:
             with hearing_ctrl_c(), sidebar.aside():
-                answer = _read_secret(prompt) if secret else input(prompt)
+                if timeout and not secret:
+                    answer = _timed_input(prompt, timeout)
+                else:
+                    answer = _read_secret(prompt) if secret else input(prompt)
+            if answer is None:
+                print(f"  {S.WARN}⚠ No answer in {int(timeout)}s - that is a no.{S.R}")
+                return None
         except EOFError:
             print()
             # Said, or `-p` without --auto-allow refuses every guarded tool and

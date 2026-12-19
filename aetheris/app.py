@@ -4631,6 +4631,64 @@ async def _cmd_skill(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+def _shown_call(item: dict) -> str:
+    """A skipped call as the model wrote it: placeholders, never a value."""
+    target = permissions.target_for(item["arguments"]) or json.dumps(
+        item["arguments"], ensure_ascii=False)
+    return vault.redact(config.visible(target))[:300]
+
+
+async def _cmd_secrets(chat, user_input: str, cmd: str):
+    """`/secrets`: what is hidden, the policy, and the calls waiting on a yes."""
+    parts = user_input.split()
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    number = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+    if sub == "run":
+        item = vault.forget_skipped(number) if number else None
+        if not item:
+            print(f"  {S.ERR}✗ Usage: /secrets run <n>{S.MUTED} - /secrets lists them{S.R}\n")
+            return _HANDLED
+        print(f"  {S.MUTED}◆ running {item['tool']}: {_shown_call(item)}{S.R}")
+        vault.approve_once(item["tool"], item["arguments"])
+        result = tools.dispatch_tool(item["tool"], item["arguments"])
+        result = vault.redact(result if isinstance(result, str) else str(result))
+        print(f"\n{result}\n")
+        chat.messages.append({"role": "user", "content": (
+            f"[System] Earlier, {item['tool']} was not run because it uses "
+            f"{', '.join(item['names'])} and {item['why']}. The user has now run it "
+            f"themselves (/secrets): {_shown_call(item)}\nResult:\n{result}")})
+        return _HANDLED
+    if sub in ("forget", "clear"):
+        if vault.forget_skipped(number) is None and number:
+            print(f"  {S.ERR}✗ There is no {number} in /secrets.{S.R}\n")
+        else:
+            print(f"  {S.OK}✓ {'Dropped ' + str(number) if number else 'Cleared the list'}.{S.R}\n")
+        return _HANDLED
+
+    print(f"\n  {S.BOLD}{S.ACCENT}Secrets{S.R}")
+    if not vault.enabled():
+        print(f"  {S.WARN}SECRET_REDACT is off - nothing is hidden.{S.R}\n")
+        return _HANDLED
+    shown = vault.files() + vault.files(env=False)
+    print(f"  {S.GRAY}hidden from the model{S.R}  "
+          + (", ".join(os.path.relpath(p) if not p.startswith(os.path.expanduser("~"))
+                       or p.startswith(os.getcwd()) else p.replace(os.path.expanduser("~"), "~")
+                       for p in shown) or f"{S.MUTED}no secret files found{S.R}"))
+    print(f"  {S.GRAY}a command using one{S.R}    SECRET_USE {S.WHITE}{config.SECRET_USE}{S.R}"
+          f"{S.MUTED}, {len(config.SECRET_RULES or [])} SECRET_RULES rule(s), asked "
+          f"{config.SECRET_ASK_TIMEOUT}s{S.R}")
+    waiting = vault.skipped()
+    if not waiting:
+        print(f"  {S.MUTED}No command is waiting.{S.R}\n")
+        return _HANDLED
+    print(f"\n  {S.INFO}Not run, waiting for you{S.R}")
+    for index, item in enumerate(waiting, 1):
+        print(f"  {S.ACCENT}{index:3}.{S.R} {S.WHITE}{item['tool']}{S.R} {_shown_call(item)}")
+        print(f"       {S.MUTED}{', '.join(item['names'])} - {item['why']}{S.R}")
+    print(f"  {S.MUTED}/secrets run <n> runs one · /secrets forget [n] drops one or all{S.R}\n")
+    return _HANDLED
+
+
 async def _cmd_mcp(chat, user_input: str, cmd: str):
     if mcp_client.startup_pending():
         _finish_mcp_startup(chat.messages)
@@ -5355,6 +5413,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/commands", _cmd_commands),
     (lambda cmd: cmd == "/skill" or cmd.startswith("/skill "), _cmd_skill),
     (lambda cmd: cmd == "/mcp" or cmd.startswith("/mcp "), _cmd_mcp),
+    (lambda cmd: cmd == "/secrets" or cmd.startswith("/secrets "), _cmd_secrets),
     (lambda cmd: cmd == "/perms" or cmd.startswith("/perms "), _cmd_perms),
     (lambda cmd: cmd == "/hooks" or cmd.startswith("/hooks "), _cmd_hooks),
     (lambda cmd: cmd == "/plugin" or cmd.startswith("/plugin ")

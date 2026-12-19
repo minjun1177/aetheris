@@ -68,6 +68,9 @@ The settings worth knowing:
 | `SECRET_REDACT` | `True` | Whether `.env` values are hidden from the model and pasted back in by the harness - see [Secrets in `.env`](permissions.md#secrets-in-env) |
 | `SECRET_MIN_LENGTH` | 8 | Below this a value is a word like `dev`, not a secret, and hiding it would rewrite every result that mentions it. The harness's own keys (provider and MCP) follow it downwards, never above 8 |
 | `SECRET_FILES` | `[]` | Extra filenames to treat the way `.env` is treated |
+| `SECRET_RULES` | `[]` | Permission-style rules for the calls that may have a `.env` secret filled in - see [A command that uses a secret](permissions.md#a-command-that-uses-a-secret) |
+| `SECRET_USE` | `ask` | A call using a secret that no rule covers: `ask` (even in auto mode), `blind` (the model gets the exit code only) or `deny` |
+| `SECRET_ASK_TIMEOUT` | `120` | Seconds that question waits before it is a no |
 | `KEYRING_ENABLED` | `True` | Keep saved API keys in the OS keyring where there is one. `/set KEYRING_ENABLED off` moves them into `providers.json` (0600) at once, and `on` moves them back. `AETHERIS_KEYRING=off` in the environment still switches it off |
 | `GIT_AUTO_COMMIT` | `True` | A commit per AI edit, so `/undo` has something to take back |
 | `AUTO_VERIFY` | `True` | Run the project's own check after a turn changes a file |

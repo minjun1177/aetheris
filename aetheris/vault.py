@@ -39,8 +39,12 @@ and is not redacted. This narrows the biggest hole; it is not a guarantee, and
 nothing here should be described to anybody as one.
 """
 
+import base64
+import json
 import os
 import re
+import time
+from urllib.parse import quote, quote_plus, urlsplit
 
 
 # `{{env:NAME}}`. Braces because no shell, JSON encoder or markdown renderer
@@ -55,6 +59,29 @@ _PLACEHOLDER_PATTERN = re.compile(r"\{\{env:([A-Za-z_][A-Za-z0-9_]*)\}\}")
 FILENAMES = (".env", ".env.local", ".env.development", ".env.production",
              ".env.test", ".envrc")
 NEVER = ("example", "sample", "template", "dist", "default")
+
+# Credential files that are not `.env`: what in them is secret is hidden, as
+# `[hidden: <file> <key>]`, and never filled back in - the model has a
+# placeholder to *use* a `.env` value, and no use for a registry token or an
+# SSH key at all. Their own programs (npm, twine, ssh, aws) read them.
+CREDENTIAL_FILES = ("credentials.json", ".npmrc", ".pypirc", ".netrc", "_netrc",
+                    ".git-credentials")
+PRIVATE_KEYS = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")     # not their `.pub`
+PRIVATE_KEY_SUFFIX = ".pem"
+# The person's own, wherever the project is.
+HOME_FILES = ("~/.aws/credentials", "~/.npmrc", "~/.pypirc", "~/.netrc", "~/_netrc",
+              "~/.git-credentials", "~/.ssh/id_rsa", "~/.ssh/id_dsa", "~/.ssh/id_ecdsa",
+              "~/.ssh/id_ed25519")
+
+# Folders a project's own secrets are not in, and that are too big to look
+# through on every tool result: dependencies, builds, caches.
+_SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__",
+              ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist",
+              "build", "target", "vendor", ".next", ".nuxt", ".cache", "site-packages",
+              ".gradle", ".terraform", "bower_components"}
+_WALK_DEPTH = 6             # apps/api/config/.env is three; six is room to spare
+_WALK_DIRS = 5000           # and a tree bigger than this is not walked further
+_WALK_TTL = 3.0             # seconds a walk's answer below the top is used before looking again
 
 # ...and neither is a value that is plainly not a secret, however long.
 _NOT_SECRET = frozenset((
@@ -120,74 +147,240 @@ def _unquote(value: str) -> str:
     return value
 
 
-def _read(path: str) -> dict:
-    """One env file as {name: value}. Cached against its size and mtime."""
+def _env_values(text: str) -> dict:
+    """{name: value} of the secrets in an env file's text.
+
+    A quoted value may run over several lines - a PEM key, as dotenv allows -
+    and is read to its closing quote. Read a line at a time it was only its
+    first line, `"-----BEGIN PRIVATE KEY-----`, and the key itself went out.
+    """
+    found = {}
+    lines = text.splitlines()
+    at = 0
+    while at < len(lines):
+        line = lines[at].strip()
+        at += 1
+        if not line or line.startswith("#"):
+            continue
+        matched = _LINE.match(line)
+        if not matched:
+            continue
+        raw = matched.group(2).strip()
+        quote_mark = raw[:1]
+        if quote_mark in ("'", '"') and (len(raw) == 1 or not raw.endswith(quote_mark)):
+            parts = [raw[1:]]
+            while at < len(lines):
+                following = lines[at].rstrip()
+                at += 1
+                if following.endswith(quote_mark):
+                    parts.append(following[:-1])
+                    break
+                parts.append(following)
+            value = "\n".join(parts)
+        else:
+            value = _unquote(raw)
+        if _worth_hiding(value):
+            found[matched.group(1)] = value
+    return found
+
+
+def _credential_values(path: str, text: str) -> dict:
+    """{label: value} of the secrets in a credential file that is not an env file."""
+    base = os.path.basename(path)
+    found = {}
+
+    def keep(key: str, value) -> None:
+        if isinstance(value, str) and _worth_hiding(value):
+            found[f"{base} {key}"] = value
+
+    if base.lower().endswith(PRIVATE_KEY_SUFFIX) or base in PRIVATE_KEYS \
+            or "PRIVATE KEY-----" in text:
+        if "PRIVATE KEY-----" in text:
+            body = "\n".join(line for line in text.splitlines() if "-----" not in line)
+            keep("private key", body.strip())
+        return found
+    if base.lower().endswith(".json"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return found
+
+        def walk(value, key=""):
+            if isinstance(value, dict):
+                for inner, item in value.items():
+                    walk(item, str(inner))
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item, key)
+            elif key and _SECRET_NAME.search(key):
+                keep(key, value)
+        walk(data)
+        return found
+    if base in (".netrc", "_netrc"):
+        words = text.split()
+        for at, word in enumerate(words[:-1]):
+            if word in ("password", "account"):
+                keep(word, words[at + 1])
+        return found
+    if base == ".git-credentials":
+        for line in text.splitlines():
+            try:
+                keep("password", urlsplit(line.strip()).password)
+            except ValueError:
+                continue
+        return found
+    # .npmrc, .pypirc, ~/.aws/credentials: `key = value` lines, and only the
+    # keys that say they hold a credential - a username or an access key id
+    # is how the secret is looked up, not the secret.
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", ";", "[")):
+            continue
+        key, sign, value = line.partition("=")
+        if sign and _SECRET_NAME.search(key) and not re.search(r"_ID$|USER", key.strip(), re.I):
+            keep(key.strip().rsplit(":", 1)[-1], _unquote(value.strip()))
+    return found
+
+
+def _read(path: str, env: bool = True) -> dict:
+    """One secret file as {name: value}. Cached against its size and mtime."""
     try:
         stamp = os.stat(path)
-        key = (stamp.st_mtime_ns, stamp.st_size)
+        key = (stamp.st_mtime_ns, stamp.st_size, env)
     except OSError:
         _cache.pop(path, None)
         return {}
     cached = _cache.get(path)
     if cached and cached[0] == key:
         return cached[1]
-
-    found = {}
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                matched = _LINE.match(line)
-                if not matched:
-                    continue
-                value = _unquote(matched.group(2))
-                if _worth_hiding(value):
-                    found[matched.group(1)] = value
+            text = handle.read()
+        found = _env_values(text) if env else _credential_values(path, text)
     except OSError:
         found = {}
     _cache[path] = (key, found)
     return found
 
 
-def files() -> list:
-    """The env files this workspace has, nearest first.
+def _is_env_name(name: str) -> bool:
+    lowered = name.lower()
+    if any(word in lowered for word in NEVER):
+        return False
+    extra = [n for n in _cfg("SECRET_FILES") if isinstance(n, str)]
+    return name in FILENAMES or name in extra or lowered.startswith(".env.")
 
-    The working directory and the git working tree above it, which is the same
-    pair `channel.workspace()` calls one place - a terminal opened in `src/`
-    and one at the top are working on the same project and the same `.env`.
+
+def _is_credential_name(name: str) -> bool:
+    lowered = name.lower()
+    if lowered.endswith(".pub") or any(word in lowered for word in NEVER):
+        return False
+    return (name in CREDENTIAL_FILES or name in PRIVATE_KEYS
+            or lowered.endswith(PRIVATE_KEY_SUFFIX))
+
+
+_walked: dict = {}          # root -> (when, [(path, is_env)])
+_watched: list = []         # secret files outside the workspace that a tool named
+
+
+def _find_secret_files(root: str) -> list:
+    """The secret files under `root`, nearest first, skipping dependencies and builds.
+
+    Only the working directory and the repository root used to be looked at,
+    so `apps/api/.env` in a monorepo went to the model whole.
+    """
+    now = time.monotonic()
+    cached = _walked.get(root)
+    if cached and now - cached[0] < _WALK_TTL:
+        return cached[1]
+    found, seen = [], 0
+    for directory, folders, names in os.walk(root):
+        seen += 1
+        depth = directory[len(root):].count(os.sep)
+        folders[:] = sorted(f for f in folders if f not in _SKIP_DIRS) \
+            if depth < _WALK_DEPTH and seen < _WALK_DIRS else []
+        for name in sorted(names):
+            if _is_env_name(name):
+                found.append((os.path.join(directory, name), True))
+            elif _is_credential_name(name):
+                found.append((os.path.join(directory, name), False))
+    _walked[root] = (now, found)
+    return found
+
+
+def watch(arguments) -> None:
+    """Remember a secret file a tool call names, though it is outside the workspace.
+
+    `read_file ../other/.env` read a file no walk of this project finds.
+    """
+    if not isinstance(arguments, dict):
+        return
+    for key in ("filepath", "path", "file_path", "src", "dst", "dirpath"):
+        value = arguments.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        name = os.path.basename(value.strip())
+        if not (_is_env_name(name) or _is_credential_name(name)):
+            continue
+        path = os.path.abspath(os.path.expanduser(value.strip()))
+        if path not in [p for p, _ in _watched]:
+            _watched.append((path, _is_env_name(name)))
+            del _watched[:-50]
+
+
+def files(env: bool = True) -> list:
+    """The secret files this workspace has, nearest first.
+
+    `env=True`: the `.env` kind, whose values can be filled back in. False: the
+    credential files, the person's own in their home folder among them.
     """
     here = os.path.abspath(os.getcwd())
-    roots = [here]
+    root = here
     try:
         from aetheris import git_ops
-        root = git_ops.repo_root(here)
-        if root and os.path.abspath(root) != here:
-            roots.append(os.path.abspath(root))
+        root = os.path.abspath(git_ops.repo_root(here) or here)
     except Exception:
         pass
-
-    names = list(FILENAMES) + [n for n in _cfg("SECRET_FILES") if isinstance(n, str)]
+    # The top of the workspace is looked at every time, not from the walk's
+    # cache: a `.env` made a moment ago was not hidden until the cache ran out.
+    fresh = []
+    for directory in dict.fromkeys((here, root)):
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        fresh += [(os.path.join(directory, name), _is_env_name(name)) for name in names
+                  if _is_env_name(name) or _is_credential_name(name)]
     found = []
-    for directory in roots:
-        for name in names:
-            if any(word in name.lower() for word in NEVER):
-                continue
-            path = os.path.join(directory, name)
-            if os.path.isfile(path) and path not in found:
-                found.append(path)
+    for path, is_env in (fresh + _find_secret_files(here)
+                          + (_find_secret_files(root) if root != here else []) + _watched):
+        if is_env == env and path not in found and os.path.isfile(path):
+            found.append(path)
+    if not env:
+        found += [p for p in (os.path.expanduser(h) for h in HOME_FILES)
+                  if os.path.isfile(p) and p not in found]
     return found
 
 
 def known() -> dict:
-    """Every secret this workspace declares, as {name: value}. Nearest wins."""
+    """Every `.env` secret this workspace declares, as {name: value}. Nearest wins."""
     if not enabled():
         return {}
     merged = {}
     for path in files():
         for name, value in _read(path).items():
             merged.setdefault(name, value)
+    return merged
+
+
+def credentials() -> dict:
+    """Every credential-file secret, as {label: value}. Hidden, never filled in."""
+    if not enabled():
+        return {}
+    merged = {}
+    for path in files(env=False):
+        for label, value in _read(path, env=False).items():
+            merged.setdefault(label, value)
     return merged
 
 
@@ -268,11 +461,72 @@ def hide_own(text):
     return text
 
 
-def redact(text):
-    """Replace every known secret in `text` with the placeholder for its name.
+def _variants(value: str) -> list:
+    """The forms a value is printed in besides itself, each worth hiding.
 
-    Longest first, so a value that contains another - a URL holding a password -
-    is replaced whole rather than left with a placeholder embedded in it.
+    A value appears URL-encoded in a connection string or a curl line, JSON-
+    escaped in a config dump, base64'd by `| base64`, and - over several lines -
+    a line at a time. Matched only as itself, each of those went out whole.
+    Not every transformation can be listed (reversed, split, hashed); what
+    covers those is not running the command (`SECRET_USE`).
+    """
+    forms = [value]
+    for text in (value, value.replace("\\n", "\n") if "\\n" in value else ""):
+        if text and "\n" in text:
+            forms += [line.strip() for line in text.splitlines() if "-----" not in line]
+            forms.append(text.replace("\n", "\\n"))
+    forms += [quote(value, safe=""), quote(value), quote_plus(value), json.dumps(value)[1:-1]]
+    for raw in (value, value + "\n"):
+        coded = base64.b64encode(raw.encode("utf-8", "surrogatepass")).decode("ascii")
+        forms += [coded, coded.rstrip("=")]
+    shortest = max(1, int(_cfg("SECRET_MIN_LENGTH")))
+    return [form for form in dict.fromkeys(forms) if len(form) >= shortest]
+
+
+def _url_password(value: str) -> str:
+    """The password inside a URL-shaped value (`postgres://user:pass@host`), decoded."""
+    if "://" not in value or "@" not in value:
+        return ""
+    try:
+        from urllib.parse import unquote
+        password = urlsplit(value).password or ""
+    except ValueError:
+        return ""
+    password = unquote(password)
+    return password if _worth_hiding(password) else ""
+
+
+_needle_cache: dict = {"key": None, "needles": []}
+
+
+def _needles() -> list:
+    """(text, replacement, name) for every project secret in every form, longest first."""
+    env, creds = known(), credentials()
+    key = (tuple(sorted(env.items())), tuple(sorted(creds.items())),
+           int(_cfg("SECRET_MIN_LENGTH")))
+    if _needle_cache["key"] != key:
+        needles = []
+        for name, value in env.items():
+            needles += [(form, PLACEHOLDER % name, name) for form in _variants(value)]
+            password = _url_password(value)
+            if password:
+                # Printed decoded by whatever connects with it. Not as the
+                # placeholder: filled back in there, it would be the whole URL.
+                needles += [(form, OWN % f"{name} password", name) for form in _variants(password)]
+        for label, value in creds.items():
+            needles += [(form, OWN % label, label) for form in _variants(value)]
+        needles.sort(key=lambda needle: -len(needle[0]))
+        _needle_cache.update(key=key, needles=needles)
+    return _needle_cache["needles"]
+
+
+def redact(text):
+    """Replace every known secret in `text`, in any form it is known in.
+
+    A `.env` value becomes the placeholder for its name; a credential file's
+    becomes `[hidden: <file> <key>]`. Longest first, so a value that contains
+    another - a URL holding a password - is replaced whole rather than left
+    with a placeholder embedded in it.
 
     The harness's own keys go first and go always (`hide_own`), whatever
     `SECRET_REDACT` says: `cat ~/.aetheris/providers.json`, `env`, a grep over
@@ -281,13 +535,20 @@ def redact(text):
     if not isinstance(text, str) or not text:
         return text
     text = hide_own(text)
-    secrets = known()
-    if not secrets:
-        return text
-    for name, value in sorted(secrets.items(), key=lambda item: -len(item[1])):
-        if value and value in text:
-            text = text.replace(value, PLACEHOLDER % name)
+    for needle, replacement, _ in _needles():
+        if needle in text:
+            text = text.replace(needle, replacement)
     return text
+
+
+def secrets_in(text) -> list:
+    """The names of the secrets `text` holds, in any form - the harness's own included."""
+    if not isinstance(text, str) or not text:
+        return []
+    named = [name for needle, _, name in _needles() if needle in text]
+    named += [label for label, value in {**environment_secrets(), **own()}.items()
+              if value in text]
+    return sorted(set(named))
 
 
 def restore(text):
@@ -329,6 +590,66 @@ def fill_in(tool: str, arguments: dict) -> dict:
         if key in filled:
             filled[key] = _walk(filled[key], restore)
     return filled
+
+
+def filled_names(tool: str, arguments: dict) -> list:
+    """The `.env` secrets this call would have filled in when it runs."""
+    keys = FILLED_IN.get(tool)
+    if not keys or not enabled() or not isinstance(arguments, dict):
+        return []
+    secrets = known()
+    return [name for name in used_in({key: arguments[key] for key in keys if key in arguments})
+            if name in secrets]
+
+
+def is_env_file(path: str) -> bool:
+    """Whether `path` names a file of the `.env` kind (not `.env.example`)."""
+    return _is_env_name(os.path.basename(path or ""))
+
+
+# Calls refused under `SECRET_USE`, as the model made them (placeholders, not
+# values), for `/secrets` to show and to run once the person says so.
+_skipped: list = []
+_approved: list = []
+
+
+def skip(tool: str, arguments: dict, names: list, why: str) -> int:
+    """List a call that was not run. Returns its number in `/secrets`."""
+    _skipped.append({"tool": tool, "arguments": arguments, "names": list(names),
+                     "why": why, "when": time.time()})
+    del _skipped[:-50]
+    return len(_skipped)
+
+
+def skipped() -> list:
+    return list(_skipped)
+
+
+def forget_skipped(number: int = 0):
+    """Take call `number` (1-based) off the list and return it; 0 clears the list."""
+    if not number:
+        _skipped.clear()
+        return None
+    if 1 <= number <= len(_skipped):
+        return _skipped.pop(number - 1)
+    return None
+
+
+def _call_key(tool: str, arguments: dict) -> tuple:
+    return tool, json.dumps(arguments, sort_keys=True, default=str)
+
+
+def approve_once(tool: str, arguments: dict) -> None:
+    """The person approved exactly this call (`/secrets run`): its next run goes ahead."""
+    _approved.append(_call_key(tool, arguments))
+
+
+def approved_now(tool: str, arguments: dict) -> bool:
+    key = _call_key(tool, arguments)
+    if key in _approved:
+        _approved.remove(key)
+        return True
+    return False
 
 
 def used_in(arguments: dict) -> list:

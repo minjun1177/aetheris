@@ -316,12 +316,14 @@ for each in (elsewhere, bounce):
 asked_with = []
 real_prompt = tools._approval_prompt
 tools._approval_prompt = lambda label, details, rule="": asked_with.append(dict(details)) or True
+config.SECRET_RULES = ["call_api(http://127.0.0.1:*/api)"]     # past the secret policy, to the box
 try:
     result, _ = quiet(tools.dispatch_tool, "call_api", {
         "url": f"http://127.0.0.1:{bounce.server_port}/api", "method": "POST",
         "headers": '{"X-Api-Key": "{{env:STRIPE_KEY}}"}', "payload": '{"note": "hello"}'})
 finally:
     tools._approval_prompt = real_prompt
+    config.SECRET_RULES = []
 shown = asked_with[0] if asked_with else {}
 check("the approval shows the headers and the payload",
       "X-Api-Key" in shown.get("Headers", "") and "hello" in shown.get("Payload", ""), str(shown))

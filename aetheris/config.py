@@ -548,6 +548,15 @@ SECRET_REDACT = True
 SECRET_MIN_LENGTH = 8       # below this a "secret" is a word like `dev`, and
                             # hiding it would rewrite every tool result
 SECRET_FILES = []           # extra filenames to treat the same way
+# A command that would have a `.env` secret filled in can print it in a form
+# nothing hides (reversed, hashed, sent elsewhere), so whether it runs is
+# decided apart from auto mode: a SECRET_RULES rule (permission-rule syntax,
+# `run_cmd(curl https://api.stripe.com/*)`) runs it; otherwise SECRET_USE -
+# ask (refused after SECRET_ASK_TIMEOUT seconds unanswered), blind (run it;
+# the model gets the exit code), or deny. Refused ones wait in /secrets.
+SECRET_RULES = []
+SECRET_USE = "ask"
+SECRET_ASK_TIMEOUT = 120
 
 # --- the keyring -------------------------------------------------------------
 # Where saved API keys are kept: the OS keyring where there is one (keystore.py),
@@ -1156,7 +1165,12 @@ def settable() -> dict:
 _BOUNDS = {
     "SIDEBAR_WIDTH": (20, None),
     "REMOTE_PORT": (1, 65535),
+    "SECRET_ASK_TIMEOUT": (1, None),
 }
+
+
+# Text settings that take one of a few words.
+_CHOICES = {"SECRET_USE": ("ask", "blind", "deny")}
 
 
 def parse_setting(name: str, raw) -> tuple:
@@ -1217,6 +1231,12 @@ def parse_setting(name: str, raw) -> tuple:
             return None, (f"{name} is {low} or more" if high is None
                           else f"{name} is between {low} and {high}")
         return value, ""
+
+    if name in _CHOICES:
+        spelling = str(text).strip().lower()
+        if spelling not in _CHOICES[name]:
+            return None, f"{name} is one of {', '.join(_CHOICES[name])}, not '{raw}'"
+        return spelling, ""
 
     if isinstance(current, list):
         if isinstance(text, list):
