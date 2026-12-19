@@ -205,6 +205,22 @@ try:
         check("and its requests are answered too, not refused for a closed loop",
               second_texts == ["Hello.", "Hello."], second_texts)
 
+        # A sub-agent runs its own loop on a thread, once per task: a client
+        # kept for each of those loops was a pair of sockets left open per task.
+        import gc
+        import threading as _threading
+        clients_before = sum(1 for _ in gc.get_objects()
+                             if type(_).__name__ == "AsyncClient" and type(_).__module__.startswith("ollama"))
+        for _ in range(10):
+            runner = _threading.Thread(target=lambda: asyncio.run(two_replies()))
+            runner.start()
+            runner.join()
+        gc.collect()
+        clients_after = sum(1 for _ in gc.get_objects()
+                            if type(_).__name__ == "AsyncClient" and type(_).__module__.startswith("ollama"))
+        check("ten sub-agent loops do not leave ten clients behind",
+              clients_after - clients_before <= 1, f"{clients_before} -> {clients_after}")
+
     print("\n--- start-up does not load what only a web page needs ---")
     import subprocess
     probe = subprocess.run(

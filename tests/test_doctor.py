@@ -142,6 +142,26 @@ found = doctor._version()
 check("a newest version not known yet is not called the newest",
       "is the newest" not in found[0].detail, repr(found))
 
+
+class _Terminal:
+    def isatty(self):
+        return True
+
+
+# `/doctor` runs with its output held for the viewer (`_paged_output`), so
+# `sys.stdout` is a StringIO then: it used to report a real terminal as piped.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+real_stdout = sys.__stdout__
+sys.__stdout__ = _Terminal()
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        terminal = doctor._terminal()
+finally:
+    sys.__stdout__ = real_stdout
+check("a terminal is a terminal while /doctor's output is held for the viewer",
+      terminal[0].detail.startswith("a terminal"), repr(terminal))
+
 shown = doctor.render(lines)
 check("render shows each name and every fix",
       all(line.name in shown for line in lines)

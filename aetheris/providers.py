@@ -24,7 +24,6 @@ import os
 import re
 import threading
 import time
-import weakref
 
 from aetheris import paths
 
@@ -1151,8 +1150,10 @@ def _ollama_broken_call(error: BaseException) -> list:
              "total_seconds": 0.0, "eval_seconds": 0.0}]
 
 
-# event loop -> {host: ollama.AsyncClient}; a loop that is gone takes its clients.
-_ollama_async_clients = weakref.WeakKeyDictionary()
+# host -> (event loop, ollama.AsyncClient). One slot per host, not one per loop:
+# a client holds its loop, so a table of loops never let one go, and every
+# sub-agent's loop left a client and its sockets behind.
+_ollama_async_clients: dict = {}
 
 
 class OllamaProvider(Provider):
@@ -1256,12 +1257,12 @@ class OllamaProvider(Provider):
         `asyncio.run` cannot be used from the next.
         """
         import ollama
-        clients = _ollama_async_clients.setdefault(asyncio.get_running_loop(), {})
-        client = clients.get(self.host)
-        if client is None:
-            client = clients[self.host] = (ollama.AsyncClient(host=self.host) if self.host
-                                           else ollama.AsyncClient())
-        return client
+        loop = asyncio.get_running_loop()
+        kept = _ollama_async_clients.get(self.host)
+        if kept is None or kept[0] is not loop:
+            kept = _ollama_async_clients[self.host] = (
+                loop, ollama.AsyncClient(host=self.host) if self.host else ollama.AsyncClient())
+        return kept[1]
 
     def list_models(self) -> list:
         listing = ollama_client(self.host).list()

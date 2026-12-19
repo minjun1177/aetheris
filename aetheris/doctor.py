@@ -156,7 +156,9 @@ def _clipboard() -> list:
 
 def _terminal() -> list:
     size = shutil.get_terminal_size()
-    tty = sys.stdout.isatty()
+    # The process's own stdout: `sys.stdout` is a buffer while /doctor's
+    # report is held for the viewer, and it called a real terminal piped.
+    tty = bool(sys.__stdout__) and sys.__stdout__.isatty()
     detail = f"{'a terminal' if tty else 'not a terminal'}, {size.columns}x{size.lines}"
     if not tty:
         return [Line("warn", "terminal", detail, "output is piped; colours and the prompt are off")]
