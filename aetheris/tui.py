@@ -481,7 +481,7 @@ def _dynamic(command: str, typed: str) -> list:
             for name in providers.PROVIDERS:
                 provider = providers.build(name)
                 rows.append((f"/connect {name}", f"/connect {name}",
-                             provider.ready() or f"ready · {provider.model}"))
+                             provider.ready(ask=False) or f"ready · {provider.model}"))
         elif command == "/mcp" and typed.split(" ")[1:2] in (["connect"], ["enable"], ["disable"]) \
                 and typed.count(" ") >= 2:
             sub = typed.split(" ")[1]

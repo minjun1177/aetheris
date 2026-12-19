@@ -262,11 +262,15 @@ header is left alone.
 
 ### How it behaves
 
-Every enabled server is started when the app launches, in parallel. Its tools
-are fetched and written into the system prompt as `mcp__<server>__<tool>`, with
-each tool's JSON Schema flattened into the same parameter list the built-in
-tools use. A server that fails to start is reported and skipped - the app runs
-without it. Server-declared `instructions` are passed through to the model, and
+Every enabled server is started when the app launches, in parallel and in the
+background: the prompt opens at once, and the sidebar shows each server as
+`connecting` until it is up. The first message (or `/mcp`) waits for any that
+are still starting - `Ctrl+C` skips them. Their tools are fetched and written
+into the system prompt as `mcp__<server>__<tool>`, with each tool's JSON
+Schema flattened into the same parameter list the built-in tools use. A server
+that fails to start is reported then and skipped - the app runs without it.
+(With Attacca driving the turns, start-up still waits, so Attacca's first
+announcement lists the servers.) Server-declared `instructions` are passed through to the model, and
 `readOnlyHint` / `destructiveHint` annotations are surfaced in the tool
 description.
 

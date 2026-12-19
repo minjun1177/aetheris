@@ -667,8 +667,12 @@ class Provider:
                 return f"${variable}"
         return "saved" if self.settings.get("api_key") else ""
 
-    def ready(self) -> str:
-        """"" when this provider can be used, otherwise what is missing."""
+    def ready(self, ask: bool = True) -> str:
+        """"" when this provider can be used, otherwise what is missing.
+
+        `ask=False` for a list drawn while someone waits: what is already
+        known, without asking anything over the network.
+        """
         if self.needs_key and not self.api_key:
             return f"no API key ({' or '.join(self.key_env)})"
         if not self.model:
@@ -904,9 +908,17 @@ def _installed_ollama_models(host: str):
     return found
 
 
-def ollama_model_problem(model: str, host: str = "") -> str:
-    """"" when `model` is pulled and the daemon answers, otherwise what is wrong."""
-    installed = _installed_ollama_models(host)
+def ollama_model_problem(model: str, host: str = "", ask: bool = True) -> str:
+    """"" when `model` is pulled and the daemon answers, otherwise what is wrong.
+
+    `ask=False` goes by the last answer the daemon gave, however old, and
+    says nothing is wrong when there has been none: `/connect`'s lists used
+    to wait up to 1.5s on a slow or absent daemon before they were drawn.
+    """
+    if ask:
+        installed = _installed_ollama_models(host)
+    else:
+        installed = (_ollama_installed.get(host) or (0, ""))[1]
     if installed is None:
         return f"Ollama is not running at {host or 'http://localhost:11434'}"
     if installed == "" or not model:
@@ -1170,14 +1182,14 @@ class OllamaProvider(Provider):
             return chosen.rstrip("/")
         return (os.environ.get("OLLAMA_HOST") or chosen or default).strip().rstrip("/")
 
-    def ready(self) -> str:
+    def ready(self, ask: bool = True) -> str:
         """Also asks the daemon: a model name is not a model until it is pulled.
 
         Without this, `/connect` and the startup panel said a model was
         connected that had never been downloaded, or had been removed since,
         and the first sign of it was a failed reply.
         """
-        return super().ready() or ollama_model_problem(self.model, self.host)
+        return super().ready() or ollama_model_problem(self.model, self.host, ask)
 
     @property
     def supports_native_tools(self) -> bool:
@@ -1700,7 +1712,7 @@ class AttaccaProvider(Provider):
     def sees_images(self) -> bool:
         return False
 
-    def ready(self) -> str:
+    def ready(self, ask: bool = True) -> str:
         if not self.api_key:
             return "not paired (/connect attacca)"
         if not self.model:

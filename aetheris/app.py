@@ -1971,6 +1971,30 @@ def _connect_mcp_servers() -> list:
     return [s for s in pending if s.state == "failed"]
 
 
+def _finish_mcp_startup(messages: list) -> None:
+    """Wait for the servers start-up left connecting, then take their tools in.
+
+    Start-up does not wait (`connect_all_in_background`): the first prompt
+    used to appear only once the slowest server was up. What needs their
+    tools - a turn, `/mcp` - calls this first; by then they are usually done.
+    """
+    if not mcp_client.startup_pending():
+        return
+    waiting = mcp_client.startup_running()
+    if waiting:
+        sys.stdout.write(f"  {S.MUTED}⟳ waiting for the MCP servers… Ctrl+C skips{S.R}")
+        sys.stdout.flush()
+    try:
+        servers = mcp_client.finish_startup()
+    finally:
+        if waiting:
+            sys.stdout.write("\r\033[K")
+            sys.stdout.flush()
+    _refresh_system_prompt(messages)
+    # The config files' own errors were said at start-up, when they were read.
+    _report_mcp_problems([s for s in servers if s.state == "failed"], config_errors=False)
+
+
 def _wrapped(text: str, indent: int = 6) -> list:
     """A message broken to the terminal's width, so none of it is lost."""
     import textwrap
@@ -1981,8 +2005,8 @@ def _wrapped(text: str, indent: int = 6) -> list:
     return lines
 
 
-def _report_mcp_problems(failed: list) -> None:
-    for problem in getattr(mcp_client.load_servers, "errors", []):
+def _report_mcp_problems(failed: list, config_errors: bool = True) -> None:
+    for problem in getattr(mcp_client.load_servers, "errors", []) if config_errors else []:
         print(f"  {S.ERR}✗ {problem}{S.R}")
     for server in failed:
         # A few words each: a remote server's error page is pages long, and
@@ -2132,6 +2156,8 @@ def _prompt_session(input=None, output=None):
         input=input,
         history=FileHistory(config.HISTORY_FILE),
         completer=completer,
+        # Off the prompt's thread: a slow completer delays its menu, never the typing.
+        complete_in_thread=True,
         # Pointed at the real stream rather than at whatever `sys.stdout`
         # happens to be: with a remote already open, `sys.stdout` is the
         # mirror, and everything this draws - the prompt itself included -
@@ -4605,6 +4631,8 @@ async def _cmd_skill(chat, user_input: str, cmd: str):
 
 
 async def _cmd_mcp(chat, user_input: str, cmd: str):
+    if mcp_client.startup_pending():
+        _finish_mcp_startup(chat.messages)
     parts = user_input.split()
     sub = parts[1].lower() if len(parts) > 1 else ""
     args = parts[2:]
@@ -5423,7 +5451,15 @@ async def main(resume_id: str = "") -> None:
     sandbox.release()           # labels a crashed Windows run left low
     providers.apply_startup()
     _settle_trust()
-    failed_mcp = _connect_mcp_servers()
+    if providers.current().drives_turns:
+        failed_mcp = _connect_mcp_servers()
+    elif config.MCP_ENABLED:
+        # Waited for at the first turn or `/mcp` (`_finish_mcp_startup`), not
+        # here: the slowest server used to hold the first prompt.
+        failed_mcp = []
+        mcp_client.connect_all_in_background()
+    else:
+        failed_mcp = []
     if providers.current().drives_turns and providers.current().api_key:
         # After the MCP servers, so the first announcement already lists theirs.
         from aetheris import attacca
@@ -5710,6 +5746,7 @@ async def main(resume_id: str = "") -> None:
             user_input += f"\n\n[Hook context]\n{submitted.context}"
         hooks.take_halt()
 
+        _finish_mcp_startup(messages)
         # Loading an MCP server changes what belongs in the system prompt: the
         # index should stop announcing a server whose tools are now listed, and
         # over the text protocol the prompt is where those tools live. The

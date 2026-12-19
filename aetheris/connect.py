@@ -190,7 +190,7 @@ def _pick_provider() -> str:
     active = providers.current().name
 
     def render(provider):
-        problem = provider.ready()
+        problem = provider.ready(ask=False)     # what picking it will check for real
         mark = _active_marker(problem) if provider.name == active else ""
         note = f"{S.MUTED}{problem}{S.R}" if problem else f"{S.GRAY}{provider.model}{S.R}"
         return f"{S.WHITE}{provider.label}{S.R}  {note}{mark}"

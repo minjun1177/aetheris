@@ -134,6 +134,8 @@ def _mcp_rows() -> list:
         return []
     label = {"connected": (S.OK, "connected"), "failed": (S.ERR, "error"),
              "disabled": (S.MUTED, "disabled"), "idle": (S.MUTED, "not started")}
+    if getattr(mcp, "startup_running", lambda: False)():
+        label["idle"] = (S.MUTED, "connecting")     # start-up's, in the background
     rows = [(S.INFO, "MCP")]
     for server in servers:
         style, said = label.get(server.state, (S.MUTED, server.state))

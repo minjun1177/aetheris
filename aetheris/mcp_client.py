@@ -1124,6 +1124,7 @@ def connect_all(progress=None) -> list[MCPServer]:
     """Connect every enabled server in parallel. Returns the ones that came up."""
     if not _cfg("MCP_ENABLED"):
         return []
+    finish_startup()        # its servers still read "idle": not a second connect each
 
     servers = [s for s in load_servers().values() if s.state in ("idle", "failed")]
     if not servers:
@@ -1142,14 +1143,57 @@ def connect_all(progress=None) -> list[MCPServer]:
     return connected_servers()
 
 
+# (servers, done flags) of the start-up's connects until someone waits for them.
+_startup = None
+
+
+def connect_all_in_background() -> None:
+    """Start connecting every enabled server and return at once.
+
+    The interactive start-up's: the slowest server (an `npx` one takes
+    seconds) used to hold the first prompt. `finish_startup` waits for them,
+    when their tools are first needed.
+    """
+    global _startup
+    if not _cfg("MCP_ENABLED"):
+        return
+    servers = [s for s in load_servers().values() if s.state in ("idle", "failed")]
+    if servers:
+        _startup = (servers, _start_connects(servers, MCPServer.connect))
+
+
+def startup_pending() -> bool:
+    return _startup is not None
+
+
+def startup_running() -> bool:
+    """Whether a start-up connect is still going, so a wait would be felt."""
+    return _startup is not None and not all(_startup[1])
+
+
+def finish_startup() -> list:
+    """Wait for the start-up's connects (Ctrl+C gives up on them). Returns their servers."""
+    global _startup
+    if _startup is None:
+        return []
+    servers, done = _startup
+    try:
+        _wait_connects(servers, done)
+    finally:
+        _startup = None
+    return servers
+
+
 def _connect_cancellable(servers: list, connect) -> None:
-    """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going.
+    """Run `connect` on every server in parallel; Ctrl+C cancels the ones still going."""
+    _wait_connects(servers, _start_connects(servers, connect))
+
+
+def _start_connects(servers: list, connect) -> list:
+    """Start `connect` on every server, each on a thread. Returns their done flags.
 
     Daemon threads: a pool's worker - joined at exit - would hold the program
-    open until a cancelled HTTP connect timed out by itself. Waited for by a
-    flag each sets and short sleeps, never `join`: before 3.13 a join that
-    Ctrl+C interrupts leaves its thread reading as finished (`is_alive()`
-    False) while it still runs, and that server would not be cancelled.
+    open until a cancelled HTTP connect timed out by itself.
     """
     done = [False] * len(servers)
 
@@ -1162,6 +1206,16 @@ def _connect_cancellable(servers: list, connect) -> None:
     for index, server in enumerate(servers):
         threading.Thread(target=run, args=(index, server, server.reserve()), daemon=True,
                          name=f"mcp-connect-{server.name}").start()
+    return done
+
+
+def _wait_connects(servers: list, done: list) -> None:
+    """Wait until every flag is set; Ctrl+C cancels the servers still going.
+
+    By the flags and short sleeps, never `join`: before 3.13 a join that
+    Ctrl+C interrupts leaves its thread reading as finished (`is_alive()`
+    False) while it still runs, and that server would not be cancelled.
+    """
     restore = _hear_ctrl_c()
     try:
         while not all(done):
@@ -1201,6 +1255,7 @@ def _hear_ctrl_c():
 
 def reconnect(name: str = "") -> list[MCPServer]:
     """Reconnect one server by name, or every configured server."""
+    finish_startup()        # never closed or connected again under a start-up connect
     if name:
         server = get_server(name)
         if server is None:
@@ -1217,6 +1272,12 @@ def reconnect(name: str = "") -> list[MCPServer]:
 
 
 def shutdown() -> None:
+    global _startup
+    if _startup is not None:    # given up, not waited for: closing is not a reason to wait
+        for server, finished in zip(*_startup):
+            if not finished:
+                server.cancel()
+        _startup = None
     for server in _servers.values():
         server.close()
         if server.state == "connected":

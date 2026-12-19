@@ -12,7 +12,7 @@ mistakes are.
 
 ## 1. What this is
 
-A terminal AI assistant, ~42,000 lines of Python, no framework. It talks to
+A terminal AI assistant, ~47,000 lines of Python, no framework. It talks to
 Ollama, Anthropic, OpenAI and Gemini over plain HTTP (no vendor SDKs), gives the
 model 48 tools, and runs them with the user's approval. It can also hand whole
 turns to an agent hosted on Attacca and run the tools that agent calls back
@@ -1549,6 +1549,7 @@ for t in tests/*.py; do python "$t" || echo "FAILED: $t"; done
 | `test_listing.py` | That a `/skills`, `/mcp` or `/plugin` taller than the terminal opens as a browse-mode picker whose Enter prints one in full, that one which fits or has no terminal is printed as before, and that `/plugins` is `/plugin` |
 | `test_pager.py` | That the viewer scrolls by line, page and end and wraps by cells, that a report taller than the terminal opens in it and leaves one line (one that fits, a sub-command that asks, or no terminal: printed as before), that `/sessions` lists every session, that `!` output shows 5 lines, and that a completion menu that pushed the screen up gives its rows back when it closes |
 | `test_mcp_cancel.py` | That Ctrl+C while servers connect gives up on them at once, leaves them failed with a retry hint, and their processes are closed behind it |
+| `test_startup_speed.py` | That start-up connects the MCP servers in the background and the first turn waits for them (Ctrl+C skips), that `/connect`'s menu and provider list never ask Ollama, and that the prompt completes on a thread |
 | `test_mcp_disable.py` | That `/mcp disable <name>` keeps a server off across a reload through `MCP_DISABLED`, never edits its file, and `/mcp enable` brings it back |
 | `test_tdd.py` | That `/tdd` reaches a test file however its path is written, refuses in `dispatch_tool` - a shell command that writes one too -, holds nothing on disk, and lifts itself (§7a) |
 | `test_malformed_state.py` | State that is not the shape the code assumed: a message with no content, a hand-edited `memory.json`, a setting of nought - and that writing a file through a tool is atomic and leaves its line endings alone (5.7) |
