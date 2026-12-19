@@ -32,7 +32,6 @@ import time
 import warnings
 
 import requests
-from bs4 import BeautifulSoup
 
 from aetheris import config
 from aetheris import netguard
@@ -48,13 +47,23 @@ from aetheris import netguard
 # `warnings.simplefilter` - that resets the whole process's filters, and at
 # least one dependency does it. These stay for the cases the shapes miss: a
 # byte-order mark before an XML prolog, a guess a future bs4 adds.
-try:
-    from bs4 import MarkupResemblesLocatorWarning, XMLParsedAsHTMLWarning
-except ImportError:                       # a bs4 old enough not to raise them
-    pass
-else:
-    warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
-    warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
+def _parsed(raw: str):
+    """`raw` parsed by bs4, imported here: ~0.08s that only reading a page needs,
+    not every start. The filters above are set when it is first imported."""
+    from bs4 import BeautifulSoup
+    if not _parsed.quiet:
+        _parsed.quiet = True
+        try:
+            from bs4 import MarkupResemblesLocatorWarning, XMLParsedAsHTMLWarning
+        except ImportError:                       # a bs4 old enough not to raise them
+            pass
+        else:
+            warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
+            warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
+    return BeautifulSoup(raw, "html.parser")
+
+
+_parsed.quiet = False
 
 UA = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -183,7 +192,7 @@ def strip_html(raw):
         if end != -1:
             raw = stripped[end + 2:]
 
-    soup = BeautifulSoup(raw, "html.parser")
+    soup = _parsed(raw)
     for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "iframe", "svg", "form"]):
         tag.decompose()
     return _tidy_lines(soup.get_text("\n", strip=True))

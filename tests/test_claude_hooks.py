@@ -219,6 +219,31 @@ got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
 check("plain stdout is added as context", not got.block and got.context == "extra context hello",
       got.context)
 
+print("\n--- the hooks of one event run at once, as in Claude Code ---")
+slow_a = script("slow_a", "import time; time.sleep(1); print('from A')")
+slow_b = script("slow_b", "import time; time.sleep(0.5); print('from B')")
+write_json(USER_SETTINGS, {"hooks": {"UserPromptSubmit": [
+    {"matcher": "", "hooks": [{"type": "command", "command": slow_a},
+                              {"type": "command", "command": slow_b}]}]}})
+hooks.load(force=True)
+start = time.monotonic()
+got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
+took = time.monotonic() - start
+check("two one-second hooks take about one second, not the sum", took < 1.4, f"{took:.2f}s")
+check("what they said is folded in their configured order, not their finishing order",
+      got.context == "from A\nfrom B", repr(got.context))
+deny_marker = os.path.join(work, "logged-anyway")
+write_json(USER_SETTINGS, {"hooks": {"UserPromptSubmit": [
+    {"matcher": "", "hooks": [
+        {"type": "command", "command": script("deny_first", "sys.exit(2)")},
+        {"type": "command", "command": script("logger", (
+            f"open({deny_marker!r}, 'w').write('x')"))}]}]}})
+hooks.load(force=True)
+got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
+check("one hook's block still blocks", got.block)
+check("and does not stop another hook of the event from running, as in Claude Code",
+      os.path.exists(deny_marker))
+
 print("\n--- continue:false ends the turn ---")
 install("PostToolUse", script("halt", (
     "print(json.dumps({'continue': False, 'stopReason': 'enough'}))")))

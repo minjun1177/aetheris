@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import concurrent.futures
 import contextlib
 import io
 import json
@@ -5465,7 +5466,6 @@ async def main(resume_id: str = "") -> None:
         from aetheris import attacca
         attacca.connect_in_background()
     sidebar.release()
-    messages: list[dict] = [{"role": "system", "content": _compose_system_prompt()}]
 
     current_session_id = None
     # Adopted before the banner, so the banner reports the resumed session's
@@ -5478,8 +5478,17 @@ async def main(resume_id: str = "") -> None:
         current_session_id = resume_id
         hooks.current_session = resume_id      # so SessionStart already has its transcript
 
-    _welcome()
-    hooks.say(hooks.session_start("resume" if resumed else "startup"))
+    # SessionStart hooks mostly wait on processes of their own, so they run
+    # while the system prompt is built (asking Ollama what the model can do);
+    # what they say still comes after the banner. Their context is taken into
+    # the prompt just below. Started after `_adopt_session`, which sets the
+    # session id they are told.
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        starting = pool.submit(hooks.session_start, "resume" if resumed else "startup")
+        if not resumed:
+            messages = [{"role": "system", "content": _compose_system_prompt()}]
+        _welcome()
+        hooks.say(starting.result())
     if hooks.session_section():
         _refresh_system_prompt(messages)
     update.start_check()

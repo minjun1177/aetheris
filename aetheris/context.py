@@ -28,14 +28,24 @@ _correction = None               # observed tokens / estimated tokens
 _CORRECTION_WEIGHT = 0.3         # how fast it follows a change of subject
 
 
+_WIDE = re.compile("[\u1100-\u11ff"      # Hangul Jamo
+                   "\u2e80-\ua4cf"        # CJK radicals, Kana, Han
+                   "\uac00-\ud7a3"        # Hangul syllables
+                   "\uf900-\ufaff"        # CJK compatibility
+                   "\uff00-\uff60]")      # fullwidth forms
+# text -> its count. The sidebar recounts the whole conversation on every
+# keystroke, and all but the newest message are texts it has counted before.
+_wide_counts: dict = {}
+
+
 def _wide_chars(text: str) -> int:
     """Characters from a script that packs roughly two per token."""
-    return sum(1 for ch in text if
-               "\u1100" <= ch <= "\u11ff" or      # Hangul Jamo
-               "\u2e80" <= ch <= "\ua4cf" or      # CJK radicals, Kana, Han
-               "\uac00" <= ch <= "\ud7a3" or      # Hangul syllables
-               "\uf900" <= ch <= "\ufaff" or      # CJK compatibility
-               "\uff00" <= ch <= "\uff60")        # fullwidth forms
+    count = _wide_counts.get(text)
+    if count is None:
+        if len(_wide_counts) > 2000:
+            _wide_counts.clear()
+        count = _wide_counts[text] = len(text) - len(_WIDE.sub("", text))
+    return count
 
 
 def _raw_estimate(messages: list[dict]) -> float:

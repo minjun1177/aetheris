@@ -24,6 +24,7 @@ import os
 import re
 import threading
 import time
+import weakref
 
 from aetheris import paths
 
@@ -1150,6 +1151,10 @@ def _ollama_broken_call(error: BaseException) -> list:
              "total_seconds": 0.0, "eval_seconds": 0.0}]
 
 
+# event loop -> {host: ollama.AsyncClient}; a loop that is gone takes its clients.
+_ollama_async_clients = weakref.WeakKeyDictionary()
+
+
 class OllamaProvider(Provider):
     name = "ollama"
     label = "Ollama"
@@ -1243,8 +1248,20 @@ class OllamaProvider(Provider):
                               "parameters": s["input_schema"]}} for s in schemas]
 
     def _client(self):
+        """One client per daemon and event loop, kept for the requests after.
+
+        A new one per request loaded the CA certificates and opened a fresh
+        connection every time - ten times in a turn of tool calls - and was
+        never closed. Per loop, because a connection pooled in one
+        `asyncio.run` cannot be used from the next.
+        """
         import ollama
-        return ollama.AsyncClient(host=self.host) if self.host else ollama.AsyncClient()
+        clients = _ollama_async_clients.setdefault(asyncio.get_running_loop(), {})
+        client = clients.get(self.host)
+        if client is None:
+            client = clients[self.host] = (ollama.AsyncClient(host=self.host) if self.host
+                                           else ollama.AsyncClient())
+        return client
 
     def list_models(self) -> list:
         listing = ollama_client(self.host).list()

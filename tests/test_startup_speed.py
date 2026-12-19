@@ -179,6 +179,46 @@ try:
           meta.get("/connect ollama", "").startswith("ready"), meta.get("/connect ollama"))
     mute.close()
 
+    print("\n--- one Ollama client per daemon and event loop ---")
+    import asyncio
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from fakes.fake_ollama import FakeOllama, DEFAULT_MODEL
+    with FakeOllama(default="Hello.") as fake:
+        ollama_provider = providers.OllamaProvider({"base_url": fake.url, "model": DEFAULT_MODEL})
+
+        async def two_replies():
+            texts, clients = [], []
+            for _ in range(2):
+                clients.append(ollama_provider._client())
+                parts = [event.get("text", "") async for event in ollama_provider.stream(
+                    [{"role": "user", "content": "hi"}])]
+                texts.append("".join(parts))
+            return texts, clients
+
+        first_texts, first_clients = asyncio.run(two_replies())
+        check("two requests in one loop share a client (no new TLS setup and connection each)",
+              first_clients[0] is first_clients[1])
+        check("and both are answered", first_texts == ["Hello.", "Hello."], first_texts)
+        second_texts, second_clients = asyncio.run(two_replies())
+        check("a later event loop gets a client of its own",
+              second_clients[0] is not first_clients[0])
+        check("and its requests are answered too, not refused for a closed loop",
+              second_texts == ["Hello.", "Hello."], second_texts)
+
+    print("\n--- start-up does not load what only a web page needs ---")
+    import subprocess
+    probe = subprocess.run(
+        [sys.executable, "-I", "-c",
+         f"import sys; sys.path.insert(0, {ROOT!r}); import aetheris.app; "
+         "print('bs4' in sys.modules)"],
+        capture_output=True, text=True, timeout=120,
+        env={**os.environ, "AETHERIS_HOME": HOME})
+    check("importing the app leaves bs4 unloaded", probe.stdout.strip() == "False",
+          (probe.stdout + probe.stderr)[-300:])
+    from aetheris import websearch
+    check("and a page is still read as text",
+          websearch.strip_html("<p>one</p><script>x()</script><p>two</p>") == "one\ntwo")
+
     print("\n--- the prompt completes on a thread ---")
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput

@@ -132,6 +132,25 @@ check("English is still counted sensibly",
 
 wide = context._wide_chars("안녕 hello 漢字 かな")   # 2 Hangul + 2 Han + 2 Kana
 check("wide scripts are counted apart from Latin", wide == 6, str(wide))
+# Each range's ends are wide, and the characters just outside them are not.
+edges = "\u1100\u11ff\u2e80\ua4cf\uac00\ud7a3\uf900\ufaff\uff00\uff60"
+outside = "\u10ff\u1200\u2e7f\ua4d0\uabff\ud7a4\uf8ff\ufb00\ufeff\uff61"
+check("every range is counted inclusively",
+      context._wide_chars(edges) == len(edges) and context._wide_chars(outside) == 0,
+      f"{context._wide_chars(edges)}/{len(edges)}, {context._wide_chars(outside)}")
+
+# The sidebar counts the whole conversation on every keystroke: a long one
+# used to cost ~50ms a key on a Raspberry Pi, typing included.
+import time as _time
+long_chat = [{"role": "user", "content": f"turn {i} " + "한국어 and code() " * 2000}
+             for i in range(10)]
+context._estimate_tokens(long_chat)
+start = _time.perf_counter()
+for _ in range(10):
+    context._estimate_tokens(long_chat)
+per_call = (_time.perf_counter() - start) / 10
+check("recounting an unchanged long conversation is quick", per_call < 0.002,
+      f"{per_call * 1000:.1f}ms a count")
 
 before = context._estimate_tokens(korean)
 context.observe_usage(korean, int(before * 1.5))

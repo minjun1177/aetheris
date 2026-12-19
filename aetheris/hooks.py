@@ -520,6 +520,30 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     return process.returncode, out or "", err or ""
 
 
+def _run_all(chosen: list, stdin: str, tool: str) -> list:
+    """Run an event's hooks at once, as Claude Code does. Their results, in order.
+
+    One after another, every tool call waited for the sum of its hooks. All of
+    them run, a block included: Claude Code's docs say not to count on one
+    hook's deny to keep another from running. Daemon threads joined in turn,
+    so a Ctrl+C here is not held until the slowest hook's timeout.
+    """
+    if len(chosen) == 1:
+        return [_run_claude(chosen[0], stdin, tool)]
+    ran = [None] * len(chosen)
+
+    def run(index: int, hook) -> None:
+        ran[index] = _run_claude(hook, stdin, tool)
+
+    threads = [threading.Thread(target=run, args=(index, hook), daemon=True)
+               for index, hook in enumerate(chosen)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return [result or (1, "", "did not finish") for result in ran]
+
+
 def _json_object(text: str):
     text = text.strip()
     if not text.startswith("{"):
@@ -610,8 +634,9 @@ def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None 
             body["tool_name"] = claudecompat.to_claude(tool)
             body["tool_input"] = claudecompat.input_for_hook(tool, arguments or {})
         stdin = json.dumps(body, ensure_ascii=False, default=str)
-        for hook in chosen:
-            status, out, err = _run_claude(hook, stdin, tool)
+        ran = _run_all(chosen, stdin, tool)
+        # Read in the order they are configured, whichever finished first.
+        for hook, (status, out, err) in zip(chosen, ran):
             _read(hook, event, tool, status, out, err, result)
             if result.block or result.stop:
                 break

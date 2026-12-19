@@ -143,6 +143,12 @@ This is how Claude Code runs them. A hook's `args` used to be dropped, so the
 program ran alone - `python3` with no arguments, which on Windows is the
 Microsoft Store's stand-in and opened the Store at every start and `/clear`.
 
+The hooks of one event run at the same time, as in Claude Code, so a tool
+call waits for the slowest of them rather than for all of them in turn.
+What they say is read in the order they are configured. Every one of them
+runs even when another blocks: do not count on one hook's block to keep
+another from running.
+
 ### Input and output
 
 stdin is Claude Code's JSON: `session_id` (one id for the whole conversation,
