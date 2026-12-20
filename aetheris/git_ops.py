@@ -341,13 +341,27 @@ def _in_index(path: str, root: str) -> bool:
 
 
 def _secrets_staged(paths: list, root: str) -> list:
-    """The names of the secrets the lines staged for `paths` would add to git."""
+    """The names of the secrets the lines staged for `paths` would add to git.
+
+    Read hunk by hunk: an added line whose own text starts `++` reads as
+    `+++` in a diff and was skipped as a header. `--text`, so a file git
+    calls binary (a `.pem` marked so, a UTF-16 `.env`) is read too. A diff
+    git could not give is not a clean one: it is reported as unchecked.
+    """
     from aetheris import vault
-    diff = _git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--", *paths,
-                cwd=root).stdout or ""
-    added = "\n".join(line[1:] for line in diff.splitlines()
-                      if line.startswith("+") and not line.startswith("+++"))
-    return vault.secrets_in(added)
+    shown = _git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--text",
+                 "--", *paths, cwd=root)
+    if shown.returncode != 0:
+        return ["(the staged diff could not be read, so it was not checked)"]
+    added, in_hunk = [], False
+    for line in (shown.stdout or "").splitlines():
+        if line.startswith("@@"):
+            in_hunk = True
+        elif line.startswith("diff --git"):
+            in_hunk = False
+        elif in_hunk and line.startswith("+"):
+            added.append(line[1:])
+    return vault.secrets_in("\n".join(added))
 
 
 def ignored(path: str) -> bool:

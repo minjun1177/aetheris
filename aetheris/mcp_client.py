@@ -1168,7 +1168,15 @@ def startup_pending() -> bool:
 
 def startup_running() -> bool:
     """Whether a start-up connect is still going, so a wait would be felt."""
-    return _startup is not None and not all(_startup[1])
+    startup = _startup                  # read once: `finish_startup` clears it meanwhile
+    return startup is not None and not all(startup[1])
+
+
+def connecting(server) -> bool:
+    """Whether `server` is one the start-up is still connecting."""
+    startup = _startup
+    return (startup is not None and server.state == "idle"
+            and any(server is s and not done for s, done in zip(*startup)))
 
 
 def finish_startup() -> list:
@@ -1612,7 +1620,10 @@ def native_tool_schemas() -> list:
     if not _cfg("MCP_ENABLED"):
         return []
     schemas = []
-    for entry, schema in zip(_tool_entries(), _raw_input_schemas()):
+    # One look at which servers are shown, for both lists: a start-up connect
+    # finishing between two looks paired a tool's name with another's schema.
+    servers = shown_servers()
+    for entry, schema in zip(_entries_for(servers), _raw_input_schemas(servers)):
         schemas.append({
             "name": entry["name"],
             "description": entry["description"],
@@ -1633,7 +1644,7 @@ def native_tool_schemas() -> list:
     return schemas
 
 
-def _raw_input_schemas() -> list:
+def _raw_input_schemas(servers: list | None = None) -> list:
     """The servers' own schemas, in the same order `_tool_entries` returns.
 
     `shown_servers()` in both, because `native_tool_schemas` zips the two: a
@@ -1642,7 +1653,7 @@ def _raw_input_schemas() -> list:
     """
     limit = int(_cfg("MCP_MAX_TOOLS_PER_SERVER"))
     schemas = []
-    for server in shown_servers():
+    for server in shown_servers() if servers is None else servers:
         for tool in server.tools[:limit]:
             if not str(tool.get("name") or "").strip():
                 continue

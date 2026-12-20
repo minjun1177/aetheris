@@ -1524,25 +1524,35 @@ def ask_the_driver(title: str, details, choices, prompt: str,
         return _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout)
 
 
-def _timed_input(prompt: str, seconds: float) -> str | None:
-    """`input(prompt)` that gives up after `seconds`: None then. EOFError at end of input.
+def _timed_input(prompt: str, deadline: float) -> str | None:
+    """`input(prompt)` that gives up at `deadline` (time.monotonic): None then.
+    EOFError at end of input.
 
-    Read a byte at a time once the line is there, never through `sys.stdin`'s
-    buffer: a buffered read takes what was typed after the line with it, and
-    the next question would wait for an answer already given.
+    Only at a terminal. Piped input is read by `input()` as before: Python's
+    own buffer may already hold the next line, which a wait on the file
+    descriptor cannot see, and it would be taken for the end of input.
+
+    At a terminal the line is read a byte at a time once it is there, never
+    through `sys.stdin`'s buffer, and every byte is waited for against the
+    same deadline. The prompt goes straight to the terminal, as `input()`'s
+    does: `screen.typed` is what records it.
     """
     import time
-    sys.stdout.write(prompt)
-    sys.stdout.flush()
-    deadline = time.monotonic() + seconds
+    out = sys.__stdout__ or sys.stdout
     if os.name == "nt":
-        return _timed_input_windows(deadline)
+        return _timed_input_windows(prompt, deadline, out)
     try:
         fd = sys.stdin.fileno()
+        console = os.isatty(fd)
     except (AttributeError, OSError, ValueError):
-        return input()
+        console = False
+    if not console:
+        return input(prompt)
     import select
-    while True:
+    out.write(prompt)
+    out.flush()
+    data = b""
+    while not data.endswith(b"\n"):
         left = deadline - time.monotonic()
         if left <= 0:
             try:
@@ -1550,12 +1560,11 @@ def _timed_input(prompt: str, seconds: float) -> str | None:
                 termios.tcflush(fd, termios.TCIFLUSH)   # half a line typed is not an answer
             except Exception:
                 pass
-            print()
+            out.write("\n")
+            out.flush()
             return None
-        if select.select([fd], [], [], min(left, 0.5))[0]:
-            break
-    data = b""
-    while not data.endswith(b"\n"):
+        if not select.select([fd], [], [], min(left, 0.5))[0]:
+            continue
         chunk = os.read(fd, 1)
         if not chunk:
             if data:
@@ -1565,7 +1574,7 @@ def _timed_input(prompt: str, seconds: float) -> str | None:
     return data.decode("utf-8", "replace").rstrip("\r\n")
 
 
-def _timed_input_windows(deadline: float) -> str | None:
+def _timed_input_windows(prompt: str, deadline: float, out) -> str | None:
     """The console's keys until Enter or `deadline`; no console falls back to `input()`."""
     import time
     try:
@@ -1574,7 +1583,16 @@ def _timed_input_windows(deadline: float) -> str | None:
     except (ImportError, AttributeError, ValueError):
         console = False
     if not console:
-        return input()
+        return input(prompt)
+
+    def show(text: str) -> None:
+        try:
+            out.write(text)
+            out.flush()
+        except (UnicodeEncodeError, OSError, ValueError):
+            pass
+
+    show(prompt)
     typed = []
     while time.monotonic() < deadline:
         if not msvcrt.kbhit():
@@ -1582,7 +1600,7 @@ def _timed_input_windows(deadline: float) -> str | None:
             continue
         key = msvcrt.getwch()
         if key in ("\r", "\n"):
-            print()
+            show("\n")
             return "".join(typed)
         if key == "\x03":
             raise KeyboardInterrupt
@@ -1590,14 +1608,15 @@ def _timed_input_windows(deadline: float) -> str | None:
             msvcrt.getwch()                     # an arrow or a function key: two codes
         elif key == "\x08":
             if typed:
-                typed.pop()
-                sys.stdout.write("\b \b")
-                sys.stdout.flush()
+                gone = typed.pop()
+                cells = max(1, config.cell_width(gone))     # a Hangul syllable is two
+                show("\b" * cells + " " * cells + "\b" * cells)
         elif key >= " ":
             typed.append(key)
-            sys.stdout.write(key)
-            sys.stdout.flush()
-    print()
+            show(key)
+    while msvcrt.kbhit():                       # half a line typed is not an answer
+        msvcrt.getwch()
+    show("\n")
     return None
 
 
@@ -1752,14 +1771,17 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
     keys = [] if free_text else [c[0].lower() for c in choices
                                  if isinstance(c, (tuple, list)) and c]
     from aetheris import screen, sidebar
+    import time
+    deadline = time.monotonic() + timeout if timeout else 0     # one time for the question
     while True:
         try:
             with hearing_ctrl_c(), sidebar.aside():
                 if timeout and not secret:
-                    answer = _timed_input(prompt, timeout)
+                    answer = _timed_input(prompt, deadline)
                 else:
                     answer = _read_secret(prompt) if secret else input(prompt)
             if answer is None:
+                screen.typed(prompt, "")
                 print(f"  {S.WARN}⚠ No answer in {int(timeout)}s - that is a no.{S.R}")
                 return None
         except EOFError:

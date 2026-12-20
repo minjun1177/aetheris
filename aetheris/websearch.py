@@ -52,7 +52,6 @@ def _parsed(raw: str):
     not every start. The filters above are set when it is first imported."""
     from bs4 import BeautifulSoup
     if not _parsed.quiet:
-        _parsed.quiet = True
         try:
             from bs4 import MarkupResemblesLocatorWarning, XMLParsedAsHTMLWarning
         except ImportError:                       # a bs4 old enough not to raise them
@@ -60,6 +59,7 @@ def _parsed(raw: str):
         else:
             warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
             warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
+        _parsed.quiet = True                      # after: a second thread waits for none
     return BeautifulSoup(raw, "html.parser")
 
 

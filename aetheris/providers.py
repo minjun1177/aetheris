@@ -1150,9 +1150,10 @@ def _ollama_broken_call(error: BaseException) -> list:
              "total_seconds": 0.0, "eval_seconds": 0.0}]
 
 
-# host -> (event loop, ollama.AsyncClient). One slot per host, not one per loop:
-# a client holds its loop, so a table of loops never let one go, and every
-# sub-agent's loop left a client and its sockets behind.
+# (host, thread) -> (event loop, ollama.AsyncClient). Not keyed by the loop: a
+# client holds its loop, so a table of loops never let one go, and every
+# sub-agent's loop left a client and its sockets behind. Per thread, so
+# sub-agents running side by side do not keep replacing each other's.
 _ollama_async_clients: dict = {}
 
 
@@ -1258,9 +1259,13 @@ class OllamaProvider(Provider):
         """
         import ollama
         loop = asyncio.get_running_loop()
-        kept = _ollama_async_clients.get(self.host)
+        slot = (self.host, threading.get_ident())
+        kept = _ollama_async_clients.get(slot)
         if kept is None or kept[0] is not loop:
-            kept = _ollama_async_clients[self.host] = (
+            for gone in [k for k, (owner, _) in list(_ollama_async_clients.items())
+                         if owner.is_closed()]:
+                _ollama_async_clients.pop(gone, None)     # a finished sub-agent's
+            kept = _ollama_async_clients[slot] = (
                 loop, ollama.AsyncClient(host=self.host) if self.host else ollama.AsyncClient())
         return kept[1]
 

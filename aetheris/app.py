@@ -1982,15 +1982,18 @@ def _finish_mcp_startup(messages: list) -> None:
     if not mcp_client.startup_pending():
         return
     waiting = mcp_client.startup_running()
+    # Straight to the terminal: a passing line, not part of what `/mcp` printed
+    # (which is kept, and was keeping the escape that erases this).
+    out = sys.__stdout__ or sys.stdout
     if waiting:
-        sys.stdout.write(f"  {S.MUTED}⟳ waiting for the MCP servers… Ctrl+C skips{S.R}")
-        sys.stdout.flush()
+        out.write(f"  {S.MUTED}⟳ waiting for the MCP servers… Ctrl+C skips{S.R}")
+        out.flush()
     try:
         servers = mcp_client.finish_startup()
     finally:
         if waiting:
-            sys.stdout.write("\r\033[K")
-            sys.stdout.flush()
+            out.write("\r\033[K")
+            out.flush()
     _refresh_system_prompt(messages)
     # The config files' own errors were said at start-up, when they were read.
     _report_mcp_problems([s for s in servers if s.state == "failed"], config_errors=False)
@@ -4342,6 +4345,8 @@ async def _cmd_btw(chat, user_input: str, cmd: str):
     if not question:
         print(f"  {S.ERR}✗ Usage: /btw <question>{S.R}\n")
         return _HANDLED
+    if mcp_client.startup_pending():
+        _finish_mcp_startup(chat.messages)      # it is a request with the turn's tools
     if providers.current().drives_turns:
         print(f"  {S.WARN}⚠ Attacca answers inside its own conversation, so a "
               f"question there would be kept. Ask it as a message.{S.R}\n")
@@ -4386,6 +4391,8 @@ async def _cmd_compact(chat, user_input: str, cmd: str):
         print(f"  {S.WARN}⚠ Attacca keeps its own context; there is nothing here "
               f"to compact.{S.R}\n")
         return _HANDLED
+    if mcp_client.startup_pending():
+        _finish_mcp_startup(chat.messages)
     from aetheris import context
     # Its own bar in /usage, as /btw has: the summary is a request of its own.
     config.next_turn()
@@ -4650,7 +4657,10 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             return _HANDLED
         print(f"  {S.MUTED}◆ running {item['tool']}: {_shown_call(item)}{S.R}")
         vault.approve_once(item["tool"], item["arguments"])
-        result = tools.dispatch_tool(item["tool"], item["arguments"])
+        try:
+            result = tools.dispatch_tool(item["tool"], item["arguments"])
+        finally:
+            vault.forget_approval(item["tool"], item["arguments"])
         result = vault.redact(result if isinstance(result, str) else str(result))
         print(f"\n{result}\n")
         chat.messages.append({"role": "user", "content": (
@@ -4677,7 +4687,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             return _HANDLED
         ok, where = permissions.remove_secret_host(parts[2], parts[3] if len(parts) > 3 else "")
         print(f"  {S.OK}✓ {parts[2]}: {parts[3] if len(parts) > 3 else 'every host'} taken back{S.R}"
-              f" {S.MUTED}({where}){S.R}\n" if ok else f"  {S.ERR}✗ {where}{S.R}\n")
+              f" {S.MUTED}({where}){S.R}\n" if ok else f"  {S.WARN}⚠ Nothing taken back: {where}{S.R}\n")
         return _HANDLED
     if sub == "rules":
         grants = permissions.secret_grants()
@@ -4702,11 +4712,15 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
     if not vault.enabled():
         print(f"  {S.WARN}SECRET_REDACT is off - nothing is hidden.{S.R}\n")
         return _HANDLED
+    def short(path: str) -> str:
+        home, here = os.path.expanduser("~"), os.getcwd()
+        if path.startswith(here + os.sep):
+            return os.path.relpath(path, here)
+        return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
     shown = vault.files() + vault.files(env=False)
     print(f"  {S.GRAY}hidden from the model{S.R}  "
-          + (", ".join(os.path.relpath(p) if not p.startswith(os.path.expanduser("~"))
-                       or p.startswith(os.getcwd()) else p.replace(os.path.expanduser("~"), "~")
-                       for p in shown) or f"{S.MUTED}no secret files found{S.R}"))
+          + (", ".join(short(p) for p in shown) or f"{S.MUTED}no secret files found{S.R}"))
     print(f"  {S.GRAY}a command using one{S.R}    SECRET_USE {S.WHITE}{config.SECRET_USE}{S.R}"
           f"{S.MUTED}, {len(config.SECRET_RULES or [])} SECRET_RULES rule(s), asked "
           f"{config.SECRET_ASK_TIMEOUT}s{S.R}")
@@ -5575,12 +5589,17 @@ async def main(resume_id: str = "") -> None:
     # what they say still comes after the banner. Their context is taken into
     # the prompt just below. Started after `_adopt_session`, which sets the
     # session id they are told.
-    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(1)
+    try:
         starting = pool.submit(hooks.session_start, "resume" if resumed else "startup")
         if not resumed:
             messages = [{"role": "system", "content": _compose_system_prompt()}]
         _welcome()
         hooks.say(starting.result())
+    finally:
+        # Not `with`: its exit waits for the hooks, and an error or a Ctrl+C
+        # above would wait with it, up to the hooks' timeout.
+        pool.shutdown(wait=False)
     if hooks.session_section():
         _refresh_system_prompt(messages)
     update.start_check()

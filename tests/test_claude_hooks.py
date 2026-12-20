@@ -244,6 +244,17 @@ check("one hook's block still blocks", got.block)
 check("and does not stop another hook of the event from running, as in Claude Code",
       os.path.exists(deny_marker))
 
+write_json(USER_SETTINGS, {"hooks": {"UserPromptSubmit": [
+    {"matcher": "", "hooks": [{"type": "command", "command": script("fine", "print('fine')")},
+                              {"type": "command", "command": "echo \x00broken"}]}]}})
+hooks.load(force=True)
+with contextlib.redirect_stderr(io.StringIO()) as errors:
+    got = hooks.run_event("UserPromptSubmit", {"prompt": "hello"})
+check("a hook that cannot even start is a message, not a traceback beside the others",
+      "Traceback" not in errors.getvalue() and got.context == "fine"
+      and any("could not" in message for message in got.messages),
+      repr((errors.getvalue()[-120:], got.context, got.messages)))
+
 print("\n--- continue:false ends the turn ---")
 install("PostToolUse", script("halt", (
     "print(json.dumps({'continue': False, 'stopReason': 'enough'}))")))

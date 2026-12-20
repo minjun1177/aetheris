@@ -533,7 +533,10 @@ def _run_all(chosen: list, stdin: str, tool: str) -> list:
     ran = [None] * len(chosen)
 
     def run(index: int, hook) -> None:
-        ran[index] = _run_claude(hook, stdin, tool)
+        try:
+            ran[index] = _run_claude(hook, stdin, tool)
+        except Exception as error:      # said as the hook's failure, not a traceback
+            ran[index] = (127, "", f"could not run: {error}")
 
     threads = [threading.Thread(target=run, args=(index, hook), daemon=True)
                for index, hook in enumerate(chosen)]

@@ -31,8 +31,9 @@ from aetheris import paths
 
 TRUST_FILE_NAME = "trusted-configs.json"
 
-# Decisions made in this process, by `_key(path)`: True or False. Checked before
-# the file on disk, so a "no" holds for the session without being saved.
+# Decisions made in this process, by `_key(path)`: (answer, the fingerprint a
+# yes was given for). Checked before the file on disk, so a "no" holds for the
+# session without being saved, and a yes holds only for the same contents.
 _session: dict = {}
 
 
@@ -73,7 +74,13 @@ def decision(path: str):
     """
     key = _key(path)
     if key in _session:
-        return _session[key]
+        answer, digest = _session[key]
+        # A yes is for the contents it was given to: a file rewritten since
+        # (by the model, with a write tool) is asked about again, not obeyed.
+        if answer is not True or digest == fingerprint(path):
+            return answer
+        _session.pop(key, None)
+        return None
     saved = _load().get(key)
     if isinstance(saved, dict) and saved.get("sha256"):
         if saved["sha256"] == fingerprint(path):
@@ -92,7 +99,7 @@ def remember(path: str, trusted: bool) -> str:
     session only, and drops any older yes for the file from disk.
     """
     key = _key(path)
-    _session[key] = bool(trusted)
+    _session[key] = (bool(trusted), fingerprint(path) if trusted else "")
     files = _load()
     if trusted:
         digest = fingerprint(path)

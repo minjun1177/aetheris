@@ -202,12 +202,17 @@ def _took(seconds: float) -> str:
 MOVE = threading.Event()
 
 
+# Set while a call runs whose output must not be kept anywhere the model can
+# read it later - a `SECRET_USE=blind` call: it runs here, to the end.
+PINNED = contextvars.ContextVar("pinned", default=False)
+
+
 def movable() -> bool:
     """Whether a call made here may move to the background: only the main
     conversation's, on the main thread - not a sub-agent's, nor a turn nobody
     is watching, which has nobody to carry on the conversation with."""
     return (threading.current_thread() is threading.main_thread()
-            and not _cfg("SUBAGENT_DEPTH") and not _cfg("UNATTENDED"))
+            and not _cfg("SUBAGENT_DEPTH") and not _cfg("UNATTENDED") and not PINNED.get())
 
 
 def room() -> bool:

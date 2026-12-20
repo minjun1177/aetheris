@@ -134,11 +134,12 @@ def _mcp_rows() -> list:
         return []
     label = {"connected": (S.OK, "connected"), "failed": (S.ERR, "error"),
              "disabled": (S.MUTED, "disabled"), "idle": (S.MUTED, "not started")}
-    if getattr(mcp, "startup_running", lambda: False)():
-        label["idle"] = (S.MUTED, "connecting")     # start-up's, in the background
+    connecting = getattr(mcp, "connecting", lambda server: False)
     rows = [(S.INFO, "MCP")]
     for server in servers:
         style, said = label.get(server.state, (S.MUTED, server.state))
+        if connecting(server):
+            style, said = S.MUTED, "connecting"     # start-up's, in the background
         if (server.state == "failed" and getattr(server, "www_authenticate", "")) \
                 or (server.state == "connected" and getattr(server, "signed_out", False)):
             style, said = S.WARN, "sign in"
