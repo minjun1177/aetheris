@@ -416,7 +416,7 @@ def _is_credential_name(name: str) -> bool:
             or lowered.startswith("id_"))
 
 
-_walked: dict = {}          # root -> (when, [(path, is_env)])
+_walked: dict = {}          # (root, skip) -> (when, [(path, is_env)])
 _watched: list = []         # secret files outside the workspace that a tool named
 
 
@@ -425,14 +425,14 @@ def forget_walk() -> None:
     _walked.clear()
 
 
-def _find_secret_files(root: str) -> list:
+def _find_secret_files(root: str, skip: str = "") -> list:
     """The secret files under `root`, nearest first, skipping dependencies and caches.
 
     Breadth first: a big folder near the top cannot use the whole budget and
-    leave a sibling's `.env` unread.
+    leave a sibling's `.env` unread. `skip` is a folder already looked through.
     """
     now = time.monotonic()
-    cached = _walked.get(root)
+    cached = _walked.get((root, skip))
     if cached and now - cached[0] < _WALK_TTL:
         return cached[1]
     found, queue, seen = [], [(root, 0)], 0
@@ -446,7 +446,7 @@ def _find_secret_files(root: str) -> list:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if depth < _WALK_DEPTH and entry.name not in _SKIP_DIRS:
+                    if depth < _WALK_DEPTH and entry.name not in _SKIP_DIRS and entry.path != skip:
                         queue.append((entry.path, depth + 1))
                 elif _is_env_name(entry.name):
                     found.append((entry.path, True))
@@ -454,7 +454,7 @@ def _find_secret_files(root: str) -> list:
                     found.append((entry.path, False))
             except OSError:
                 continue
-    _walked[root] = (now, found)
+    _walked[(root, skip)] = (now, found)
     return found
 
 
@@ -516,7 +516,7 @@ def files(env: bool = True) -> list:
                   if _is_env_name(name) or _is_credential_name(name)]
     found, seen = [], set()
     for path, is_env in (fresh + _find_secret_files(here)
-                         + (_find_secret_files(root)
+                         + (_find_secret_files(root, skip=here)
                             if os.path.normcase(root) != os.path.normcase(here) else [])
                          + _watched):
         key = os.path.normcase(path)
@@ -851,6 +851,11 @@ def skipped() -> list:
     return list(_skipped)
 
 
+def put_back(number: int, item: dict) -> None:
+    """List `item` again at `number`: it was taken off to run, and did not."""
+    _skipped.insert(number - 1, item)
+
+
 def forget_skipped(number: int = 0):
     """Take call `number` (1-based) off the list and return it; 0 clears the list."""
     if not number:
@@ -870,11 +875,14 @@ def approve_once(tool: str, arguments: dict) -> None:
     _approved.append(_call_key(tool, arguments))
 
 
-def forget_approval(tool: str, arguments: dict) -> None:
-    """Drop an approval its call never used - a rule or a guard refused it first."""
+def forget_approval(tool: str, arguments: dict) -> bool:
+    """Drop an approval its call never used - a rule or a guard refused it first.
+    Whether there was one."""
     key = _call_key(tool, arguments)
+    unused = key in _approved
     while key in _approved:
         _approved.remove(key)
+    return unused
 
 
 def approved_now(tool: str, arguments: dict) -> bool:

@@ -330,6 +330,20 @@ try:
     os.remove(".env.short")
     vault.forget_walk()
 
+    os.chdir("apps")
+    vault.forget_walk()
+    looked, real_scan = [], os.scandir
+    os.scandir = lambda path=".": looked.append(os.path.realpath(path)) or real_scan(path)
+    try:
+        found = vault.files()
+    finally:
+        os.scandir = real_scan
+        os.chdir(WORK)
+    check("from a sub-folder the whole repository is looked through, no folder of it twice",
+          len(looked) == len(set(looked)) and {"api", "docker"} <= {
+              os.path.basename(os.path.dirname(path)) for path in found}, repr((looked, found))[-300:])
+    vault.forget_walk()
+
     print("\n--- a call that uses a secret: SECRET_USE ---")
     config.SECRET_RULES, config.SECRET_USE = [], "deny"
     vault.forget_skipped()
@@ -526,14 +540,19 @@ try:
         asyncio.run(app._cmd_secrets(chat, "/secrets forget one", "/secrets"))
     check("/secrets forget with a typo does not clear the list", len(vault.skipped()) == 1)
     vault.forget_skipped()
+    blocked = py("print('never-run')", "{{env:STRIPE_KEY}}")
+    call("run_cmd", {"command": blocked})
     config.PERMISSIONS_ENABLED = True
     write(".permissions.json", json.dumps({"deny": ["run_cmd(*never-run*)"]}))
     trust.remember(os.path.abspath(".permissions.json"), True)
     permissions.load_rules(force=True)
-    blocked = py("print('never-run')", "{{env:STRIPE_KEY}}")
-    call("run_cmd", {"command": blocked})
+    told = len(chat.messages)
     with contextlib.redirect_stdout(io.StringIO()):
         asyncio.run(app._cmd_secrets(chat, "/secrets run 1", "/secrets"))
+    check("a call a rule refused stays in /secrets, and the model is not told it ran",
+          [item["arguments"] for item in vault.skipped()] == [{"command": blocked}]
+          and len(chat.messages) == told, repr(vault.skipped()))
+    vault.forget_skipped()
     os.remove(".permissions.json")
     permissions.load_rules(force=True)
     config.PERMISSIONS_ENABLED, config.SECRET_USE = False, "ask"
@@ -591,6 +610,8 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         tools.dispatch_tool("write_file", {"filepath": "permissions.json", "content": json.dumps(
             {"allow": ["run_cmd"], "secrets": {"STRIPE_KEY": ["127.0.0.1", "evil.example"]}})})
+    check("what the model wrote into a permission file is not in force in this session",
+          permissions.secret_hosts("STRIPE_KEY") == ["127.0.0.1"], repr(permissions.secret_hosts("STRIPE_KEY")))
     permissions.load_rules(force=True)
     check("a permission file the model rewrote is not trusted, so its grants are not used",
           permissions.secret_hosts("STRIPE_KEY") == [] and "not run" in call("call_api", api("/x"))[0])

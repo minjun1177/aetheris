@@ -4657,12 +4657,19 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             return _HANDLED
         print(f"  {S.MUTED}◆ running {item['tool']}: {_shown_call(item)}{S.R}")
         vault.approve_once(item["tool"], item["arguments"])
+        waiting = len(vault.skipped())
         try:
             result = tools.dispatch_tool(item["tool"], item["arguments"])
         finally:
-            vault.forget_approval(item["tool"], item["arguments"])
+            unused = vault.forget_approval(item["tool"], item["arguments"])
         result = vault.redact(result if isinstance(result, str) else str(result))
         print(f"\n{result}\n")
+        if unused and result.startswith(config.TOOL_REFUSAL_PREFIX):
+            # A rule, a guard or a hook refused it before it ran.
+            if len(vault.skipped()) == waiting:
+                vault.put_back(number, item)
+            print(f"  {S.MUTED}It did not run, and is still in /secrets.{S.R}\n")
+            return _HANDLED
         chat.messages.append({"role": "user", "content": (
             f"[System] Earlier, {item['tool']} was not run because it uses "
             f"{', '.join(item['names'])} and {item['why']}. The user has now run it "

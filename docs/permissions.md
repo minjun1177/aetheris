@@ -323,8 +323,10 @@ with the secret filled in and tells the model how it went; `/secrets forget
 
 **A permission file the model rewrites stops being trusted.** A file you
 trusted - or that the harness wrote for you, with `a` or `/secrets allow` - is
-trusted for the contents it had then. Changed by a write tool afterwards, it
-is asked about again, and until then only its `deny` rules apply.
+trusted for the contents it had then. Changed by a write tool afterwards, the
+new contents gain nothing: the rules already read stay in force, and at the
+next start or `/perms reload` you are asked about the file again. Until you say
+yes there, only its `deny` rules apply.
 
 **`blind` is against accidents, not against a model out to get the key.** It
 keeps the output from the model, and nothing else: the command still runs
