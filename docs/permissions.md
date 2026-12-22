@@ -284,10 +284,11 @@ the project's permission file:
 ```
 
 A call is covered when its host is granted for every secret it fills in.
-The question for one that is not says where it goes and offers `y` (this
+The question for one that is not shows the whole call - headers, body, stdin -
+says where it goes and offers `y` (this
 once), `s` (these secrets to this host for the rest of the session), `a` (the
 same, kept) and `n`. `/secrets allow STRIPE_KEY api.stripe.com` grants one by
-hand, `/secrets rules` lists them, `/secrets remove STRIPE_KEY [host]` takes
+hand (a host without its port), `/secrets rules` lists them, `/secrets remove STRIPE_KEY [host]` takes
 one back, and `/perms` shows them too. A grant is written to the permission
 file already in use (`.permissions.json`, or `permissions.json` if that is
 the one there) so its other rules stay in force.
@@ -298,12 +299,13 @@ its text: a second host with no scheme, `ping {{env:K}}.example.org`, an
 option the shell spells out of `$'..'` or `{a,b}`, a `| tr` that turns the key
 back into text - each got a key past a reading of the command. They run under
 a `SECRET_RULES` rule naming **exactly** that command (a wildcard in a command
-rule covers nothing: it is room for `-x proxy` or a second host), after a `y`
+rule covers nothing: it is room for `-x proxy` or a second host; so does any
+rule when the call has a `stdin`, which it does not name), after a `y`
 at the question (`a` keeps such an exact rule), or as `SECRET_USE` says.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax: an exact command (`run_cmd(...)`, wildcards escaped as `[*]`), or a `call_api(https://api.stripe.com/*)` URL pattern |
+| `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax: an exact command (`run_cmd(...)`, wildcards escaped as `[*]`), or a `call_api(https://api.stripe.com/*)` URL pattern - a `*` in its host matches within the host only |
 | `SECRET_USE` | `ask` | What happens to a call nothing covers: `ask` - you are asked, even in auto mode, and no answer within `SECRET_ASK_TIMEOUT` is a no; `blind` - it runs, and the model is told only its exit code (or HTTP status), never its output: it runs in the foreground to the end, its output is not saved to a file, and a command left waiting for input is stopped; `deny` - it is not run |
 | `SECRET_ASK_TIMEOUT` | `120` | Seconds the question waits, at a terminal (for the whole question - a wrong answer does not start it again). Piped input is read as it comes |
 

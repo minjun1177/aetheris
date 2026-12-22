@@ -176,16 +176,25 @@ def _plainly_public(value: str) -> bool:
 
 
 def _closing(text: str, mark: str) -> int:
-    """Where the quote `mark` closes in `text`, or -1. `\\"` does not close a `"`."""
+    """Where the quote `mark` closes in `text`, or -1. `\\"` does not close a `"`; `\\\\"` does."""
     at = 0
     while True:
         at = text.find(mark, at)
         if at < 0:
             return -1
-        if mark == '"' and at and text[at - 1] == "\\":
+        slashes = at
+        while slashes and text[slashes - 1] == "\\":
+            slashes -= 1
+        if mark == '"' and (at - slashes) % 2:
             at += 1
             continue
         return at
+
+
+def _opens(line: str, mark: str) -> bool:
+    """Whether `line` is a setting of its own whose value opens with `mark`."""
+    setting = _LINE.match(line)
+    return bool(setting) and setting.group(2).startswith(mark)
 
 
 def _env_values(text: str) -> list:
@@ -194,8 +203,10 @@ def _env_values(text: str) -> list:
     A quoted value is read to its closing quote - on the same line, with
     `# a comment` after it, or several lines on (a PEM key, as dotenv allows),
     but not past `_MAX_LINES`: an unclosed quote does not swallow the file.
+    The lines such a value runs over are read as settings too, so a stray
+    quote cannot hide the secrets between it and the next one.
     """
-    found = []
+    found, between = [], []
     lines = text.splitlines()
     at = 0
     while at < len(lines):
@@ -216,6 +227,9 @@ def _env_values(text: str) -> list:
                 parts, start = [raw[1:]], at
                 while at < len(lines) and at - start < _MAX_LINES:
                     following = lines[at].rstrip()
+                    if _opens(following, mark):     # the next setting's quote, not this one's
+                        at, parts = start, [raw[1:]]
+                        break
                     at += 1
                     end = _closing(following, mark)
                     if end >= 0:
@@ -226,13 +240,14 @@ def _env_values(text: str) -> list:
                     at = start          # never closed: one line, and read on from there
                     parts = [raw[1:]]
                 value = "\n".join(parts)
+                between += _env_values("\n".join(lines[start:at]))
             if mark == '"':
                 value = value.replace('\\"', '"')
         else:
             value = re.split(r"\s+#", raw, maxsplit=1)[0].strip()
         if _worth_hiding(value) and (_SECRET_NAME.search(name) or not _plainly_public(value)):
             found.append((name, value))
-    return found
+    return found + between          # after: a real setting's value is its placeholder
 
 
 def _unquote(value: str) -> str:
@@ -273,6 +288,8 @@ def _credential_values(path: str, text: str) -> list:
         body = "\n".join(line for line in text.splitlines() if "-----" not in line).strip()
         keep("private key", body)
         return found
+    if lowered.startswith("id_"):
+        return found            # `id_utils.py` is code; an SSH key was read just above
     if lowered in (".netrc", "_netrc"):
         import shlex
         try:
@@ -630,7 +647,8 @@ def _variants(value: str) -> list:
     encoded = value.encode("utf-8", "surrogatepass")
     forms += _base64_forms(encoded) + _base64_forms(encoded + b"\n")[:1]
     shortest = max(8, int(_cfg("SECRET_MIN_LENGTH")))
-    return [form for form in dict.fromkeys(forms) if len(form) >= shortest]
+    # The value itself always: `_worth_hiding` judged it, by a floor set below 8 too.
+    return [form for form in dict.fromkeys(forms) if form == value or len(form) >= shortest]
 
 
 def _url_password(value: str) -> str:

@@ -9,6 +9,7 @@ import stat
 import sys
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from aetheris import __version__
@@ -4640,9 +4641,8 @@ async def _cmd_skill(chat, user_input: str, cmd: str):
 
 def _shown_call(item: dict) -> str:
     """A skipped call as the model wrote it: placeholders, never a value."""
-    target = permissions.target_for(item["arguments"]) or json.dumps(
-        item["arguments"], ensure_ascii=False)
-    return vault.redact(config.visible(target))[:300]
+    shown = config.visible(tools.secret_call_shown(item["arguments"]).replace("\n", " ⏎ "))
+    return shown if len(shown) <= 300 else f"{shown[:300]}… ({len(shown) - 300} more characters)"
 
 
 async def _cmd_secrets(chat, user_input: str, cmd: str):
@@ -4702,7 +4702,9 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
         print()
         return _HANDLED
     if sub in ("forget", "clear"):
-        if vault.forget_skipped(number) is None and number:
+        if len(parts) > 2 and not number:       # a typo is not "all of them"
+            print(f"  {S.ERR}✗ Usage: /secrets forget [n]{S.R}\n")
+        elif vault.forget_skipped(number) is None and number:
             print(f"  {S.ERR}✗ There is no {number} in /secrets.{S.R}\n")
         else:
             print(f"  {S.OK}✓ {'Dropped ' + str(number) if number else 'Cleared the list'}.{S.R}\n")
@@ -5543,6 +5545,21 @@ async def _slash_command(chat, user_input: str, cmd: str):
 
 
 
+def _in_daemon(work, *arguments) -> concurrent.futures.Future:
+    """`work(*arguments)` on a daemon thread. Not an executor: Python joins an
+    executor's threads at exit, even after `shutdown(wait=False)`, so an error or
+    a Ctrl+C during start-up waited for the hooks, up to their timeout."""
+    future = concurrent.futures.Future()
+
+    def run() -> None:
+        try:
+            future.set_result(work(*arguments))
+        except BaseException as error:      # raised where the result is asked for
+            future.set_exception(error)
+    threading.Thread(target=run, daemon=True).start()
+    return future
+
+
 async def main(resume_id: str = "") -> None:
 
     if config.CURRENT_OS == "Windows":
@@ -5589,17 +5606,11 @@ async def main(resume_id: str = "") -> None:
     # what they say still comes after the banner. Their context is taken into
     # the prompt just below. Started after `_adopt_session`, which sets the
     # session id they are told.
-    pool = concurrent.futures.ThreadPoolExecutor(1)
-    try:
-        starting = pool.submit(hooks.session_start, "resume" if resumed else "startup")
-        if not resumed:
-            messages = [{"role": "system", "content": _compose_system_prompt()}]
-        _welcome()
-        hooks.say(starting.result())
-    finally:
-        # Not `with`: its exit waits for the hooks, and an error or a Ctrl+C
-        # above would wait with it, up to the hooks' timeout.
-        pool.shutdown(wait=False)
+    starting = _in_daemon(hooks.session_start, "resume" if resumed else "startup")
+    if not resumed:
+        messages = [{"role": "system", "content": _compose_system_prompt()}]
+    _welcome()
+    hooks.say(starting.result())
     if hooks.session_section():
         _refresh_system_prompt(messages)
     update.start_check()

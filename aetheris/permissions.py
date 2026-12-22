@@ -739,6 +739,8 @@ def add_secret_host(name: str, host: str) -> tuple:
     host = (host or "").strip().lower().rstrip(".")
     if not name or not host or "/" in host or " " in host:
         return False, "give a secret's name and a host, e.g. STRIPE_KEY api.stripe.com"
+    if re.fullmatch(r"[^:]+:\d+", host):        # it would match no call, silently
+        return False, f"a grant names a host without its port: {host.split(':')[0]}"
 
     def change(data):
         grants = data.get("secrets") if isinstance(data.get("secrets"), dict) else {}

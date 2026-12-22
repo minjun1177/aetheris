@@ -345,16 +345,21 @@ def _secrets_staged(paths: list, root: str) -> list:
 
     Read hunk by hunk: an added line whose own text starts `++` reads as
     `+++` in a diff and was skipped as a header. `--text`, so a file git
-    calls binary (a `.pem` marked so, a UTF-16 `.env`) is read too. A diff
+    calls binary (a `.pem` marked so, a UTF-16 `.env`) is read too, and
+    `--no-textconv`, so it is the file and not a rendering of it. A diff
     git could not give is not a clean one: it is reported as unchecked.
     """
     from aetheris import vault
-    shown = _git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--text",
-                 "--", *paths, cwd=root)
-    if shown.returncode != 0:
+    shown = _git_bytes("diff", "--cached", "-U0", "--no-color", "--no-ext-diff",
+                       "--no-textconv", "--text", "--", *paths, cwd=root)
+    if shown is None:
         return ["(the staged diff could not be read, so it was not checked)"]
+    # Split at "\n" alone, as git does. `splitlines` (and text mode) also broke a
+    # line at a lone "\r", a form feed or U+2028, and what followed no longer
+    # began with "+". Without its NULs, UTF-16 reads as the ASCII in it.
+    text = shown.replace(b"\0", b"").replace(b"\r\n", b"\n").decode("utf-8", "replace")
     added, in_hunk = [], False
-    for line in (shown.stdout or "").splitlines():
+    for line in text.split("\n"):
         if line.startswith("@@"):
             in_hunk = True
         elif line.startswith("diff --git"):

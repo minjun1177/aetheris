@@ -235,6 +235,18 @@ try:
     check("and a page is still read as text",
           websearch.strip_html("<p>one</p><script>x()</script><p>two</p>") == "one\ntwo")
 
+    print("\n--- leaving during start-up does not wait for its hooks ---")
+    start = time.monotonic()
+    left = subprocess.run(
+        [sys.executable, "-I", "-c",
+         f"import sys, time; sys.path.insert(0, {ROOT!r}); from aetheris import app; "
+         "print(app._in_daemon(lambda n: n + 1, 1).result()); app._in_daemon(time.sleep, 60)"],
+        capture_output=True, text=True, timeout=120,
+        env={**os.environ, "AETHERIS_HOME": HOME})
+    check("a hook still running does not hold the program open",
+          left.stdout.strip() == "2" and time.monotonic() - start < 45,
+          f"{time.monotonic() - start:.1f}s {left.stderr[-300:]}")
+
     print("\n--- the prompt completes on a thread ---")
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
