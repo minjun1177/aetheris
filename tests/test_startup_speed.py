@@ -249,6 +249,8 @@ try:
 
     if os.name != "nt":
         def gone(pid: int) -> bool:
+            if not pid:
+                return False            # it never started, so nothing was tested
             for _ in range(60):
                 state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
                                        capture_output=True, text=True).stdout.strip()
@@ -264,6 +266,42 @@ try:
                     return int(open(path).read())
                 time.sleep(0.05)
             return 0
+
+        def leave_during(work: str, pid_file: str) -> tuple:
+            """A program that does `work`, then ends once `pid_file` is there. (seconds, pid)."""
+            script = (f"import os, sys, time; sys.path.insert(0, {ROOT!r}); "
+                      f"from aetheris import app, hooks, mcp_client\n{work}\n"
+                      f"for _ in range(600):\n"
+                      f"    if os.path.exists({pid_file!r}) and open({pid_file!r}).read().strip(): break\n"
+                      f"    time.sleep(0.05)\n"
+                      f"print(time.time(), flush=True)\n")
+            said = os.path.join(HOME, "left.txt")
+            with open(said, "w") as out:
+                subprocess.run([sys.executable, "-I", "-c", script], stdout=out,
+                               stderr=subprocess.DEVNULL, timeout=120, cwd=HOME,
+                               env={**os.environ, "AETHERIS_HOME": HOME})
+            return time.time() - float(open(said).read().split()[-1]), pid_in(pid_file)
+
+        child_pid = os.path.join(HOME, "child.pid")
+        _, pid = leave_during(
+            "app._in_daemon(hooks._run_claude, hooks.Hook('SessionStart', '*', "
+            f"'sleep 60 & echo $! > {child_pid}', 'user', True, 50), '', '')", child_pid)
+        check("what a hook left behind it is stopped too", gone(pid))
+
+        serve = ("import json, os, sys, time; line = json.loads(sys.stdin.readline()); "
+                 "print(json.dumps({'jsonrpc': '2.0', 'id': line['id'], %s}), flush=True); "
+                 "open(%r, 'w').write(str(os.getpid())); time.sleep(60)")
+        for label, answer, wrap in (
+                ("one that failed to start and will not exit", "'error': {'message': 'no', 'code': 1}", False),
+                ("one behind a shell that will not exit", "'error': {'message': 'no', 'code': 1}", True)):
+            pid_file = os.path.join(HOME, f"server-{wrap}.pid")
+            code = os.path.join(HOME, f"server-{wrap}.py")
+            with open(code, "w", encoding="utf-8") as f:
+                f.write(serve % (answer, pid_file))
+            configure({"stuck": {"command": "sh", "args": ["-c", f"'{sys.executable}' '{code}'; true"]}
+                       if wrap else {"command": sys.executable, "args": [code]}})
+            took, pid = leave_during("mcp_client.connect_all_in_background()", pid_file)
+            check(f"an MCP server is not left at exit: {label}", gone(pid) and took < 12, f"{took:.1f}s")
 
         hook_pid = os.path.join(HOME, "hook.pid")
         subprocess.run(

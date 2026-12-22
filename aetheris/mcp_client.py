@@ -47,6 +47,7 @@ import time
 from collections import deque
 
 from aetheris import paths
+from aetheris import shell_session
 from aetheris import trust
 from aetheris.sse import iter_sse
 
@@ -179,6 +180,12 @@ def stdio_argv(command: str, args: list) -> list[str]:
     return argv
 
 
+# Every stdio transport whose process may be running, whoever still knows of it:
+# a failed or cancelled connect drops its transport and closes it beside, on a
+# thread that ends with the program. `shutdown` waits for these.
+_running: set = set()
+
+
 class StdioTransport:
     """A local subprocess exchanging newline-delimited JSON-RPC on stdin/stdout."""
 
@@ -194,6 +201,8 @@ class StdioTransport:
         self._on_message = None
         self.on_exit = None                 # called once stdout closes; see MCPServer._exited
         self._close_lock = threading.Lock()
+        self.closed = False                 # for good: a start() after it starts nothing
+        self._readers = []
         self._write_lock = threading.Lock()
 
     @property
@@ -221,30 +230,40 @@ class StdioTransport:
             # while `/mcp` went on calling them connected.
             kwargs["start_new_session"] = True
 
-        try:
-            self.proc = subprocess.Popen(
-                self._argv(),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-                cwd=self.cwd,
-                env=env,
-                **kwargs,
-            )
-        except FileNotFoundError:
-            raise MCPError(f"command not found: {self.command}")
-        except Exception as e:
-            raise MCPError(f"failed to start '{self.command}': {e}")
+        _running.add(self)          # before there is a process: a shutdown now waits for it
+        with self._close_lock:
+            try:
+                if self.closed:
+                    raise MCPError("closed before it started")
+                self.proc = subprocess.Popen(
+                    self._argv(),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    cwd=self.cwd,
+                    env=env,
+                    **kwargs,
+                )
+            except MCPError:
+                raise
+            except FileNotFoundError:
+                raise MCPError(f"command not found: {self.command}")
+            except Exception as e:
+                raise MCPError(f"failed to start '{self.command}': {e}")
+            finally:
+                if self.proc is None:
+                    _running.discard(self)
+            self._readers = [
+                threading.Thread(target=self._read_stdout, args=(self.proc.stdout,), daemon=True),
+                threading.Thread(target=self._read_stderr, args=(self.proc.stderr,), daemon=True)]
+            for reader in self._readers:
+                reader.start()
 
-        threading.Thread(target=self._read_stdout, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
-
-    def _read_stdout(self) -> None:
-        stream = self.proc.stdout
+    def _read_stdout(self, stream) -> None:
         try:
             for line in stream:
                 line = line.strip()
@@ -270,9 +289,9 @@ class StdioTransport:
             except Exception:
                 pass
 
-    def _read_stderr(self) -> None:
+    def _read_stderr(self, stream) -> None:
         try:
-            for line in self.proc.stderr:
+            for line in stream:
                 line = line.rstrip()
                 if line:
                     self.stderr_tail.append(line[:400])
@@ -298,8 +317,12 @@ class StdioTransport:
         # A cancel and the connect it cancels both close the same transport. The
         # second waits for the first: returning while the server was still being
         # stopped told `shutdown` it was done, and the program ended too soon.
+        self.closed = True
         with self._close_lock:
-            self._close()
+            try:
+                self._close()
+            finally:
+                _running.discard(self)
 
     def _close(self) -> None:
         proc, self.proc = self.proc, None
@@ -314,7 +337,7 @@ class StdioTransport:
             proc.wait(timeout=3)
         except Exception:
             try:
-                proc.kill()
+                shell_session.kill_process_tree(proc)   # what `sh -c` or `npx` started too
                 # Reaped, not just signalled. Without this the child stays a
                 # zombie for the life of the harness, and `/mcp reload` on a
                 # server that will not exit leaves one behind every time.
@@ -323,13 +346,31 @@ class StdioTransport:
                 pass
         # The reader threads are gone with the process; their pipes are not, and
         # a session that reloads its servers a few times runs the file
-        # descriptors down.
+        # descriptors down. A reader still there means a child of the server
+        # outlived it and holds the pipe: closing it then waits for that child.
+        if self._reading(0.5):
+            if os.name != "nt":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)     # its session; see `start`
+                except OSError:
+                    pass
+            if self._reading(1):
+                return              # a pipe left open, rather than an exit that hangs
         for stream in (proc.stdout, proc.stderr):
             try:
                 if stream is not None and not stream.closed:
                     stream.close()
             except Exception:
                 pass
+
+
+    def _reading(self, seconds: float) -> bool:
+        """Whether a reader thread is still going after `seconds`."""
+        deadline = time.monotonic() + seconds
+        others = [each for each in self._readers if each is not threading.current_thread()]
+        for reader in others:
+            reader.join(max(0, deadline - time.monotonic()))
+        return any(reader.is_alive() for reader in others)
 
 
 def _login_offered(transport) -> bool:
@@ -650,7 +691,6 @@ class MCPServer:
         # current one, and leaves the next attempt's transport alone.
         self._attempt = 0
         self._given_up = 0
-        self._closing = None        # the thread closing a cancelled connect's transport
 
         self._ids = itertools.count(1)
         self._pending: dict[int, queue.Queue] = {}
@@ -955,8 +995,8 @@ class MCPServer:
         if transport is not None:
             # Closed beside, not here: a stdio server is given seconds to exit,
             # and an SSE start() is woken by it.
-            self._closing = threading.Thread(target=transport.close, daemon=True)
-            self._closing.start()
+            transport.closed = True         # at once: it may not have started yet
+            threading.Thread(target=transport.close, daemon=True).start()
 
     def stderr_tail(self, lines: int = 3) -> str:
         if isinstance(self.transport, StdioTransport) and self.transport.stderr_tail:
@@ -1299,12 +1339,14 @@ def shutdown() -> None:
         if server.state == "connected":
             server.state = "idle"
     # The program ends next, and a close left on its thread with it: a stdio
-    # server that was still starting kept running with nobody to stop it.
-    # Bounded: a server is given 3s to exit, then killed.
-    deadline = time.monotonic() + 5
-    for server in _servers.values():
-        if server._closing is not None:
-            server._closing.join(max(0, deadline - time.monotonic()))
+    # server that was still starting, or had just failed to, kept running with
+    # nobody to stop it. Bounded: one is given 3s to exit, then killed.
+    closing = [threading.Thread(target=each.close, daemon=True) for each in list(_running)]
+    for thread in closing:
+        thread.start()
+    deadline = time.monotonic() + 6
+    for thread in closing:
+        thread.join(max(0, deadline - time.monotonic()))
 
 
 atexit.register(shutdown)

@@ -487,8 +487,7 @@ _waited: set = set()
 
 def _kill_waited() -> None:
     for process in list(_waited):
-        if process.poll() is None:
-            _kill(process)
+        _kill(process)              # its shell may be gone and what it started not
 
 
 atexit.register(_kill_waited)
@@ -533,9 +532,11 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     except OSError as error:
         _kill(process)
         return 127, "", f"could not run: {error}"
+    except KeyboardInterrupt:
+        _kill(process)
+        raise
     finally:
-        if process.poll() is not None:      # not after a Ctrl+C here: it still runs
-            _waited.discard(process)
+        _waited.discard(process)
     return process.returncode, out or "", err or ""
 
 
