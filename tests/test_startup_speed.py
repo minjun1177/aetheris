@@ -247,6 +247,106 @@ try:
           left.stdout.strip() == "2" and time.monotonic() - start < 45,
           f"{time.monotonic() - start:.1f}s {left.stderr[-300:]}")
 
+    if os.name != "nt":
+        def gone(pid: int) -> bool:
+            for _ in range(60):
+                state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                                       capture_output=True, text=True).stdout.strip()
+                if not state or state.startswith("Z"):
+                    return True
+                time.sleep(0.05)
+            os.kill(pid, 9)
+            return False
+
+        def pid_in(path: str) -> int:
+            for _ in range(600):
+                if os.path.exists(path) and open(path).read().strip():
+                    return int(open(path).read())
+                time.sleep(0.05)
+            return 0
+
+        hook_pid = os.path.join(HOME, "hook.pid")
+        subprocess.run(
+            [sys.executable, "-I", "-c",
+             f"import os, sys, time; sys.path.insert(0, {ROOT!r}); from aetheris import app, hooks; "
+             f"app._in_daemon(hooks._run_claude, hooks.Hook('SessionStart', '*', "
+             f"'echo $$ > {hook_pid}; sleep 60', 'user', True, 50), '', ''); "
+             f"[time.sleep(0.05) for _ in range(600) if not (os.path.exists({hook_pid!r}) "
+             f"and open({hook_pid!r}).read().strip())]"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+            env={**os.environ, "AETHERIS_HOME": HOME})
+        check("and that hook is stopped, not left running past its timeout",
+              gone(pid_in(hook_pid)))
+
+        server_pid = os.path.join(HOME, "server.pid")
+        stubborn = (f"import os, time; open({server_pid!r}, 'w').write(str(os.getpid())); time.sleep(60)")
+        configure({"stubborn": {"command": sys.executable, "args": ["-c", stubborn]}})
+        subprocess.run(             # a program that ends, its threads with it
+            [sys.executable, "-I", "-c",
+             f"import os, sys, time; sys.path.insert(0, {ROOT!r}); from aetheris import config, mcp_client; "
+             f"mcp_client.connect_all_in_background(); "
+             f"[time.sleep(0.05) for _ in range(600) if not (os.path.exists({server_pid!r}) "
+             f"and open({server_pid!r}).read())]"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+            cwd=HOME, env={**os.environ, "AETHERIS_HOME": HOME})
+        check("nor is an MCP server that was still starting", gone(pid_in(server_pid)))
+
+        print("\n--- the real app: the prompt first, the servers' tools in the first turn ---")
+        import pty
+        go = os.path.join(HOME, "go")
+        gated = SLOW.replace("time.sleep(float(sys.argv[1]))",
+                             f"import os\nwhile not os.path.exists({go!r}): time.sleep(0.05)")
+        app_home = tempfile.mkdtemp(prefix="startup-app-")
+        with open(os.path.join(app_home, "mcp.json"), "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {"gated": {"command": sys.executable, "args": ["-c", gated]}}}, f)
+        with FakeOllama(default="Hello.") as fake:
+            with open(os.path.join(app_home, "settings.json"), "w", encoding="utf-8") as f:
+                json.dump({"OLLAMA_HOST": fake.url, "CLAUDE_COMPAT": False}, f)
+            master, slave = pty.openpty()
+            running = subprocess.Popen(
+                [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {ROOT!r}); "
+                 "from aetheris.app import cli; sys.argv = ['aetheris']; cli()"],
+                stdin=slave, stdout=slave, stderr=slave, cwd=tempfile.mkdtemp(prefix="startup-cwd-"),
+                start_new_session=True,
+                env={**os.environ, "AETHERIS_HOME": app_home, "HOME": app_home, "TERM": "xterm",
+                     "AETHERIS_ACCEPT_TERMS": "1", "AETHERIS_KEYRING": "off"})
+            os.close(slave)
+            screen_text = []
+
+            def drain() -> None:
+                while True:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        return
+                    if not data:
+                        return
+                    screen_text.append(data.decode("utf-8", "replace"))
+                    for _ in range(data.count(b"\x1b[6n")):
+                        os.write(master, b"\x1b[1;1R")      # where the cursor is, when asked
+
+            threading.Thread(target=drain, daemon=True).start()
+
+            def until(ready, seconds: float = 40) -> bool:
+                end = time.monotonic() + seconds
+                while time.monotonic() < end and not ready():
+                    time.sleep(0.05)
+                return bool(ready())
+            try:
+                check("the prompt is up while a server is still starting",
+                      until(lambda: "\u276f" in "".join(screen_text)), repr("".join(screen_text)[-200:]))
+                os.write(master, b"hi\r")
+                check("the first turn waits for it", until(
+                    lambda: "waiting for the MCP servers" in "".join(screen_text)) and not fake.chats)
+                open(go, "w").close()
+                check("and its first request lists that server's tools", until(lambda: fake.chats)
+                      and "mcp__gated" in json.dumps(fake.chats[0]),
+                      json.dumps(fake.chats[:1])[-300:])
+            finally:
+                running.kill()
+                running.wait()
+                os.close(master)
+
     print("\n--- the prompt completes on a thread ---")
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput

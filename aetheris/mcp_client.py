@@ -193,6 +193,7 @@ class StdioTransport:
         self.stderr_tail = deque(maxlen=STDERR_KEEP_LINES)
         self._on_message = None
         self.on_exit = None                 # called once stdout closes; see MCPServer._exited
+        self._close_lock = threading.Lock()
         self._write_lock = threading.Lock()
 
     @property
@@ -294,8 +295,13 @@ class StdioTransport:
                 raise MCPError(f"failed to write to server: {e}")
 
     def close(self) -> None:
-        # Taken in one step: a cancel and the connect it cancels both close the
-        # same transport, and the second used to find `proc` gone mid-way.
+        # A cancel and the connect it cancels both close the same transport. The
+        # second waits for the first: returning while the server was still being
+        # stopped told `shutdown` it was done, and the program ended too soon.
+        with self._close_lock:
+            self._close()
+
+    def _close(self) -> None:
         proc, self.proc = self.proc, None
         if proc is None:
             return
@@ -644,6 +650,7 @@ class MCPServer:
         # current one, and leaves the next attempt's transport alone.
         self._attempt = 0
         self._given_up = 0
+        self._closing = None        # the thread closing a cancelled connect's transport
 
         self._ids = itertools.count(1)
         self._pending: dict[int, queue.Queue] = {}
@@ -948,7 +955,8 @@ class MCPServer:
         if transport is not None:
             # Closed beside, not here: a stdio server is given seconds to exit,
             # and an SSE start() is woken by it.
-            threading.Thread(target=transport.close, daemon=True).start()
+            self._closing = threading.Thread(target=transport.close, daemon=True)
+            self._closing.start()
 
     def stderr_tail(self, lines: int = 3) -> str:
         if isinstance(self.transport, StdioTransport) and self.transport.stderr_tail:
@@ -1290,6 +1298,13 @@ def shutdown() -> None:
         server.close()
         if server.state == "connected":
             server.state = "idle"
+    # The program ends next, and a close left on its thread with it: a stdio
+    # server that was still starting kept running with nobody to stop it.
+    # Bounded: a server is given 3s to exit, then killed.
+    deadline = time.monotonic() + 5
+    for server in _servers.values():
+        if server._closing is not None:
+            server._closing.join(max(0, deadline - time.monotonic()))
 
 
 atexit.register(shutdown)

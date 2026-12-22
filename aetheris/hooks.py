@@ -40,6 +40,7 @@ Claude Code's format, with its events, its stdin and its exit codes and JSON
 output (`run_event`; docs/hooks.md). Its names are translated by `claudecompat`.
 """
 
+import atexit
 import json
 import os
 import re
@@ -479,6 +480,20 @@ def _kill(process) -> None:
         pass
 
 
+# Hooks being waited for. The wait enforces their timeout, so a program that
+# ends during it - Ctrl+C at start-up - has to stop them itself.
+_waited: set = set()
+
+
+def _kill_waited() -> None:
+    for process in list(_waited):
+        if process.poll() is None:
+            _kill(process)
+
+
+atexit.register(_kill_waited)
+
+
 def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     """(status, stdout, stderr). Never hangs past the hook's timeout, never raises."""
     seconds = hook.timeout or max(1, int(config.HOOK_TIMEOUT))
@@ -505,6 +520,7 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
                 process.wait()
         threading.Thread(target=feed, daemon=True).start()
         return 0, "", ""
+    _waited.add(process)
     try:
         out, err = process.communicate(stdin, timeout=seconds)
     except subprocess.TimeoutExpired:
@@ -517,6 +533,9 @@ def _run_claude(hook: Hook, stdin: str, tool: str) -> tuple:
     except OSError as error:
         _kill(process)
         return 127, "", f"could not run: {error}"
+    finally:
+        if process.poll() is not None:      # not after a Ctrl+C here: it still runs
+            _waited.discard(process)
     return process.returncode, out or "", err or ""
 
 
