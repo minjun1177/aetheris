@@ -4640,7 +4640,7 @@ async def _cmd_skill(chat, user_input: str, cmd: str):
 
 
 def _shown_call(item: dict) -> str:
-    """A skipped call as the model wrote it: placeholders, never a value."""
+    """A skipped call as the model wrote it: placeholders, not values."""
     shown = config.visible(tools.secret_call_shown(item["arguments"]).replace("\n", " ⏎ "))
     return shown if len(shown) <= 300 else f"{shown[:300]}… ({len(shown) - 300} more characters)"
 
@@ -4666,7 +4666,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
         chat.messages.append({"role": "user", "content": (
             f"[System] Earlier, {item['tool']} was not run because it uses "
             f"{', '.join(item['names'])} and {item['why']}. The user has now run it "
-            f"themselves (/secrets): {_shown_call(item)}\nResult:\n{result}")})
+            f"themselves (/secrets): {vault.redact(_shown_call(item))}\nResult:\n{result}")})
         return _HANDLED
     if sub == "allow":
         if len(parts) < 4:
@@ -4698,7 +4698,9 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             print(f"  {S.MUTED}Nowhere yet: each use is asked about. Answer s or a there, or "
                   f"/secrets allow <NAME> <host>.{S.R}")
         for rule in config.SECRET_RULES or []:
-            print(f"  {S.GRAY}SECRET_RULES{S.R} {config.visible(rule)}")
+            problem = tools.secret_rule_problem(rule)
+            print(f"  {S.GRAY}SECRET_RULES{S.R} {config.visible(str(rule))}"
+                  + (f"  {S.WARN}covers nothing: {problem}{S.R}" if problem else ""))
         print()
         return _HANDLED
     if sub in ("forget", "clear"):

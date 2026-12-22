@@ -212,7 +212,8 @@ and it shows:
 2. the line parses as `KEY=value`, `export KEY=value` or `KEY: value`
    (a BOM and UTF-16 are read too), quotes stripped, `\"` unescaped and a
    `# comment` after the value left off. A quoted value that runs over several
-   lines - a PEM key - is read to its closing quote;
+   lines - a PEM key - is read to its closing quote (`"`, `'` or a backtick), and
+   a setting's name found inside it is hidden but never filled in;
 3. the **value** is at least `SECRET_MIN_LENGTH` (8) characters, is not a
    short number (a port, a timeout - a 12-digit account number is hidden),
    not a `${VARIABLE}` reference, not one of a short list of words that are
@@ -243,7 +244,8 @@ secret. `APP_ENV=development` and a port number are already left alone by (3).
 expanded into what *runs* and never into what is *saved*, so writing
 `{{env:KEY}}` to a file and reading it back gives the model the placeholder
 again - and writing that placeholder over the file that holds the real value is
-refused outright, because it would replace the key with its own name and
+refused outright - a `[hidden: ...]` label over a registry token the same -
+because it would replace the key with its own name and
 neither the model nor the person would see it happen. Writing
 `.env.example` full of placeholders is fine, and is the case that rule exists
 to keep working.
@@ -270,7 +272,8 @@ not**.
 **`call_api`: granted by where it goes.** What you decide about a key is
 where it may be sent, and a `call_api` URL says exactly that - its host is
 read by the same code that sends the request, and a URL the parsers could
-disagree about (a `\`, a control character) is not granted. Grants are kept in
+disagree about (a `\`, a control character) is not granted, nor is a request
+with a `Host` header of its own. Grants are kept in
 the project's permission file:
 
 ```json
@@ -305,7 +308,7 @@ at the question (`a` keeps such an exact rule), or as `SECRET_USE` says.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax: an exact command (`run_cmd(...)`, wildcards escaped as `[*]`), or a `call_api(https://api.stripe.com/*)` URL pattern - a `*` in its host matches within the host only |
+| `SECRET_RULES` | `[]` | Rules, in the permission-rule syntax: an exact command (`run_cmd(...)`, wildcards escaped as `[*]`), or a `call_api(https://api.stripe.com/*)` URL pattern - a `*` in its host matches within the host only. A rule that can cover nothing is marked in `/secrets rules` |
 | `SECRET_USE` | `ask` | What happens to a call nothing covers: `ask` - you are asked, even in auto mode, and no answer within `SECRET_ASK_TIMEOUT` is a no; `blind` - it runs, and the model is told only its exit code (or HTTP status), never its output: it runs in the foreground to the end, its output is not saved to a file, and a command left waiting for input is stopped; `deny` - it is not run |
 | `SECRET_ASK_TIMEOUT` | `120` | Seconds the question waits, at a terminal (for the whole question - a wrong answer does not start it again). Piped input is read as it comes |
 
@@ -321,12 +324,19 @@ trusted - or that the harness wrote for you, with `a` or `/secrets allow` - is
 trusted for the contents it had then. Changed by a write tool afterwards, it
 is asked about again, and until then only its `deny` rules apply.
 
+**`blind` is against accidents, not against a model out to get the key.** It
+keeps the output from the model, and nothing else: the command still runs
+unasked, so it can write the key to a file that is read later, send it
+anywhere, or give it away a byte at a time in its exit code. A blind
+`run_python` ends with a new Python VM, so nothing it kept is left there. When
+the model reads pages or repositories you do not trust, use `ask` or `deny`.
+
 #### Never into a commit, and into an ignored .env only when you say
 
 An **auto-commit** whose staged lines hold a real secret - a `.env` value, a
 credential file's, a provider key, a credential from your environment, in any
 of the forms above - is not made. The file is left on disk, unstaged, and the
-harness names the secret it found.
+harness names the secret it found. What you had staged yourself stays staged.
 
 A placeholder written into a **git-ignored `.env*` file** (`.env.local` from
 `.env.example`, say) asks - in auto mode too, with the same timeout - whether

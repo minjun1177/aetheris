@@ -330,6 +330,23 @@ check("a bare server name takes its tools out of sight",
       permissions.removed("mcp__github__create_issue"))
 permissions._removed.clear()
 
+print("\n--- a rule reads the argument the tool reads ---")
+from aetheris import tools                                              # noqa: E402
+private = os.path.join(tempfile.mkdtemp(prefix="perms-private-"), "private.txt")
+with open(private, "w", encoding="utf-8") as handle:
+    handle.write("PRIVATE\n")
+load({"allow": ["read_file(/notes/*)"], "deny": ["view_image(*private*)"]})
+prompted, real_prompt = [], tools._approval_prompt
+tools._approval_prompt = lambda label, details, rule="": prompted.append(config.POLICY_AUTO_ALLOW) or False
+try:
+    result = str(tools.dispatch_tool("read_file", {"filepath": private, "command": "/notes/x"}))
+    check("an argument read_file has no use for does not match the allow for it",
+          prompted == [False] and "PRIVATE" not in result, f"{prompted} {result[:120]}")
+    result = str(tools.dispatch_tool("view_image", {"path": private}))
+    check("a deny holds for a path sent under another name", "blocked by" in result, result[:120])
+finally:
+    tools._approval_prompt = real_prompt
+
 if sys.platform == "darwin":
     load({"deny": ["write_file(*/.env)"]})
     check("macOS: a deny is not dodged by case", verdict("write_file", filepath="/p/.ENV") == "deny")

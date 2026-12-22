@@ -441,12 +441,14 @@ def _existing_encoding(filepath: str) -> str:
 
 
 def _would_erase_a_secret(filepath: str, text: str) -> list:
-    """Secrets the file holds now that this write would replace with a name.
+    """What stands for a secret in `text` where the file holds the secret itself.
 
     Only the ones actually at risk: a `.env.example` full of placeholders names
-    no secret it is standing on, so it is written without complaint.
+    no secret it is standing on, so it is written without complaint. Any form
+    counts, and `[hidden: ...]` as well as a placeholder: a model writing back
+    the `.npmrc` it was shown wrote that label over the token.
     """
-    named = vault.used_in({"body": text})
+    named = [mark for mark in vault.stand_ins() if mark in text]
     if not named:
         return []
     try:
@@ -454,9 +456,12 @@ def _would_erase_a_secret(filepath: str, text: str) -> list:
             existing = handle.read()
     except OSError:
         return []                   # a new file replaces nothing
-    secrets = vault.known()
-    return [name for name in named
-            if secrets.get(name) and secrets[name] in existing]
+    was, now = vault.redact(existing), vault.redact(text)
+
+    def held(mark: str, shown: str, raw: str) -> int:
+        return shown.count(mark) - raw.count(mark)
+    return [mark for mark in named if text.count(mark) > existing.count(mark)
+            and held(mark, now, text) < held(mark, was, existing)]
 
 
 def _keep_mixed_endings(filepath: str, text: str, newline: str, encoding: str):
@@ -518,8 +523,8 @@ def _write_file(filepath: str, text: str, newline: str = "\n",
         # would replace the key with the word `{{env:NAME}}` and lose it - and
         # the model, which cannot see either, would have no idea it had.
         return (f"[Error] Nothing was written. {filepath} currently holds the real "
-                f"value of {', '.join(overwritten)}, and this would put the "
-                f"placeholder there instead - which would destroy "
+                f"value behind {', '.join(overwritten)}, and this would put that "
+                f"text there instead - which would destroy "
                 f"{'it' if len(overwritten) == 1 else 'them'}. A secret is not "
                 f"yours to rewrite: leave the line alone, or tell the user what "
                 f"you would change and let them edit it.")
@@ -1281,6 +1286,12 @@ def _unmention(value: str) -> str:
 # rules, the checkpoint and the AI commit see the path the handler will use:
 # a deny rule for `.env` must not be stepped round by spelling it `@.env`.
 _PATH_ARGUMENTS = ("filepath", "src", "dst", "dirpath", "path")
+
+
+def _arguments_read(function_name: str, arguments: dict) -> dict:
+    """A built-in tool's arguments as it will read them; any other tool's as sent."""
+    tool = toolspec.get(function_name)
+    return tool.canonical(arguments) if tool is not None else arguments
 
 
 def _unmention_arguments(arguments: dict) -> dict:
@@ -4039,15 +4050,36 @@ def _has_stdin(arguments: dict) -> bool:
     return bool(str(arguments.get("stdin") or "").strip())
 
 
-def _rule_names_host(pattern: str, url: str) -> bool:
-    """Whether a `call_api` rule's own host is the one `url` goes to.
+def secret_rule_problem(rule) -> str:
+    """Why a `SECRET_RULES` rule covers nothing, or "" - said in `/secrets rules`."""
+    if not isinstance(rule, str):
+        return "it is not text"
+    name, pattern = permissions._split_rule(rule)
+    if name in ("run_cmd", "send_input", "run_python"):
+        if name != "run_cmd":
+            return f"{name} is always asked about"
+        if not pattern or re.search(r"[*?[]", re.sub(r"\[[*?[]\]", "", pattern)):
+            return "a command has to be named exactly, with no wildcard"
+    elif name == "call_api" and pattern and not _RULE_HOST.match(pattern):
+        return "it does not name a host, as https://api.example.com/* does"
+    return ""
+
+
+# The host a `call_api` rule names, up to its `/`: `https://api.x.com*` would
+# cover `https://api.x.com.evil.example/`.
+_RULE_HOST = re.compile(r"[^/]+://([^/]*(?:[^/*]|:\*))(?:/|$)")
+
+
+def _rule_names_host(pattern: str, arguments: dict) -> bool:
+    """Whether a `call_api` rule's own host is the one this call goes to.
 
     Matched as text alone, a `*` in the host runs on past the `/`:
     `https://*.x.com/*` covered `https://evil.example/.x.com/`.
     """
     from urllib.parse import urlsplit
-    named = re.match(r"[^/]+://([^/]+)", pattern)
-    sent_to = permissions.destinations("call_api", {"url": url})
+    url = str(arguments.get("url") or "")
+    named = _RULE_HOST.match(pattern)
+    sent_to = permissions.destinations("call_api", arguments)
     if not named or sent_to is None:
         return False
     netloc = urlsplit(url).netloc.rpartition("@")[2].lower()    # `api.x.com:1@evil.example`
@@ -4064,20 +4096,19 @@ def _secret_rule_covers(function_name: str, arguments: dict) -> bool:
     if shell and _has_stdin(arguments):
         return False        # a rule names the command, not what it is fed (`bash`)
     for rule in config.SECRET_RULES or []:
-        if not isinstance(rule, str) or not permissions.matches(
-                rule, function_name, target, granting=True):
+        if secret_rule_problem(rule):
             continue
-        _, pattern = permissions._split_rule(rule)
+        name, pattern = permissions._split_rule(rule)
         if shell:
-            # Only the exact command. A wildcard is room for an option or a
-            # second host (`-x proxy`, `evil.example`), and so is the
-            # "<pattern> <anything>" a permission rule covers.
-            if re.search(r"[*?[]", re.sub(r"\[[*?[]\]", "", pattern)) \
-                    or re.sub(r"\[([*?[])\]", r"\1", pattern) != target:
-                continue
-        elif function_name == "call_api" and pattern and not _rule_names_host(pattern, target):
-            continue
-        return True
+            # Only the exact command, compared as text and not by `matches`. A
+            # wildcard is room for an option or a second host (`-x proxy`,
+            # `evil.example`), and so is the "<pattern> <anything>" of a rule.
+            if name == function_name and re.sub(r"\[([*?[])\]", r"\1", pattern) == target:
+                return True
+        elif permissions.matches(rule, function_name, target, granting=True) and (
+                function_name != "call_api" or not pattern
+                or _rule_names_host(pattern, arguments)):
+            return True
     return False
 
 
@@ -4091,10 +4122,12 @@ def _exact_secret_rule(function_name: str, arguments: dict) -> str:
 
 
 def secret_call_shown(arguments: dict) -> str:
-    """The whole call, redacted, for the question about it.
+    """The whole call, as the model wrote it, for the question about it.
 
     A yes there is the only question asked, so everything that will run is in
     it: the script fed to `bash` on stdin, all of a snippet, a request's body.
+    Not redacted: the model wrote this text, its secrets are placeholders, and
+    a `.env` the model made could name a host so that it read as one.
     """
     target = permissions.target_for(arguments)
     parts = [target] if target else []
@@ -4103,7 +4136,7 @@ def secret_call_shown(arguments: dict) -> str:
             continue
         parts.append(f"{key}: " + (value if isinstance(value, str)
                                    else json.dumps(value, ensure_ascii=False, default=str)))
-    return vault.redact("\n".join(parts))
+    return "\n".join(parts)
 
 
 def _ask_secret(title: str, shown: str, names: list, question: str,
@@ -4171,7 +4204,8 @@ def _secret_use(function_name: str, arguments: dict):
                                "this is a -p run, with nobody to ask")
     shown = secret_call_shown(arguments)
     where = ", ".join(hosts) if hosts else ""
-    rule = "" if hosts else _exact_secret_rule(function_name, arguments)
+    # Not for a `call_api` whose host cannot be told: no rule covers one.
+    rule = "" if function_name == "call_api" else _exact_secret_rule(function_name, arguments)
     choices = [("y", "Run it")]
     if hosts:
         # Granted by where it goes, which is the decision a person makes about
@@ -4239,7 +4273,9 @@ def _blind_result(function_name: str, result) -> str:
     else:
         outcome = "exit code 0"
     return (f"[System] '{function_name}' ran with the secret filled in, and "
-            f"{outcome}. Its output is not shown to you (SECRET_USE is blind).")
+            f"{outcome}. Its output is not shown to you (SECRET_USE is blind)."
+            + (" The Python VM was restarted: its variables are gone."
+               if function_name == "run_python" else ""))
 
 
 # Tools that write a file, and the arguments that hold what is written.
@@ -4365,7 +4401,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             arguments = {}
     if not isinstance(arguments, dict):
         arguments = {}
-    arguments = _unmention_arguments(arguments)
+    arguments = _unmention_arguments(_arguments_read(function_name, arguments))
     vault.watch(arguments)          # a secret file outside the workspace, named here
 
     _fmt_tool_call(function_name, arguments)
@@ -4411,7 +4447,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             f"hook: {pre.reason}\nDo not retry the same call; change it to satisfy the "
             "hook, or tell the user it was stopped.")
     if pre.updated:
-        arguments = {**arguments, **pre.updated}
+        arguments = _arguments_read(function_name, {**arguments, **pre.updated})
         # The guards and rules were read for the call as made; a hook's
         # rewrite must not be a way round any of them.
         refused = _guard_refusal(function_name, arguments)
@@ -4473,6 +4509,8 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
                         result = _run_tool(function_name, vault.fill_in(function_name, writing))
                 finally:
                     _background.PINNED.reset(pinned)
+                    if held == _BLIND and function_name == "run_python":
+                        vm.shutdown()       # or the next snippet prints what this one kept
                 if function_name in ("run_cmd", "run_python") or targets:
                     vault.forget_walk()     # it may have made a secret file
                 if held == _BLIND:

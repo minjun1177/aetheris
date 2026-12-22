@@ -96,7 +96,10 @@ _NOT_SECRET = frozenset((
 
 # `KEY=value`, `export KEY=value`, `KEY: value`. A line without a name is not a
 # setting. Names may hold `-` and `.` (only an identifier can be filled back in).
-_LINE = re.compile(r"""^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*(.*)$""")
+# The name may be quoted, and may start with a digit.
+_LINE = re.compile(r"""^\s*(?:export\s+)?(?P<q>['"]?)(?P<name>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P=q)"""
+                   r"""\s*[=:]\s*(?P<value>.*)$""")
+_COMMENT = re.compile(r"(?<!\s)\s+#")       # the lookbehind keeps a run of spaces linear
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
 
 # Names that say a value is a credential. `AUTH` only as a word of its own:
@@ -176,25 +179,33 @@ def _plainly_public(value: str) -> bool:
 
 
 def _closing(text: str, mark: str) -> int:
-    """Where the quote `mark` closes in `text`, or -1. `\\"` does not close a `"`; `\\\\"` does."""
+    """Where the quote `mark` closes in `text`, or -1. `\\"` does not close a `"`; `\\\\"` does.
+
+    `\\'` closes a `'` only when nothing after it does: Node reads it as an
+    escape, and to a shell the backslash in `'C:\\dir\\'` is just a backslash.
+    """
     at = 0
     while True:
         at = text.find(mark, at)
         if at < 0:
-            return -1
+            return text.find(mark) if mark != '"' else -1
         slashes = at
         while slashes and text[slashes - 1] == "\\":
             slashes -= 1
-        if mark == '"' and (at - slashes) % 2:
+        if (at - slashes) % 2:
             at += 1
             continue
         return at
 
 
 def _opens(line: str, mark: str) -> bool:
-    """Whether `line` is a setting of its own whose value opens with `mark`."""
+    """Whether `line` is a setting of its own whose value opens with `mark`.
+
+    Something has to follow the quote: `c2VjcmV0dGFpbA="` is the last line of
+    a base64 value, and its quote the closing one.
+    """
     setting = _LINE.match(line)
-    return bool(setting) and setting.group(2).startswith(mark)
+    return bool(setting) and setting["value"].startswith(mark) and len(setting["value"].strip()) > 1
 
 
 def _env_values(text: str) -> list:
@@ -204,7 +215,9 @@ def _env_values(text: str) -> list:
     `# a comment` after it, or several lines on (a PEM key, as dotenv allows),
     but not past `_MAX_LINES`: an unclosed quote does not swallow the file.
     The lines such a value runs over are read as settings too, so a stray
-    quote cannot hide the secrets between it and the next one.
+    quote cannot hide the secrets between it and the next one: those named as
+    a setting is, under a name that is not one (`KEY in OTHER`) - they are
+    hidden, never what `{{env:KEY}}` is filled in with.
     """
     found, between = [], []
     lines = text.splitlines()
@@ -217,9 +230,9 @@ def _env_values(text: str) -> list:
         matched = _LINE.match(line)
         if not matched:
             continue
-        name, raw = matched.group(1), matched.group(2).strip()
+        name, raw = matched["name"], matched["value"].strip()
         mark = raw[:1]
-        if mark in ("'", '"'):
+        if mark and mark in "'\"`":
             end = _closing(raw[1:], mark)
             if end >= 0:
                 value = raw[1:1 + end]
@@ -228,7 +241,7 @@ def _env_values(text: str) -> list:
                 while at < len(lines) and at - start < _MAX_LINES:
                     following = lines[at].rstrip()
                     if _opens(following, mark):     # the next setting's quote, not this one's
-                        at, parts = start, [raw[1:]]
+                        at, parts = start, [raw[1:].removesuffix(mark)]
                         break
                     at += 1
                     end = _closing(following, mark)
@@ -238,23 +251,24 @@ def _env_values(text: str) -> list:
                     parts.append(following)
                 else:
                     at = start          # never closed: one line, and read on from there
-                    parts = [raw[1:]]
+                    parts = [raw[1:].removesuffix(mark)]
                 value = "\n".join(parts)
-                between += _env_values("\n".join(lines[start:at]))
-            if mark == '"':
-                value = value.replace('\\"', '"')
+                between += [(f"{inner} in {name}", hidden)
+                            for inner, hidden in _env_values("\n".join(lines[start:at]))
+                            if inner == inner.upper() or _SECRET_NAME.search(inner)]
+            value = value.replace("\\" + mark, mark)
         else:
-            value = re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+            value = _COMMENT.split(raw, maxsplit=1)[0].strip()
         if _worth_hiding(value) and (_SECRET_NAME.search(name) or not _plainly_public(value)):
             found.append((name, value))
-    return found + between          # after: a real setting's value is its placeholder
+    return found + between
 
 
 def _unquote(value: str) -> str:
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         return value[1:-1]
-    return re.split(r"\s+#", value, maxsplit=1)[0].strip() if value[:1] not in "\"'" else value
+    return _COMMENT.split(value, maxsplit=1)[0].strip() if value[:1] not in "\"'" else value
 
 
 def _credential_values(path: str, text: str) -> list:
@@ -644,6 +658,11 @@ def _variants(value: str) -> list:
                       if "-----" not in line]
             forms.append(text.replace("\n", "\\n"))
     forms += [quote(value, safe=""), quote(value), quote_plus(value), json.dumps(value)[1:-1]]
+    # As the file spells it and as other readers do: `\\\\` is one backslash to
+    # some, and Node takes an unquoted `#` for a comment with no space before it.
+    forms += [value.replace("'", "\\'"), re.sub(r"\\(.)", r"\1", value)]
+    if "#" in value and "://" not in value:
+        forms.append(value.split("#", 1)[0].strip())
     encoded = value.encode("utf-8", "surrogatepass")
     forms += _base64_forms(encoded) + _base64_forms(encoded + b"\n")[:1]
     shortest = max(8, int(_cfg("SECRET_MIN_LENGTH")))
@@ -678,7 +697,7 @@ def _needles() -> list:
             # The nearest value of a name is its placeholder; another file's
             # value of the same name is hidden as well, under a label.
             replacement = (PLACEHOLDER % name if fillable.get(name) == value
-                           else OWN % f"{name} (another .env)")
+                           else OWN % (f"{name} (another .env)" if name in fillable else name))
             needles += [(form, replacement, name) for form in _variants(value)]
             password = _url_password(value)
             if password:
@@ -716,6 +735,13 @@ def redact(text):
     if pattern is None:
         return text
     return pattern.sub(lambda match: lookup[match.group(0)], text)
+
+
+def stand_ins() -> list:
+    """Every text `redact` puts in a secret's place here."""
+    _needles()
+    return list(dict.fromkeys([*_needle_cache["lookup"].values(),
+                               *(OWN % label for label in {**environment_secrets(), **own()})]))
 
 
 def secrets_in(text) -> list:

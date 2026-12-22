@@ -86,6 +86,16 @@ class Tool:
         """Tool-call arguments, in the order the handler takes them."""
         return [p.read(arguments) for p in self.params]
 
+    def canonical(self, arguments: dict) -> dict:
+        """What the handler will be given of `arguments`, by its own names.
+
+        Everything that judges a call - rules, hooks, the secret policy, the
+        question - reads this. Judged as sent, a call passed on an argument the
+        tool never looks at: `call_api` with a `command` spelling an allowed URL.
+        """
+        return {p.name: p.read(arguments) for p in self.params
+                if any(key in arguments for key in (p.name, *p.aliases))}
+
     @property
     def blocks(self) -> tuple:
         return tuple(p.name for p in self.params if p.block)

@@ -551,9 +551,10 @@ SECRET_FILES = []           # extra filenames to treat the same way
 # A command that would have a `.env` secret filled in can print it in a form
 # nothing hides (reversed, hashed, sent elsewhere), so whether it runs is
 # decided apart from auto mode: a SECRET_RULES rule (permission-rule syntax,
-# `run_cmd(curl https://api.stripe.com/*)`) runs it; otherwise SECRET_USE -
-# ask (refused after SECRET_ASK_TIMEOUT seconds unanswered), blind (run it;
-# the model gets the exit code), or deny. Refused ones wait in /secrets.
+# an exact `run_cmd(...)` or `call_api(https://api.stripe.com/*)`) runs it;
+# otherwise SECRET_USE - ask (refused after SECRET_ASK_TIMEOUT seconds
+# unanswered), blind (run it; the model gets the exit code - against an
+# accident, not a model out to get the key), or deny. Refused ones wait in /secrets.
 SECRET_RULES = []
 SECRET_USE = "ask"
 SECRET_ASK_TIMEOUT = 120

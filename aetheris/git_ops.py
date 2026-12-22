@@ -357,16 +357,40 @@ def _secrets_staged(paths: list, root: str) -> list:
     # Split at "\n" alone, as git does. `splitlines` (and text mode) also broke a
     # line at a lone "\r", a form feed or U+2028, and what followed no longer
     # began with "+". Without its NULs, UTF-16 reads as the ASCII in it.
-    text = shown.replace(b"\0", b"").replace(b"\r\n", b"\n").decode("utf-8", "replace")
     added, in_hunk = [], False
-    for line in text.split("\n"):
-        if line.startswith("@@"):
+    for line in shown.split(b"\n"):
+        if line.startswith(b"@@"):
             in_hunk = True
-        elif line.startswith("diff --git"):
+        elif line.startswith(b"diff --git"):
             in_hunk = False
-        elif in_hunk and line.startswith("+"):
-            added.append(line[1:])
-    return vault.secrets_in("\n".join(added))
+        elif in_hunk and line.startswith(b"+"):
+            added.append(line[1:].removesuffix(b"\r"))
+    texts = [b"\n".join(added).replace(b"\0", b"").decode("utf-8", "replace")]
+    if b"\0" in shown:
+        # A secret that is not ASCII, in UTF-16: a line may start mid-character.
+        texts += [line[start:].decode(encoding, "replace") for line in added
+                  for start in (0, 1) for encoding in ("utf-16-le", "utf-16-be")]
+    return vault.secrets_in("\n".join(texts))
+
+
+def _index_entries(paths: list, root: str) -> dict:
+    """{path: "mode,sha"} of what is staged at or under `paths`."""
+    entries = {}
+    for line in _git("ls-files", "-s", "-z", "--", *paths, cwd=root).stdout.split("\0"):
+        about, tab, path = line.partition("\t")
+        fields = about.split()
+        if tab and len(fields) == 3 and fields[2] == "0":       # not one side of a conflict
+            entries[path] = f"{fields[0]},{fields[1]}"
+    return entries
+
+
+def _restage(before: dict, paths: list, root: str) -> None:
+    """Put the index back to `before` at `paths`: what the person had staged there."""
+    for path in _index_entries(paths, root):
+        if path not in before:
+            _git("update-index", "--force-remove", "--", path, cwd=root)
+    for path, entry in before.items():
+        _git("update-index", "--add", "--cacheinfo", f"{entry},{path}", cwd=root)
 
 
 def ignored(path: str) -> bool:
@@ -476,6 +500,7 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
     # `git add` first: a file the tool has just created is untracked, and
     # `git commit <path>` alone will not pick it up. `-A` on the paths given
     # covers a delete as well as a create.
+    staged_before = _index_entries(present, root) if present else {}
     if present and _git("add", "-A", "--", *present, cwd=root).returncode != 0:
         return ""
     if not _git("diff", "--cached", "--quiet", "--", *known, cwd=root).returncode:
@@ -483,13 +508,10 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
 
     leaked = _secrets_staged(known, root)
     if leaked:
-        # Not committed, and left unstaged: the file is as the tool wrote it,
-        # and a secret in a commit is one `git push` from being public.
-        for path in present:
-            if _in_head(path, root):
-                _git("reset", "-q", "--", path, cwd=root)
-            else:
-                _git("rm", "-q", "--cached", "--", path, cwd=root)
+        # Not committed, and the index as it was: the file is as the tool wrote
+        # it, a secret in a commit is one `git push` from being public, and what
+        # the person had staged themselves is still staged.
+        _restage(staged_before, present, root)
         from aetheris.config import S
         print(f"  {S.ERR}✗ not committed:{S.R} {', '.join(inside)} would put "
               f"{', '.join(leaked)} into git. {S.MUTED}The file is on disk, uncommitted - "
