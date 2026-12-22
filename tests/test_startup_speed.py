@@ -60,6 +60,11 @@ SLOW = ("import json, sys, time\n"
         "else {'serverInfo': {'name': 'slowpoke'}, 'capabilities': {'tools': {}}})\n"
         "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)\n")
 
+# The same, starting only once the file `go` is there: what comes first is then
+# decided by the test, not by how fast the machine is.
+GATED = SLOW.replace("time.sleep(float(sys.argv[1]))",
+                     "import os\nwhile not os.path.exists(sys.argv[1]): time.sleep(0.05)")
+
 
 def configure(servers: dict) -> None:
     with open(mcp_client.USER_CONFIG_FILE, "w", encoding="utf-8") as f:
@@ -71,7 +76,8 @@ cwd = os.getcwd()
 os.chdir(HOME)          # no project .mcp.json from the checkout
 try:
     print("\n--- MCP start-up does not hold the prompt ---")
-    configure({"slowpoke": {"command": sys.executable, "args": ["-c", SLOW, "1.5"]},
+    up = os.path.join(HOME, "up")
+    configure({"slowpoke": {"command": sys.executable, "args": ["-c", GATED, up]},
                "crashy": {"command": sys.executable, "args": ["-c", "import sys; sys.exit(3)"]}})
     start = time.monotonic()
     mcp_client.connect_all_in_background()
@@ -86,6 +92,7 @@ try:
     messages = [{"role": "system", "content": app._compose_system_prompt()}]
     check("the first prompt is built before the server is up",
           "slowpoke" not in messages[0]["content"])
+    open(up, "w").close()
     printed = io.StringIO()
     with redirect_stdout(printed):
         app._finish_mcp_startup(messages)
@@ -332,11 +339,9 @@ try:
         print("\n--- the real app: the prompt first, the servers' tools in the first turn ---")
         import pty
         go = os.path.join(HOME, "go")
-        gated = SLOW.replace("time.sleep(float(sys.argv[1]))",
-                             f"import os\nwhile not os.path.exists({go!r}): time.sleep(0.05)")
         app_home = tempfile.mkdtemp(prefix="startup-app-")
         with open(os.path.join(app_home, "mcp.json"), "w", encoding="utf-8") as f:
-            json.dump({"mcpServers": {"gated": {"command": sys.executable, "args": ["-c", gated]}}}, f)
+            json.dump({"mcpServers": {"gated": {"command": sys.executable, "args": ["-c", GATED, go]}}}, f)
         with FakeOllama(default="Hello.") as fake:
             with open(os.path.join(app_home, "settings.json"), "w", encoding="utf-8") as f:
                 json.dump({"OLLAMA_HOST": fake.url, "CLAUDE_COMPAT": False}, f)
