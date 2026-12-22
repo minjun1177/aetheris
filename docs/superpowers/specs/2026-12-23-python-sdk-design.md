@@ -1,7 +1,7 @@
 # Python SDK: `run()` and `stream()` - design
 
-Date: 2026-12-23. Status: approach settled in conversation, design awaiting
-approval. Items marked **(call)** were decided by the author, not the user.
+Date: 2026-12-23, revised the same day after an independent review. Status:
+approach settled in conversation, design awaiting approval. Items marked **(call)** were decided by the author, not the user.
 
 ## Intent
 
@@ -30,8 +30,9 @@ print(run.result.session)
 * `run()` waits and returns the result; `stream()` hands over events as they
   happen. Same arguments, same run underneath.
 * A failed run always raises. It cannot be mistaken for an empty answer.
-* Leaving the `with` block, a timeout, or Ctrl+C ends the run **and the
-  commands it started**.
+* Leaving the `with` block, a timeout, or the end of the calling program,
+  however it ends, stops the run **and the commands it started**. No further
+  tool call starts once a stop has begun.
 * Several runs at once from one program, on threads.
 * `import aetheris` still loads nothing; `aetheris.sdk` does not import
   `config` or any other part of the harness into the caller's process.
@@ -47,9 +48,11 @@ print(run.result.session)
 
 ## Anti-goals (failure even if it "works")
 
-* The SDK allows something the command line would refuse. No approval is
-  given unless the caller passes `auto_allow` or a rule. Neither the terms of
-  use nor a project's untrusted config is accepted on the person's behalf.
+* The SDK allows something `aetheris -p` would refuse. It adds no approval of
+  its own, and accepts neither the terms of use nor a project's untrusted
+  config on the person's behalf. What the person has already saved does apply:
+  with `AUTO_ALLOW` on in `settings.json`, tools run although the caller left
+  `auto_allow` at `False`.
 * A file in the project directory runs as code because the SDK started there.
 * A program that was killed leaves an agent editing files.
 
@@ -88,19 +91,20 @@ def stream(prompt: str, *, ...the same...) -> Run: ...
 
 | Argument | Becomes | Notes |
 | :--- | :--- | :--- |
-| `prompt` | stdin | Not an argument: no length limit, not visible in `ps`, may start with `-` |
-| `cwd` | the child's directory | Default: the caller's |
+| `prompt` | stdin | Not an argument: no length limit, not visible in `ps`, may start with `-`. `/name` runs a custom command, as with `-p` |
+| `cwd` | the project directory | Default: the caller's. Made absolute before the start |
 | `model` | `--model=X` | `name` or `provider:name` |
 | `resume` | `--resume=ID` | `Result.session` of an earlier run |
 | `allowed_tools`, `disallowed_tools` | `--allowedTools R...`, `--disallowedTools R...` | Same rule syntax; a single string is one entry |
-| `auto_allow` | `--auto-allow` | Default `False`: an unapproved tool is refused and the turn goes on |
+| `auto_allow` | `--auto-allow` | `False` adds nothing, it does not switch a saved `AUTO_ALLOW` off. A tool nothing allows is refused and the turn goes on |
 | `append_system_prompt` | `--append-system-prompt=X` | On the command line, so the OS limit applies (about 32 KB on Windows) |
 | `max_turns` | `--max-turns=N` | Requests to the model |
-| `timeout` | a timer in the SDK | Seconds for the whole run, start-up and the caller's loop body included |
+| `timeout` | a timer in the SDK | Seconds from the moment the prompt is handed over, the caller's loop body included |
 
 Checked before anything is started, as `ValueError`:
 
-* a blank `prompt`;
+* a blank `prompt`, or one that cannot be written as UTF-8;
+* a `cwd` that is not a directory;
 * `resume` given but blank. With `SAVE_CHAT_HISTORY` off, `Result.session` is
   `""`; passing that on would silently start a new conversation;
 * a rule that is blank or starts with `-`. `--allowedTools` takes several
@@ -126,10 +130,11 @@ Keys it does not know are ignored, so a newer harness does not break it.
 
 | Member | Behaviour |
 | :--- | :--- |
-| iteration | Yields each event as the `dict` that `docs/setup.md` documents: `start`, `text`, `tool_use`, `tool_result`, `result`. Unknown types are passed on. After a `result` with an `error`, the next step raises `AgentError` |
+| creation | `stream()` starts the process at once, not at the first step. A failure of the run itself is raised by iteration |
+| iteration | Yields each event as the `dict` that `docs/setup.md` documents: `start`, `text`, `tool_use`, `tool_result`, `result`. Unknown types are passed on. When the run failed, the step after the last event raises `AgentError`, once; after that, and after `close()`, iteration just ends |
 | `result` | The `Result` once the `result` event has arrived, `None` before, and `None` for good after an early `close()` |
-| `close()` | Stops the run if it is still going. Safe to call twice, and from another thread |
-| `with` | `close()` on the way out |
+| `close()` | Stops the run if it is still going, and returns when it is gone. Safe to call twice, and from another thread |
+| `with` | `close()` on the way out. Leaving early is not a failure and raises nothing, even if the timeout had just run out |
 
 Events stay plain dicts **(call)**: one format, documented once, for Python
 and for anything else that reads the pipe. `text` events are fragments, cut
@@ -149,6 +154,7 @@ between tool calls, while `result.text` is only the final answer.
 | `--max-turns` reached | `stopped at --max-turns N` | set, with the partial text |
 | `timeout` ran out | `timed out after N s` | set, `text` being the fragments received so far |
 | Terms not accepted, session not found, bad flag: no `result` line | end of stderr, colours removed | `None` |
+| A frozen program (`sys.frozen`), whose `sys.executable` is not Python | says so; nothing is started | `None` |
 | The process died | `aetheris exited with status N` and the end of stderr | `None` |
 
 `max_turns` raises instead of returning **(call)**: the command line exits 1
@@ -160,83 +166,123 @@ answer is in `e.result.text`.
 ### Starting
 
 ```text
-[sys.executable, "-c", BOOT, <directory holding the aetheris package>,
+[sys.executable, "-c", BOOT, <directory holding the aetheris package>, <project>,
  "-p", "--output-format", "stream-json", ...flags]
 ```
 
 `python -m aetheris` cannot be used: it puts the current directory, which is
 the project, first on `sys.path`, so a `requests.py` in a cloned repository
 would run. `python -I` also drops user-site packages, which breaks
-`pip install --user`. `BOOT` instead:
+`pip install --user`. Cleaning `sys.path` in `BOOT` is not enough either: with
+`PYTHONPATH=":/x"`, which `export PYTHONPATH=$PYTHONPATH:/x` gives when it was
+unset, Python turns the empty entry into the current directory at start-up,
+and a planted `sitecustomize.py` ran before `BOOT` did. So:
 
-1. removes `""` from `sys.path` before importing anything but `sys`;
-2. puts the directory holding the package on the path for the one
-   `import aetheris`, then takes it off, so the child runs the same copy the caller imported and
-   its neighbours do not shadow the standard library;
-3. sets stdin to UTF-8. The harness already does this for stdout and stderr;
-   on Windows stdin would be the locale code page;
-4. calls `aetheris.app.cli()`.
+1. `Popen` starts in the directory holding the package, not in the project;
+2. `BOOT` removes `""` from `sys.path`, puts the package's directory on it for
+   the one `import aetheris`, then takes it off: the child runs the same copy
+   the caller imported, and its neighbours do not shadow the standard library;
+3. only then does it `os.chdir` to the project and call the child half of
+   `aetheris/sdk.py`.
 
-Tried with `requests.py`, `ollama.py`, `json.py`, `typing.py` and
-`aetheris.py` planted in the project: none ran.
+Tried with that `PYTHONPATH` and `sitecustomize`, `usercustomize`, `requests`,
+`ollama` and `psutil` planted in the project: none ran, and tools did run in
+the project.
 
-`Popen` gets `start_new_session=True` on POSIX (Ctrl+C goes to the caller,
-which then stops the run in order) and `CREATE_NO_WINDOW` on Windows, as
-`mcp_client` does. stderr goes to a temporary file, not a pipe: an unread pipe
-fills up and blocks the child. A broken pipe while writing the prompt is
-ignored; the reason is in stderr and is reported as above.
+`Popen` gets `start_new_session=True` on POSIX and `CREATE_NO_WINDOW` on
+Windows, as `mcp_client` does. stderr goes to a temporary file, not a pipe: an
+unread pipe fills up and blocks the child.
+
+### stdin is the lifeline
+
+The caller writes the length of the prompt and the prompt, as UTF-8 bytes, and
+**keeps stdin open**. The end of stdin means stop. The operating system closes
+it whenever the caller goes away, `SIGKILL` included, so one mechanism covers
+`close()`, a timeout and a dead caller, on every platform.
+
+The child half, before `cli()`:
+
+1. resets SIGINT to Python's default handler. A caller that ignores SIGINT (a
+   script started with `&`, some CI) passes that on, and then no signal works;
+2. moves stdin to a private, non-inheritable descriptor, points descriptor 0 at
+   the null device, reads the prompt, and leaves it in `sys.stdin` as text;
+3. starts a daemon thread that waits for the end of the private descriptor.
+
+When it comes, the thread:
+
+1. lists the descendants with `psutil` (already a dependency), marks the
+   process as stopping, and points stdout at the null device, so nothing is
+   reported after a stop and a full pipe cannot hold up the exit;
+2. raises SIGINT in the main thread (`pthread_kill`; `raise_signal` on
+   Windows), waits up to 1 s, raises it again, waits up to 2 s;
+3. if the main thread is still busy, kills the descendants and calls
+   `os._exit(130)`.
+
+When `cli()` does return, the main thread kills what is left of the listed
+descendants and exits with 130.
 
 ### Reading
 
 One JSON object per line. A line that is not a JSON object with a `type` is
-not an event; it is kept as text for the error message only.
+not an event; it is kept as text for the error message only. A caller that
+stops reading without closing holds the run up once the pipe is full: that is
+intended, and documented.
 
-### Stopping
+A run succeeded if, and only if, a `result` line with an empty `error`
+arrived. A timer that fires just after it changes nothing. After that line the
+child gets 10 s to exit, then it is killed; the result stands.
 
-`close()`, a timeout, an exception inside iteration and `__del__` all use one
-function, under a lock:
+### Stopping, on the caller's side
 
-1. list the child's descendants with `psutil` (already a dependency);
-2. POSIX: SIGINT, wait up to 1 s, SIGINT again, wait up to 2 s;
-3. list the descendants again if the child is still there (it may have started
-   more), then kill it and every listed one still alive;
-4. wait for the child, close the pipe and the temporary file.
+`close()` closes stdin, waits up to 5 s, and as a last resort kills the child
+and its descendants. It never closes stdout under a thread that is reading:
+that thread would get `ValueError: readline of closed file` and lose buffered
+events. The reading side drains to the end and closes it; `close()` does so
+only when nobody is reading.
 
-Windows goes straight to step 3 **(call)**: a console signal needs a console
-shared with the caller, which a GUI program or a service does not have.
+* **Timeout:** a daemon `threading.Timer` holding only a weak reference, so an
+  unclosed `Run` neither delays the caller's exit nor is kept alive by it. It
+  is cancelled when the `result` line arrives.
+* **`__del__`:** closes stdin and does not wait.
+* **An exception inside iteration**, `KeyboardInterrupt` included: `close()`,
+  then the exception goes on. stdin is closed first, so a second Ctrl+C during
+  the wait still leaves the child stopping by itself.
 
-Why it has this shape, measured on the current code with `sleep` running
-under `run_cmd`:
+### What was tried
 
-| Tried | Took | The command afterwards |
-| :--- | :--- | :--- |
-| SIGINT once | 7.7 s | stopped |
-| **SIGINT, 1 s, SIGINT** | **1.25 s** | **stopped, session saved** |
-| SIGTERM or SIGKILL | at once | **still running** |
-| SIGTERM handled as Ctrl+C | - | stopped, but the turn **carried on** and exited 0 |
-| SIGTERM handled as `SystemExit` | 0.2 s | **still running** |
-| Kill the `psutil` tree | 0.01 s | stopped; this turn is not saved |
+Against the current code with a prototype of the above, on Linux with Python
+3.13 and 3.10, `sleep` running under `run_cmd`:
 
-Once a stop has begun, whatever the child still reports does not count as
-success: a timeout raises even if a `result` line arrives a moment later.
+| Stop | Took | Command left running | Later tool ran |
+| :--- | :--- | :--- | :--- |
+| stdin closed | 0.8-1.7 s | no | no |
+| stdin closed, inside a sub-agent's command | 0.3-1.8 s | no | no |
+| Caller killed with SIGKILL | 0.8-1.8 s | no | no |
+| Caller ignores SIGINT | 0.7-1.4 s | no | no |
+| Signals have no effect at all | 3.1 s | no | no |
+| Pipe full and nobody reading | 0.4-0.5 s | - | - |
 
-On Python 3.10 the first SIGINT cancels only the running tool, so the turn may
-go on for the second before the next one. Step 3 still bounds it.
+Rejected, each for something seen:
+
+| Instead | Problem |
+| :--- | :--- |
+| SIGINT once | 7.7 s: the running tool is waited for |
+| SIGTERM or SIGKILL | The command keeps running |
+| SIGTERM as `SystemExit` | The command keeps running |
+| SIGTERM as Ctrl+C | The tool takes it as "cancel this command"; the turn carried on and exited 0 |
+| SIGINT twice, without the check in `dispatch_tool` | On 3.10 the next tool still ran |
+| Noticing a closed stdout | Only at the next event, and a sub-agent's calls send none |
 
 ## Changes to the harness
 
-Two, both in `aetheris/app.py`, both also right for a person at a shell:
+1. **No new tool call while stopping.** `events.py` gains a `stopping`
+   `threading.Event`, and `tools.dispatch_tool`, which every tool call goes
+   through, a sub-agent's too, raises `SystemExit(130)` when it is set. Only
+   the SDK's child sets it.
+2. **Every `--resume` failure goes to stderr under `-p`**, no match and several
+   matches alike. Today both are printed to stdout, where the answer belongs.
 
-1. **Stop when the reader is gone.** `_headless`'s `send()` writes to a closed
-   pipe, `events.emit` swallows the error, and the turn runs to the end: with
-   the reader gone, a later `write_file` still happened. `send()` turns
-   `OSError` into `SystemExit`, which `emit` lets through. This is what ends
-   the run when the calling program is killed outright. It takes effect at the
-   next event, so a command already running is waited for.
-2. **`--resume` failures go to stderr under `-p`.** "No saved session
-   matches" is printed to stdout, where the answer belongs.
-
-`events.py` and the wire format do not change.
+The wire format does not change.
 
 ## Compatibility and docs
 
@@ -261,6 +307,11 @@ Two, both in `aetheris/app.py`, both also right for a person at a shell:
   decided in an interactive session; until then they are not used.
 * Cancelling an `asyncio.to_thread` call does not stop the run; pass
   `timeout`, or call `Run.close()`.
+* Ctrl+C reaches only the main thread. Runs on worker threads go on, and
+  Python waits for those threads before it exits: pass `timeout`, or keep the
+  `Run` objects and close them.
+* A caller that forks (`multiprocessing` with `fork`) while a run is open
+  copies the lifeline; the run then ends when the last copy is closed.
 
 ## Tests
 
@@ -275,21 +326,29 @@ Two, both in `aetheris/app.py`, both also right for a person at a shell:
 4. `resume` carries the earlier messages.
 5. Each row of the `AgentError` table; the partial text after `max_turns`.
 6. Each `ValueError`, with no process started.
-7. Modules planted in `cwd` do not run.
+7. Modules planted in `cwd`, `sitecustomize.py` included, do not run, with
+   `PYTHONPATH` starting with an empty entry.
 8. Stopped by `close()`, by `with` after a `break`, and by `timeout`, each
-   while a command runs: the command is gone, within 5 s.
-9. The calling program killed with SIGKILL: no later file is written (POSIX).
+   while a command runs, once inside a sub-agent: the command is gone within
+   5 s and the tool call scripted after it did not happen.
+9. The calling program killed (`Popen.kill`): the child is gone, the command
+   too. Once more with SIGINT ignored in the caller (POSIX).
 10. Three runs on threads: each gets its own answer.
 11. More than a pipe buffer of stderr does not block the run.
 12. `aetheris.sdk` does not load `aetheris.config`.
+13. `close()` from another thread while one iterates: iteration ends without a
+    `ValueError`.
+14. An unclosed `Run` with a long `timeout` does not delay the caller's exit.
+15. A loop body that is still busy when `timeout` runs out, although the run
+    itself had finished in time: the result is delivered and nothing raises.
 
 `tests/test_headless.py` gains the two harness changes.
 
 ## Not verified yet
 
-* Windows: the tree kill and UTF-8 on stdin. CI runs the suite there.
-* Python 3.10: the double SIGINT. Everything above was measured on the pipx
-  venv's Python on Linux.
+* Windows: all of the stopping (`raise_signal`, moving descriptor 0, the tree
+  kill). CI runs the suite there, and `os._exit` after 3 s is the fallback.
+* macOS, and Python 3.11, 3.12 and 3.14: left to CI.
 
 ## Related, outside this work
 
