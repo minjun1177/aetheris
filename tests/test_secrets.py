@@ -343,6 +343,19 @@ try:
           len(looked) == len(set(looked)) and {"api", "docker"} <= {
               os.path.basename(os.path.dirname(path)) for path in found}, repr((looked, found))[-300:])
     vault.forget_walk()
+    if not WINDOWS:             # there, the temporary folder's 8.3 name does this above
+        link = os.path.join(tempfile.mkdtemp(prefix="secrets-link-"), "apps")
+        os.symlink(os.path.join(WORK, "apps"), link)
+        looked, real_getcwd = [], os.getcwd
+        os.scandir = lambda path=".": looked.append(os.path.realpath(path)) or real_scan(path)
+        os.getcwd = lambda: link
+        try:
+            vault.files()
+        finally:
+            os.scandir, os.getcwd = real_scan, real_getcwd
+        check("nor when the working directory is spelled another way than git spells it",
+              len(looked) == len(set(looked)), repr(looked)[-300:])
+        vault.forget_walk()
 
     print("\n--- a call that uses a secret: SECRET_USE ---")
     config.SECRET_RULES, config.SECRET_USE = [], "deny"
@@ -542,6 +555,7 @@ try:
     vault.forget_skipped()
     blocked = py("print('never-run')", "{{env:STRIPE_KEY}}")
     call("run_cmd", {"command": blocked})
+    call("run_cmd", {"command": LENGTH})
     config.PERMISSIONS_ENABLED = True
     write(".permissions.json", json.dumps({"deny": ["run_cmd(*never-run*)"]}))
     trust.remember(os.path.abspath(".permissions.json"), True)
@@ -549,8 +563,8 @@ try:
     told = len(chat.messages)
     with contextlib.redirect_stdout(io.StringIO()):
         asyncio.run(app._cmd_secrets(chat, "/secrets run 1", "/secrets"))
-    check("a call a rule refused stays in /secrets, and the model is not told it ran",
-          [item["arguments"] for item in vault.skipped()] == [{"command": blocked}]
+    check("a call a rule refused stays in /secrets where it was, and the model is not told it ran",
+          [item["arguments"]["command"] for item in vault.skipped()] == [blocked, LENGTH]
           and len(chat.messages) == told, repr(vault.skipped()))
     vault.forget_skipped()
     os.remove(".permissions.json")

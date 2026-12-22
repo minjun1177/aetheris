@@ -425,11 +425,25 @@ def forget_walk() -> None:
     _walked.clear()
 
 
+def _under(root: str, folder: str) -> str:
+    """`folder` as a walk from `root` comes to it, "" when it is `root` itself.
+
+    git resolves the root it reports, and the working directory is as it was
+    given: through a link, or on Windows by an 8.3 name (`RUNNER~1`).
+    """
+    try:
+        inside = os.path.relpath(os.path.realpath(folder), os.path.realpath(root))
+    except ValueError:                  # another drive
+        inside = folder
+    return "" if inside == os.curdir else os.path.normcase(os.path.join(root, inside))
+
+
 def _find_secret_files(root: str, skip: str = "") -> list:
     """The secret files under `root`, nearest first, skipping dependencies and caches.
 
     Breadth first: a big folder near the top cannot use the whole budget and
-    leave a sibling's `.env` unread. `skip` is a folder already looked through.
+    leave a sibling's `.env` unread. `skip` is a folder already looked through,
+    as `_under` spells it.
     """
     now = time.monotonic()
     cached = _walked.get((root, skip))
@@ -446,7 +460,8 @@ def _find_secret_files(root: str, skip: str = "") -> list:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if depth < _WALK_DEPTH and entry.name not in _SKIP_DIRS and entry.path != skip:
+                    if depth < _WALK_DEPTH and entry.name not in _SKIP_DIRS \
+                            and os.path.normcase(entry.path) != skip:
                         queue.append((entry.path, depth + 1))
                 elif _is_env_name(entry.name):
                     found.append((entry.path, True))
@@ -515,9 +530,9 @@ def files(env: bool = True) -> list:
         fresh += [(os.path.join(directory, name), _is_env_name(name)) for name in names
                   if _is_env_name(name) or _is_credential_name(name)]
     found, seen = [], set()
+    beside = _under(root, here)         # `here`, when there is more of the repository than it
     for path, is_env in (fresh + _find_secret_files(here)
-                         + (_find_secret_files(root, skip=here)
-                            if os.path.normcase(root) != os.path.normcase(here) else [])
+                         + (_find_secret_files(root, skip=beside) if beside else [])
                          + _watched):
         key = os.path.normcase(path)
         if is_env == env and key not in seen and os.path.isfile(path):
