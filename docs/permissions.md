@@ -273,7 +273,9 @@ not**.
 where it may be sent, and a `call_api` URL says exactly that - its host is
 read by the same code that sends the request, and a URL the parsers could
 disagree about (a `\`, a control character) is not granted, nor is a request
-with a `Host` header of its own. Grants are kept in
+with a `Host` header of its own or a placeholder before the path (its value
+could be another host). The call is judged with its values filled in, as it is
+sent, and a rule for `/safe/*` does not cover `/safe/../admin`. Grants are kept in
 the project's permission file:
 
 ```json

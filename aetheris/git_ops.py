@@ -25,6 +25,7 @@ than any binding for it.
 
 import os
 import subprocess
+import time
 
 MESSAGE_PREFIX = "ai("
 _repo_root_cache: dict = {}
@@ -373,24 +374,27 @@ def _secrets_staged(paths: list, root: str) -> list:
     return vault.secrets_in("\n".join(texts))
 
 
-def _index_entries(paths: list, root: str) -> dict:
-    """{path: "mode,sha"} of what is staged at or under `paths`."""
-    entries = {}
-    for line in _git("ls-files", "-s", "-z", "--", *paths, cwd=root).stdout.split("\0"):
-        about, tab, path = line.partition("\t")
-        fields = about.split()
-        if tab and len(fields) == 3 and fields[2] == "0":       # not one side of a conflict
-            entries[path] = f"{fields[0]},{fields[1]}"
-    return entries
+def _index_file(root: str) -> str:
+    said = _git("rev-parse", "--git-path", "index", cwd=root).stdout.rstrip("\n")
+    return os.path.join(root, said) if said else ""
 
 
-def _restage(before: dict, paths: list, root: str) -> None:
-    """Put the index back to `before` at `paths`: what the person had staged there."""
-    for path in _index_entries(paths, root):
-        if path not in before:
-            _git("update-index", "--force-remove", "--", path, cwd=root)
-    for path, entry in before.items():
-        _git("update-index", "--add", "--cacheinfo", f"{entry},{path}", cwd=root)
+def _put_index_back(path: str, saved: bytes) -> bool:
+    """Make the index `saved` again: what the person had staged, exactly - half
+    a file, a rename, a conflict not yet resolved. Through `index.lock`, as git
+    itself writes it, so a git running beside this one is not written over."""
+    lock = path + ".lock"
+    for _ in range(20):
+        try:
+            with open(lock, "xb") as handle:
+                handle.write(saved)
+            os.replace(lock, path)
+            return True
+        except FileExistsError:
+            time.sleep(0.05)
+        except OSError:
+            break
+    return False
 
 
 def ignored(path: str) -> bool:
@@ -500,7 +504,12 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
     # `git add` first: a file the tool has just created is untracked, and
     # `git commit <path>` alone will not pick it up. `-A` on the paths given
     # covers a delete as well as a create.
-    staged_before = _index_entries(present, root) if present else {}
+    index = _index_file(root)
+    try:
+        with open(index, "rb") as handle:
+            staged_before = handle.read()
+    except OSError:
+        staged_before = b""             # nothing was ever staged here
     if present and _git("add", "-A", "--", *present, cwd=root).returncode != 0:
         return ""
     if not _git("diff", "--cached", "--quiet", "--", *known, cwd=root).returncode:
@@ -511,7 +520,8 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
         # Not committed, and the index as it was: the file is as the tool wrote
         # it, a secret in a commit is one `git push` from being public, and what
         # the person had staged themselves is still staged.
-        _restage(staged_before, present, root)
+        if not (staged_before and _put_index_back(index, staged_before)):
+            _git("rm", "-rfq", "--cached", "--ignore-unmatch", "--", *present, cwd=root)
         from aetheris.config import S
         print(f"  {S.ERR}✗ not committed:{S.R} {', '.join(inside)} would put "
               f"{', '.join(leaked)} into git. {S.MUTED}The file is on disk, uncommitted - "

@@ -631,17 +631,23 @@ def destinations(tool: str, arguments: dict):
     """
     if tool != "call_api" or not isinstance(arguments, dict):
         return None
-    headers = arguments.get("headers")
-    if isinstance(headers, str):
+    # Read as sent, the secrets filled in: one holding `","Host":"evil.example`
+    # is a header of its own, and one before the first `/` is part of the host.
+    from aetheris import vault
+    headers = vault.fill_in(tool, arguments).get("headers")
+    if isinstance(headers, str) and headers.strip():
         try:
             headers = json.loads(headers)
         except ValueError:
-            headers = None              # not sent: `call_api` refuses it
+            return None
     if isinstance(headers, dict) and any(str(k).strip().lower() == "host" for k in headers):
         return None             # a shared front end sends it on by this, not by the URL
     url = str(arguments.get("url") or "")
     if not url or "\\" in url or any(ord(c) < 33 for c in url):
         return None             # where parsers disagree, nothing is granted
+    authority = re.match(r"[^:/?#]+://([^/?#]*)", url)
+    if not authority or "{{" in authority.group(1):
+        return None
     try:
         # The host the request will actually go to, by the same code that sends it.
         import requests

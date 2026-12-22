@@ -335,7 +335,7 @@ from aetheris import tools                                              # noqa: 
 private = os.path.join(tempfile.mkdtemp(prefix="perms-private-"), "private.txt")
 with open(private, "w", encoding="utf-8") as handle:
     handle.write("PRIVATE\n")
-load({"allow": ["read_file(/notes/*)"], "deny": ["view_image(*private*)"]})
+load({"allow": ["read_file(/notes/*)"], "deny": ["view_image(*private*)", "use_skill"]})
 prompted, real_prompt = [], tools._approval_prompt
 tools._approval_prompt = lambda label, details, rule="": prompted.append(config.POLICY_AUTO_ALLOW) or False
 try:
@@ -344,6 +344,8 @@ try:
           prompted == [False] and "PRIVATE" not in result, f"{prompted} {result[:120]}")
     result = str(tools.dispatch_tool("view_image", {"path": private}))
     check("a deny holds for a path sent under another name", "blocked by" in result, result[:120])
+    result = str(tools.dispatch_tool("skill", {"skill_name": "x"}))
+    check("and for a tool called by another name", "blocked by" in result, result[:120])
 finally:
     tools._approval_prompt = real_prompt
 

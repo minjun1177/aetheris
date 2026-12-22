@@ -10,6 +10,7 @@ import time
 import shutil
 import hashlib
 import inspect
+from collections import Counter
 import requests
 import psutil
 from aetheris import atomic
@@ -441,27 +442,26 @@ def _existing_encoding(filepath: str) -> str:
 
 
 def _would_erase_a_secret(filepath: str, text: str) -> list:
-    """What stands for a secret in `text` where the file holds the secret itself.
+    """What `text` puts in a secret's place where the file holds the secret itself.
 
-    Only the ones actually at risk: a `.env.example` full of placeholders names
-    no secret it is standing on, so it is written without complaint. Any form
-    counts, and `[hidden: ...]` as well as a placeholder: a model writing back
-    the `.npmrc` it was shown wrote that label over the token.
+    Refused is a write that takes out a line holding a secret, in any form,
+    puts in a line holding a placeholder or a `[hidden: ...]` label, and leaves
+    fewer secrets than there were. So a `.env.example` full of placeholders is
+    written without complaint, and so is a new line beside a secret that stays.
     """
-    named = [mark for mark in vault.stand_ins() if mark in text]
-    if not named:
+    marks = [mark for mark in vault.stand_ins() if mark in text]
+    if not marks:
         return []
     try:
-        with open(filepath, "r", encoding="utf-8", errors="replace") as handle:
-            existing = handle.read()
+        with open(filepath, "rb") as handle:
+            existing = vault._decoded(handle.read()).replace("\r\n", "\n")
     except OSError:
         return []                   # a new file replaces nothing
-    was, now = vault.redact(existing), vault.redact(text)
-
-    def held(mark: str, shown: str, raw: str) -> int:
-        return shown.count(mark) - raw.count(mark)
-    return [mark for mark in named if text.count(mark) > existing.count(mark)
-            and held(mark, now, text) < held(mark, was, existing)]
+    was, now = Counter(existing.split("\n")), Counter(text.replace("\r\n", "\n").split("\n"))
+    added = "\n".join(now - was)
+    if not vault.held("\n".join(was - now)) or vault.held(text) >= vault.held(existing):
+        return []
+    return [mark for mark in marks if mark in added]
 
 
 def _keep_mixed_endings(filepath: str, text: str, newline: str, encoding: str):
@@ -1285,7 +1285,7 @@ def _unmention(value: str) -> str:
 # The arguments that name a file. Read here, at the door, so the permission
 # rules, the checkpoint and the AI commit see the path the handler will use:
 # a deny rule for `.env` must not be stepped round by spelling it `@.env`.
-_PATH_ARGUMENTS = ("filepath", "src", "dst", "dirpath", "path")
+_PATH_ARGUMENTS = ("filepath", "file_path", "src", "dst", "dirpath", "path")
 
 
 def _arguments_read(function_name: str, arguments: dict) -> dict:
@@ -4062,6 +4062,8 @@ def secret_rule_problem(rule) -> str:
             return "a command has to be named exactly, with no wildcard"
     elif name == "call_api" and pattern and not _RULE_HOST.match(pattern):
         return "it does not name a host, as https://api.example.com/* does"
+    elif name == "call_api" and "[" in pattern.partition("://")[2].partition("/")[0]:
+        return "an IPv6 address cannot be named in a rule"
     return ""
 
 
@@ -4076,13 +4078,16 @@ def _rule_names_host(pattern: str, arguments: dict) -> bool:
     Matched as text alone, a `*` in the host runs on past the `/`:
     `https://*.x.com/*` covered `https://evil.example/.x.com/`.
     """
-    from urllib.parse import urlsplit
+    from urllib.parse import unquote, urlsplit
     url = str(arguments.get("url") or "")
     named = _RULE_HOST.match(pattern)
     sent_to = permissions.destinations("call_api", arguments)
     if not named or sent_to is None:
         return False
     netloc = urlsplit(url).netloc.rpartition("@")[2].lower()    # `api.x.com:1@evil.example`
+    path = unquote(str(vault.fill_in("call_api", {"url": url})["url"]))
+    if re.search(r"/\.\.?(?:[/?#]|$)", path):
+        return False            # `/safe/../admin` is sent as `/admin`
     return (urlsplit(url).hostname or "").rstrip(".") == sent_to[0] \
         and fnmatch.fnmatchcase(netloc, named.group(1).lower())
 
@@ -4401,6 +4406,8 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             arguments = {}
     if not isinstance(arguments, dict):
         arguments = {}
+    if toolspec.get(function_name) is not None:
+        function_name = toolspec.get(function_name).name    # a rule names the tool, not an alias
     arguments = _unmention_arguments(_arguments_read(function_name, arguments))
     vault.watch(arguments)          # a secret file outside the workspace, named here
 

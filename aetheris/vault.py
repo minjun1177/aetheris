@@ -178,34 +178,45 @@ def _plainly_public(value: str) -> bool:
         return False
 
 
-def _closing(text: str, mark: str) -> int:
-    """Where the quote `mark` closes in `text`, or -1. `\\"` does not close a `"`; `\\\\"` does.
+def _key_like_a_path(name: str, value: str) -> bool:
+    """`MASTER_KEY=/wj+lBw...`: one base64 key in 64 starts with a `/`."""
+    return bool(re.search(r"(KEY|PASS|PWD|SALT)$", name, re.I) and re.fullmatch(r"[\w+/=\n-]+", value)
+                and all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]")))
 
-    `\\'` closes a `'` only when nothing after it does: Node reads it as an
-    escape, and to a shell the backslash in `'C:\\dir\\'` is just a backslash.
+
+_ENDS = re.compile(r"\s*(#|$)")           # nothing, or a comment, is left of the line
+
+
+def _closing(text: str, mark: str) -> int:
+    """Where the quote `mark` closes in `text`, or -1. `\\\\" ` closes, `\\"` does not -
+
+    unless it is the only one with the end of the line or a comment after it:
+    in `'C:\\dir\\' # don't move` the backslash is just a backslash. For a `"`
+    that ends its line it stays an escape, as the value may go on below.
     """
-    at = 0
-    while True:
-        at = text.find(mark, at)
-        if at < 0:
-            return text.find(mark) if mark != '"' else -1
+    at, escaped = text.find(mark), -1
+    while at >= 0:
         slashes = at
         while slashes and text[slashes - 1] == "\\":
             slashes -= 1
-        if (at - slashes) % 2:
-            at += 1
-            continue
-        return at
+        ends = _ENDS.match(text, at + 1)
+        if not (at - slashes) % 2:
+            return escaped if escaped >= 0 and not ends else at
+        if ends and escaped < 0:
+            escaped = at
+        at = text.find(mark, at + 1)
+    return escaped if mark != '"' else -1
 
 
 def _opens(line: str, mark: str) -> bool:
     """Whether `line` is a setting of its own whose value opens with `mark`.
 
-    Something has to follow the quote: `c2VjcmV0dGFpbA="` is the last line of
-    a base64 value, and its quote the closing one.
+    Something has to follow the quote: `c2VjcmV0dGFpbA=" # prod` is the last
+    line of a base64 value, and its quote the closing one.
     """
     setting = _LINE.match(line)
-    return bool(setting) and setting["value"].startswith(mark) and len(setting["value"].strip()) > 1
+    return (bool(setting) and setting["value"].startswith(mark)
+            and not _ENDS.match(setting["value"], 1))
 
 
 def _env_values(text: str) -> list:
@@ -259,7 +270,13 @@ def _env_values(text: str) -> list:
             value = value.replace("\\" + mark, mark)
         else:
             value = _COMMENT.split(raw, maxsplit=1)[0].strip()
-        if _worth_hiding(value) and (_SECRET_NAME.search(name) or not _plainly_public(value)):
+            # Node ends it at a `#` with no space before it as well. Hidden too,
+            # under a name of its own - but not a plain word (`postgres#2024`).
+            head = value.split("#", 1)[0]
+            if head != value and "://" not in value and re.search(r"\d", head) and _worth_hiding(head):
+                between.append((f"{name} up to its #", head))
+        if _worth_hiding(value) and (_SECRET_NAME.search(name) or not _plainly_public(value)
+                                     or _key_like_a_path(name, value)):
             found.append((name, value))
     return found + between
 
@@ -658,11 +675,8 @@ def _variants(value: str) -> list:
                       if "-----" not in line]
             forms.append(text.replace("\n", "\\n"))
     forms += [quote(value, safe=""), quote(value), quote_plus(value), json.dumps(value)[1:-1]]
-    # As the file spells it and as other readers do: `\\\\` is one backslash to
-    # some, and Node takes an unquoted `#` for a comment with no space before it.
+    # As the file spells it, and as readers do that take `\\\\` for one backslash.
     forms += [value.replace("'", "\\'"), re.sub(r"\\(.)", r"\1", value)]
-    if "#" in value and "://" not in value:
-        forms.append(value.split("#", 1)[0].strip())
     encoded = value.encode("utf-8", "surrogatepass")
     forms += _base64_forms(encoded) + _base64_forms(encoded + b"\n")[:1]
     shortest = max(8, int(_cfg("SECRET_MIN_LENGTH")))
@@ -738,10 +752,19 @@ def redact(text):
 
 
 def stand_ins() -> list:
-    """Every text `redact` puts in a secret's place here."""
+    """Every text that stands for a secret here: placeholders, and `redact`'s labels."""
     _needles()
-    return list(dict.fromkeys([*_needle_cache["lookup"].values(),
+    return list(dict.fromkeys([*(PLACEHOLDER % name for name in known()),
+                               *_needle_cache["lookup"].values(),
                                *(OWN % label for label in {**environment_secrets(), **own()})]))
+
+
+def held(text: str) -> int:
+    """How many times `text` holds a secret, in any form."""
+    _needles()
+    pattern = _needle_cache["pattern"]
+    return (sum(1 for _ in pattern.finditer(text)) if pattern else 0) + sum(
+        text.count(value) for value in {**environment_secrets(), **own()}.values())
 
 
 def secrets_in(text) -> list:

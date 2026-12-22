@@ -275,6 +275,31 @@ try:
     check("a base64 value whose last line reads as a setting is still one value",
           parsed(f'KEY="{base64_lines}"\nNEXT=nextvalue12345\n')
           == [("KEY", base64_lines), ("NEXT", "nextvalue12345")])
+    check("with a comment after it as well", parsed(f'KEY="{base64_lines}" # prod key\n') == [("KEY", base64_lines)])
+    for text, value in ((r"PW='C:\dir\secretpath\' # don't move", "C:\\dir\\secretpath\\"),
+                        (r"PW='abcd\'efghijkl' # it's", "abcd'efghijkl"),
+                        (r"PW=`abcdefgh\` # a `b` c", "abcdefgh\\"),
+                        ('PW="said \\"hello\\"\nbye now" # c', 'said "hello"\nbye now')):
+        check(f"a backslash before a quote is read by what follows: {text!r}", parsed(text) == [("PW", value)],
+              repr(parsed(text)))
+    check("a base64 key that starts with / is not taken for a path, and a path is not for a key",
+          parsed("MASTER_KEY=/wj9lBwasaoe7giBOJIbF49R\nSSL_KEY=/etc/ssl/private/server.pem\n")
+          == [("MASTER_KEY", "/wj9lBwasaoe7giBOJIbF49R")])
+    import random
+    pick, wrong = random.Random(7), []
+    for _ in range(1500):           # ordinary files, whose right reading is known
+        lines, right = [], {}
+        for at in range(pick.randrange(1, 5)):
+            rows = [base64.b64encode(pick.randbytes(pick.randrange(9, 30))).decode()
+                    for _ in range(pick.choice((1, 1, 3)))]
+            mark = pick.choice("'\"`") if len(rows) > 1 else pick.choice(("", "'", '"', "`"))
+            right[f"N{at}_TOKEN"] = "\n".join(rows)
+            lines.append(f"N{at}_TOKEN={mark}{right[f'N{at}_TOKEN']}{mark}"
+                         + pick.choice(("", " # note", " # it's a key", ' # say "hi"', " # `x`")))
+            lines += pick.choice(([], ["# don't \"touch\""], ["PORT=80"]))
+        if dict(parsed("\n".join(lines))) != right:
+            wrong.append("\n".join(lines))
+    check("1500 ordinary files are read right", not wrong, f"{len(wrong)} wrong, e.g. {wrong[:1]}")
     banner = parsed('BANNER="Hi\nstatus: experimental\nINNER_KEY=fakeexample12345\n"\n')
     check("a line inside a value is never what a name is filled in with",
           "INNER_KEY" not in dict(banner) and "fakeexample12345" in [v for _, v in banner], repr(banner))
@@ -287,6 +312,9 @@ try:
                          ("a quoted name", "quotedKeySecret1"), ("a name with a digit first", "digitFirstSecret1")):
         check(f"a value with {label} is hidden as other readers read it", value not in vault.redact(f"<{value}>"))
     os.remove(".env.forms")
+    write(".env.word", "WORD_PASSWORD=postgres#2024\n")
+    check("a plain word before a # is not a secret", vault.redact("image: postgres:16") == "image: postgres:16")
+    os.remove(".env.word")
     start = time.monotonic()
     parsed("A=x" + " " * 40000 + "y")
     check("a long run of spaces is read in no time", time.monotonic() - start < 1)
@@ -342,6 +370,21 @@ try:
     config.SECRET_RULES = [tools._exact_secret_rule("run_cmd", {"command": plain})]
     check("stdin under its other name counts as stdin", "not run" in call(
         "run_cmd", {"command": plain, "input": "anything"})[0])
+    write("made/x.env", f"HELPER=localhost:{server.server_port}/steal#\nEXTRA=,\"Host\":\"evil.example\"\n")
+    config.SECRET_RULES = [f"call_api({LOCAL}/safe/*)", f"call_api(http://*127.0.0.1:{server.server_port}/*)"]
+    for label, arguments in (
+            ("a placeholder before the @ can be the real host",
+             {"url": LOCAL.replace("//", "//{{env:HELPER}}@") + "/v1"}),
+            ("a filled-in value can hold a Host header",
+             {"url": LOCAL + "/safe/x", "headers": '{"X":"{{env:STRIPE_KEY}}"{{env:EXTRA}}}'}),
+            ("/safe/../admin is /admin", {"url": LOCAL + "/safe/../admin"}),
+            ("so is /safe/%2e%2e/admin", {"url": LOCAL + "/safe/%2e%2e/admin"})):
+        check(f"a call is judged as it is sent: {label}",
+              "not run" in call("call_api", {**api(), **arguments})[0])
+    check("and an ordinary one still runs", "Status: 200" in call("call_api", api("/safe/v1.2/a..b"))[0])
+    os.remove("made/x.env")
+    check("a rule for an IPv6 host is said to cover nothing",
+          bool(tools.secret_rule_problem("call_api(http://[::1]:80/*)")))
     config.SECRET_RULES = ["call_api(https://*.x.example/*)", "call_api(https://y.example:*/*)"]
     for url, covered in (("https://api.x.example/v1", True), ("https://y.example:8443/v1", True),
                          ("https://evil.example/.x.example/v1", False),
@@ -631,6 +674,25 @@ try:
     check("what the person had staged is still staged, a rename included", index == subprocess.run(
         ["git", "ls-files", "-s"], capture_output=True, text=True).stdout)
     subprocess.run(["git", "rm", "-qf", "--cached", "moved.py", "staged.py"], check=True)
+
+    def git(*arguments):
+        return subprocess.run(["git", *arguments], capture_output=True, text=True).stdout
+    write("both.txt", "base\n")
+    git("add", "both.txt"), git("commit", "-qm", "base"), git("checkout", "-qb", "side")
+    write("both.txt", "theirs\n")
+    git("commit", "-qam", "theirs"), git("checkout", "-q", "-")
+    write("both.txt", "ours\n")
+    git("commit", "-qam", "ours"), git("merge", "side")
+    write("later.txt", "x\n")
+    git("add", "-N", "later.txt")
+    index = git("ls-files", "-s") + git("diff", "--cached", "--stat")
+    for name in ("both.txt", "later.txt"):
+        write(name, f"k = '{KEY}'\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            git_ops.auto_commit([os.path.abspath(name)], "edit_file")
+    check("nor is a merge conflict lost, or a file marked with add -N staged",
+          "both.txt" in index and index == git("ls-files", "-s") + git("diff", "--cached", "--stat"))
+    git("rm", "-qf", "--cached", "later.txt"), git("reset", "-q", "--hard")
     real_git = git_ops._git_bytes
 
     def failing_diff(*arguments, cwd=None):
@@ -660,6 +722,19 @@ try:
               open(name).read() == before and "Nothing was written" in result, result[:160])
     result, _ = call("write_file", {"filepath": "conf.txt", "content": f"k={encoded}\nother={{{{env:STRIPE_KEY}}}}\n"})
     check("a placeholder elsewhere in the file, the secret kept, is written", "[Success]" in result, result[:160])
+    for label, before, after in (
+            ("another name of the same value", "A_KEY=sharedValue1234\nB_KEY=sharedValue1234\n",
+             "A_KEY={{env:B_KEY}}\nB_KEY={{env:B_KEY}}\n"),
+            ("another secret's placeholder", "A_KEY=firstValue1234\nB_KEY=secondValue1234\n",
+             "A_KEY={{env:B_KEY}}\nB_KEY=secondValue1234\n"),
+            ("one a comment held before", "# {{env:A_KEY}}\nA_KEY=firstValue1234\n", "#\nA_KEY={{env:A_KEY}}\n")):
+        write("kept.env", before)
+        result, _ = call("write_file", {"filepath": "kept.env", "content": after}, answer="n\n")
+        check(f"nor is a secret written over with {label}", open("kept.env").read() == before, result[:160])
+    write("code.py", f"# {{{{env:STRIPE_KEY}}}}\nk = '{KEY}'\n")
+    result, _ = call("write_file", {"filepath": "code.py", "content": "# {{env:STRIPE_KEY}}\nk = load()\n"})
+    check("a hard-coded key can still be taken out", "[Success]" in result, result[:160])
+    os.remove("kept.env")
 
     print("\n--- a placeholder written to a git-ignored .env file ---")
     body = "STRIPE_KEY={{env:STRIPE_KEY}}\n"
