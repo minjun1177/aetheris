@@ -1990,7 +1990,9 @@ def _unechoed():
         termios.tcsetattr(fd, termios.TCSANOW, keys)
         yield
     finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        # Now, and not once what was written is read: on macOS that waits for a
+        # terminal which does not read, and nothing here depends on the order.
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
 
 
 def _question_keys():

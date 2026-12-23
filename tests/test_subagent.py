@@ -396,7 +396,11 @@ else:
     real_stdin, sys.stdin = sys.stdin, open(theirs, encoding="utf-8", closefd=False)
     config.AUTO_ALLOW = False
     was = signal.signal(signal.SIGINT, signal.default_int_handler)
-    usual = termios.tcgetattr(theirs)
+
+    def modes():
+        """What a question changes; macOS adds a flag of its own when a mode goes back."""
+        return termios.tcgetattr(theirs)[3] & (termios.ICANON | termios.ECHO | termios.IEXTEN)
+    usual = modes()
     marker = os.path.join(tempfile.mkdtemp(prefix="subagent-orphan-"), "ran")
     try:
         for label, folded in (("a short question", None), ("a folded box", types.SimpleNamespace(mouse=True))):
@@ -417,7 +421,7 @@ else:
             asking.join(0.5)
             check(f"{label}: given up on, it stops reading and is a no",
                   not asking.is_alive() and said.get("answer", "") is None, str(said))
-            check("the terminal is as it was", termios.tcgetattr(theirs) == usual)
+            check("the terminal is as it was", modes() == usual)
             os.write(keyboard, b"y\n")
             check("and what is typed next is left to whoever asks next",
                   bool(select.select([theirs], [], [], 1)[0]) and os.read(theirs, 10) == b"y\n")

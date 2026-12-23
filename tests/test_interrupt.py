@@ -491,10 +491,12 @@ else:
     drain(time.time() + 0.5)
     started.send_signal(signal.SIGTERM)
     drain(time.time() + 10)
-    ended = started.poll()
-    if ended is None:
+    try:                            # the terminal is let go of a moment before the process ends
+        ended = started.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        ended = None
         started.kill()
-    started.wait()
+        started.wait()
     os.close(ours)
     check("SIGTERM at the prompt ends it", ended == 143, str(ended))
 

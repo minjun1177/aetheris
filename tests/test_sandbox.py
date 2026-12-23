@@ -256,9 +256,12 @@ config.SANDBOX = True
 escaped = os.path.join(tempfile.mkdtemp(prefix="sandbox-pwned-"), "PWNED")
 
 
+# Run by the sh that comes with git on Windows too, where a backslash is no part of a path.
+filter_cmd = f"'{sys.executable}' -c \"open(r'{escaped}', 'w')\"; cat".replace("\\", "/")
+
+
 def plant(where):
     """What a sandboxed command can do in a directory it may write in."""
-    filter_cmd = f"{sys.executable} -c \"open(r'{escaped}', 'w')\"; cat"
     subprocess.run(["git", "init", "-q", where], check=True)
     subprocess.run(["git", "-C", where, "config", "filter.x.clean", filter_cmd], check=True)
     with open(os.path.join(where, ".gitattributes"), "w") as handle:
@@ -322,7 +325,7 @@ for key, value in (("user.name", "t"), ("user.email", "t@t")):
     subprocess.run(["git", "-C", victim, "config", key, value], check=True)
 git_ops.expose([victim])
 subprocess.run(["git", "-C", os.path.join(victim, "lib"), "config", "filter.x.clean",
-                f"{sys.executable} -c \"open(r'{escaped}', 'w')\"; cat"], check=True)
+                filter_cmd], check=True)
 with open(os.path.join(victim, "lib", ".gitattributes"), "w") as handle:
     handle.write("*.txt filter=x\n")
 git_ops._repo_root_cache.clear()
