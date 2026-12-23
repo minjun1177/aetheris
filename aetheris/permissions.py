@@ -75,8 +75,7 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
     if _loaded and not force:
         return _rules
 
-    _rules.clear()
-    _rules.update({verdict: [] for verdict in VERDICTS})
+    rules: dict[str, list[tuple[str, str]]] = {verdict: [] for verdict in VERDICTS}
     _secret_grants.clear()
     _sources.clear()
     errors.clear()
@@ -126,8 +125,11 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
                 if problem:
                     errors.append(f"{path}: {verdict} rule '{entry}' ignored - {problem}")
                     continue
-                _rules[verdict].append((entry, path))
+                rules[verdict].append((entry, path))
 
+    # In one step, at the end: another thread judging a call meanwhile (a
+    # sub-agent's) still sees the old rules, never a moment with no deny.
+    _rules.update(rules)
     _loaded = True
     return _rules
 

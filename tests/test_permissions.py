@@ -430,6 +430,14 @@ load({"allow": ["run_cmd(git status)"]})
 check("a rule written by hand still covers its arguments",
       verdict("run_cmd", command="git status --short") == "allow")
 
+# A sub-agent's call can be judged while the rules are being read again.
+load({"deny": ["run_cmd(rm *)", "run_cmd(dd *)"]})
+real_problem, during = permissions.rule_problem, []
+permissions.rule_problem = lambda rule: (during.append(verdict("run_cmd", command="dd x")), real_problem(rule))[1]
+permissions.load_rules(force=True)
+permissions.rule_problem = real_problem
+check("a deny rule holds while the rules are read again", during and set(during) == {"deny"}, str(during))
+
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
     sys.exit(1)
