@@ -6440,7 +6440,8 @@ def cli() -> None:
     # Resolved here rather than inside `main()`: a name that matches nothing, or
     # matches several, is a mistake in the command that was typed, and the place
     # to answer it is before a screen has been cleared and servers started.
-    resume_id = _session_to_resume(args)
+    with contextlib.redirect_stdout(sys.stderr if args.prompt is not None else sys.stdout):
+        resume_id = _session_to_resume(args)
     _apply_run_flags(args)
     if args.prompt is not None:
         raise SystemExit(_headless(args, resume_id))

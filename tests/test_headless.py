@@ -287,6 +287,21 @@ empty = subprocess.run([sys.executable, "-m", "aetheris", "-p"], input="",
 check("nothing to answer is a usage error (2), said on stderr",
       empty.returncode == 2 and not empty.stdout and "nothing to answer" in empty.stderr,
       f"{empty.returncode} {empty.stderr.strip()[:120]}")
+from aetheris import session
+saving, titled = config.SAVE_CHAT_HISTORY, config.SESSION_TITLE
+config.SAVE_CHAT_HISTORY, config.SESSION_TITLE = True, "same name"
+for sid in ("20260101-000000-000001", "20260101-000000-000002"):
+    session.save_session([{"role": "user", "content": "hello"}], sid)
+config.SAVE_CHAT_HISTORY, config.SESSION_TITLE = saving, titled
+for asked, says in ((["--resume", "no-such-session"], "No saved session matches"),
+                    (["--resume", "same name"], "matches 2 sessions"),
+                    (["-c"], "No saved session was last worked on here")):
+    done = subprocess.run([sys.executable, "-m", "aetheris", "-p", "hi", *asked],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                          env=environment, cwd=tempfile.mkdtemp(prefix="headless-elsewhere-"), timeout=60)
+    check(f"{' '.join(asked)} that finds no one session is said on stderr, not as the answer",
+          done.returncode == 1 and not done.stdout and says in done.stderr,
+          f"{done.returncode} out={done.stdout.strip()[:120]!r} err={done.stderr.strip()[-160:]!r}")
 
 print("\n--- --output-format stream-json: one event per line, as it happens ---")
 args = app._parse_args(["-p", "x", "--output-format", "json"])
