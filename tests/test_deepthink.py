@@ -417,8 +417,9 @@ from aetheris import mcp_client   # noqa: E402
 fake_tools = {"mcp__fs__write_file": {"name": "write_file"},
               "mcp__fs__read_file": {"name": "read_file", "annotations": {"readOnlyHint": True}}}
 real_is, real_resolve = mcp_client.is_mcp_tool, mcp_client.resolve_tool
+server = mcp_client.MCPServer("fs", {"command": "x"})
 mcp_client.is_mcp_tool = lambda name: str(name).startswith("mcp__")
-mcp_client.resolve_tool = lambda name: ("server", fake_tools[name]) if name in fake_tools else None
+mcp_client.resolve_tool = lambda name: (server, fake_tools[name]) if name in fake_tools else None
 try:
     check("an MCP tool is taken to change things", tools._changes_things("mcp__fs__write_file"))
     check("unless its server marks it readOnlyHint",
