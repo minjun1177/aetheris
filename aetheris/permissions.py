@@ -363,17 +363,10 @@ def exactly(rule: str) -> str:
     A plain pattern reads `*`, `?` and `[` as wildcards and covers arguments
     after it as well, which is what somebody writing a rule wants. Saved from a
     question it allowed what nobody had been shown: `rm build.log` also ran as
-    `rm build.log -rf src`. An ordinary path or URL has nothing to misread, and
-    stays the plain rule it always was.
+    `rm build.log -rf src`, and `report` also covered `report final.docx`.
     """
     name, sep, target = rule.partition("(")
-    if not sep or not target.endswith(")"):
-        return rule
-    target = target[:-1].strip()
-    if name in ("run_cmd", "send_input") or target.startswith("=") \
-            or any(c in target for c in "*?["):
-        return f"{name}(={target})"
-    return rule
+    return f"{name}(={target[:-1].strip()})" if sep and target.endswith(")") else rule
 
 
 def rule_problem(rule: str) -> str:
@@ -517,6 +510,8 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
         return bool(host) and fnmatch(host, pattern[len("domain:"):].strip().lower())
     subject, wanted = _normalise(target), _normalise(pattern)
     if pattern.startswith("="):
+        if name in _BY_THE_LETTER:      # `ls` is not `./ls`, nor `x\\ y` `x/ y`
+            return target.strip() == pattern[1:].strip()
         return subject.removeprefix("./") == wanted[1:].removeprefix("./")
     if wanted.startswith("./") and len(wanted) > 2:
         wanted = wanted[2:]
@@ -532,6 +527,10 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
     if not any(c in wanted for c in "*?[") and fnmatch(subject, wanted + " *"):
         return True
     return False
+
+
+# Whose argument is no path, so that an exact rule reads it as it is written.
+_BY_THE_LETTER = ("run_cmd", "send_input", "call_api", "get_url")
 
 
 def _whole_server(name: str, tool: str) -> bool:

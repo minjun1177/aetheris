@@ -424,8 +424,17 @@ check("a file whose name looks like a pattern is that file",
       verdict("write_file", filepath="pages/[id].js") == "allow"
       and verdict("write_file", filepath="pages/i.js") == "ask")
 always("Write File", [("path", "docs/a.md")], "write_file(docs/a.md)")
-check("an ordinary path is saved as it always was", "write_file(docs/a.md)" in
-      json.load(open(".permissions.json", encoding="utf-8"))["allow"])
+check("an ordinary path is that file, however it is spelled",
+      verdict("write_file", filepath="docs/a.md") == "allow" == verdict("write_file", filepath="./docs/a.md"))
+for tool, argument, allowed, other in (
+        ("write_file", "filepath", "docs/a.md", "docs/a.md and more.md"),
+        ("delete_file", "filepath", "report", "report final.docx"),
+        ("call_api", "url", "https://h.example/x", "https://h.example/x y"),
+        ("run_cmd", "command", "ls", "./ls"), ("run_cmd", "command", "./build", "build"),
+        ("run_cmd", "command", "rm -rf x\\ y", "rm -rf x/ y")):
+    always("Question", [("what", allowed)], f"{tool}({allowed})")
+    check(f"always {tool} {allowed!r} covers it", verdict(tool, **{argument: allowed}) == "allow")
+    check(f"and not {other!r}", verdict(tool, **{argument: other}) == "ask")
 load({"allow": ["run_cmd(git status)"]})
 check("a rule written by hand still covers its arguments",
       verdict("run_cmd", command="git status --short") == "allow")
