@@ -46,8 +46,9 @@ them.
 | `post_tool` | After the tool ran | Cannot take the call back, so what the hook printed is **added to the result** as `[Hook] ...` |
 | `turn_end` | When a turn ends, finished, stopped or failed | Printed on screen, never sent to the model |
 
-`match` is a permission rule, either `tool` or `tool(pattern)`, matched the same way `/perms`
-matches. If it is left out, the hook applies to every tool. `turn_end` ignores it.
+`match` is a permission rule, either `tool` or `tool(pattern)`, matched as a
+**deny** is: by any file the call names, however its path is spelled, and on a
+tool that writes, for every tool that writes. If it is left out, the hook applies to every tool. `turn_end` ignores it.
 
 ---
 
@@ -125,11 +126,18 @@ file that is not trusted runs nothing, and a `.claude/settings.json` with no
 `KillShell`) and Aetheris's (`run_cmd`); empty or `*` matches every call. As in
 Claude Code, a matcher of names alone - letters, digits, `_`, `-`, spaces, `,`
 and `|` - is an exact list (`Edit|Write`, `Edit, Write`), so `Edit` does not
-match `MultiEdit`; any other character makes it a regular expression matched
-anywhere in the name (`^mcp__memory`, `Edit.*`). For
+match `NotebookEdit`; any other character makes it a regular expression matched
+anywhere in the name (`^mcp__memory`, `Edit.*`). Three tools here that write
+files answer to Claude Code's names for it as well, so that a guard on
+`Edit|Write` sees them: `multi_edit` to `Edit`, `copy_file` and `move_file` to
+`Write`, each with the file written as `file_path`. A `multi_edit` of several
+files asks the hook once for each, and one "no" stops the call. For
 `SessionStart` it is tried against `source`, for `PreCompact` against `trigger`,
 for `SessionEnd` against `reason` and for `SubagentStart` against `agent_type`. The other events have nothing to match:
 leave their `matcher` empty, or the hook does not run.
+
+A decision is the JSON object a hook prints. Text around it - a shell profile's
+banner, a line of the hook's own - does not hide it.
 
 ### How the command runs
 

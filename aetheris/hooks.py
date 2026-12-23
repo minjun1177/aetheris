@@ -224,14 +224,17 @@ def hooks_for(event: str, tool: str = "", arguments: dict | None = None) -> list
     if not config.HOOKS_ENABLED:
         return []
     from aetheris import permissions
+    # Every file the call names, as a deny rule looks at it: a guard on
+    # `write_file(locked/*)` was not asked about a multi_edit or a copy there.
+    calls = ([{"filepath": path} for path in _files_named(tool, arguments)]
+             if tool == "multi_edit" else []) or [arguments or {}]
     chosen = []
     for hook in load():
         if hook.event != event:
             continue
-        if event != "turn_end" and hook.match != "*":
-            target = permissions.target_for(arguments or {})
-            if not permissions.matches(hook.match, tool, target):
-                continue
+        if event != "turn_end" and hook.match != "*" \
+                and not any(permissions.stops(hook.match, tool, call) for call in calls):
+            continue
         chosen.append(hook)
     return chosen
 
@@ -566,15 +569,31 @@ def _run_all(chosen: list, stdin: str, tool: str) -> list:
     return [result or (1, "", "did not finish") for result in ran]
 
 
+_DECIDES = {"continue", "decision", "hookSpecificOutput", "systemMessage", "stopReason",
+            "suppressOutput"}
+
+
 def _json_object(text: str):
+    """What a hook decided: the JSON it printed, whatever is printed around it.
+
+    A shell profile's banner, or a line of the hook's own, made the whole of it
+    not JSON, and a "deny" in it was then no decision at all. JSON that is not
+    alone has to look like a decision, so context that quotes some is not one.
+    """
     text = text.strip()
-    if not text.startswith("{"):
-        return None
     try:
         data = json.loads(text)
+        return data if isinstance(data, dict) else None
     except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+        pass
+    for start in re.finditer(r"^\s*(?=\{)", text, re.MULTILINE):
+        try:
+            data, _ = json.JSONDecoder().raw_decode(text[start.end():])
+        except ValueError:
+            continue
+        if isinstance(data, dict) and _DECIDES & set(data):
+            return data
+    return None
 
 
 def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
@@ -634,6 +653,30 @@ def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
         result.context = (result.context + "\n" + _trim(extra)).strip()
 
 
+def _each(event: str, tool: str, body: dict, inputs: list, chosen: list, result: Outcome) -> Outcome:
+    """The hooks asked about each file of a call that writes several. One "no" is
+    a no to the call; it goes unasked only when every file was allowed."""
+    allowed = []
+    for one in inputs:
+        stdin = json.dumps({**body, "tool_input": one}, ensure_ascii=False, default=str)
+        said = Outcome()
+        for hook, (status, out, err) in zip(chosen, _run_all(chosen, stdin, tool)):
+            _read(hook, event, tool, status, out, err, said)
+            if said.block or said.stop:
+                break
+        result.messages += [each for each in said.messages if each not in result.messages]
+        result.context = "\n".join(part for part in (result.context, said.context) if part)
+        allowed.append(said.permission)
+        if said.block or said.stop:
+            result.block, result.stop, result.reason = said.block, said.stop, said.reason
+            break
+    if "ask" in allowed:
+        result.permission = "ask"
+    elif all(each == "allow" for each in allowed):
+        result.permission = "allow"
+    return result           # an `updatedInput` for one file of several has nowhere to go
+
+
 def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None = None) -> Outcome:
     """Run the Claude format hooks of one event and fold what they said into one Outcome.
 
@@ -654,7 +697,10 @@ def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None 
                 "cwd": os.getcwd(), "hook_event_name": event, **payload}
         if tool:
             body["tool_name"] = claudecompat.to_claude(tool)
-            body["tool_input"] = claudecompat.input_for_hook(tool, arguments or {})
+            inputs = claudecompat.inputs_for_hook(tool, arguments or {})
+            if len(inputs) > 1:
+                return _each(event, tool, body, inputs, chosen, result)
+            body["tool_input"] = inputs[0]
         stdin = json.dumps(body, ensure_ascii=False, default=str)
         ran = _run_all(chosen, stdin, tool)
         # Read in the order they are configured, whichever finished first.

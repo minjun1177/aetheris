@@ -59,17 +59,42 @@ def _fields(tool: str) -> dict[str, str]:
     return {ours: theirs for theirs, ours in entry[1].items()} if entry else {}
 
 
+# Tools that write a file and have no counterpart there, or write several: a
+# matcher for one of Claude Code's own writing tools covers them as well, or a
+# guard on `Edit|Write` was stepped round by making the change with these.
+WRITES_LIKE = {"multi_edit": ("Edit",), "copy_file": ("Write",), "move_file": ("Write",)}
+
+
 def input_for_hook(tool: str, args: dict) -> dict:
     """The call's arguments with Claude's field names added; nothing is dropped."""
     out = dict(args)
     for ours, theirs in _fields(tool).items():
         if ours in args:
             out[theirs] = args[ours]
+    if tool in ("copy_file", "move_file", "delete_file"):
+        out["file_path"] = args.get("dst") or args.get("filepath") or ""
     return out
+
+
+def inputs_for_hook(tool: str, args: dict) -> list:
+    """The same, one for each file the call writes: a `multi_edit` changes several
+    in one call, and a hook that looks at `file_path` looks at one."""
+    if tool != "multi_edit":
+        return [input_for_hook(tool, args)]
+    from aetheris import tools
+    files: dict = {}
+    for path, old, new in tools._parse_edits(args.get("edits", ""))[0]:
+        files.setdefault(path, []).append({"old_string": old, "new_string": new})
+    return [{"file_path": path, "edits": edits} for path, edits in files.items()] or [dict(args)]
 
 
 def input_from_hook(tool: str, updated: dict) -> dict:
     """Aetheris arguments from a hook's `updatedInput`; unknown keys are dropped."""
+    if tool == "multi_edit" and isinstance(updated.get("edits"), list):
+        blocks = [f"{updated.get('file_path')}\n<<<<<<< SEARCH\n{each.get('old_string', '')}\n"
+                  f"=======\n{each.get('new_string', '')}\n>>>>>>> REPLACE"
+                  for each in updated["edits"] if isinstance(each, dict)]
+        return {"edits": "\n".join(blocks)} if updated.get("file_path") else {}
     entry = TOOLS.get(to_claude(tool))
     known = entry[1] if entry else {}
     out = {known[key]: value for key, value in updated.items() if key in known}
@@ -83,12 +108,13 @@ _PLAIN_MATCHER = re.compile(r"[A-Za-z0-9_\-\s,|]*")
 
 def matcher_matches(matcher: str, tool: str) -> bool:
     """Claude Code's rule: names alone (letters, digits, `_`, `-`, spaces, `,`,
-    `|`) are an exact list, so `Edit` is not `MultiEdit`; anything else is a
-    regular expression matched anywhere, so `Edit.*` finds `NotebookEdit`."""
+    `|`) are an exact list, so `Edit` is not `NotebookEdit`; anything else is a
+    regular expression matched anywhere, so `Edit.*` finds it."""
     if matcher in ("", "*"):
         return True
     # Every Claude name of the tool: a matcher may use the current one or an old one.
-    names = tuple(claude for claude, (ours, _) in TOOLS.items() if ours == tool) + (tool,)
+    names = (tuple(claude for claude, (ours, _) in TOOLS.items() if ours == tool)
+             + WRITES_LIKE.get(tool, ()) + (tool,))
     if _PLAIN_MATCHER.fullmatch(matcher):
         wanted = {part.strip() for part in re.split(r"[|,]", matcher) if part.strip()}
         return any(name in wanted for name in names)

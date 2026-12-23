@@ -546,6 +546,96 @@ check("shell: powershell asks for PowerShell even with Git Bash there",
 argv, shell = hooks._command_line(shell_hook, nt=False, git_bash="")
 check("elsewhere a shell-form hook is still sh", shell is True and argv == shell_hook.command, str(argv))
 
+print("\n--- a guard on a path sees every file a call writes ---")
+guarded = tempfile.mkdtemp(prefix="hooks-guard-")
+os.chdir(guarded)
+SCRIPT = os.path.join(guarded, "guard.py")
+with open(SCRIPT, "w", encoding="utf-8") as handle:
+    handle.write("import json, sys\n"
+                 "told = json.load(sys.stdin)\n"
+                 "path = told['tool_input'].get('file_path', '')\n"
+                 "open('seen.txt', 'a').write(path.replace(chr(92), '/') + '\\n')\n"
+                 "sys.exit(2 if 'locked/' in path.replace(chr(92), '/') else 0)\n")
+GUARD = f'"{sys.executable}" "{SCRIPT}"'
+if os.name == "nt":
+    GUARD = GUARD.replace("\\", "/")
+
+
+def block(path):
+    return f"{path}\n<<<<<<< SEARCH\nkeep\n=======\nchanged\n>>>>>>> REPLACE\n"
+
+
+def writes():
+    """(what it is, the tool, its arguments) for each way of writing locked/a.txt."""
+    return (("write_file", "write_file", {"filepath": "locked/a.txt", "content": "x"}),
+            ("an absolute path", "write_file",
+             {"filepath": os.path.join(guarded, "locked", "a.txt"), "content": "x"}),
+            ("a roundabout path", "write_file", {"filepath": "./open/../locked/a.txt", "content": "x"}),
+            ("edit_file", "edit_file",
+             {"filepath": "locked/a.txt", "old_content": "keep", "new_content": "changed"}),
+            ("multi_edit, second of two files", "multi_edit",
+             {"edits": block("open/b.txt") + block("locked/a.txt")}),
+            ("copy_file", "copy_file", {"src": "open/b.txt", "dst": "locked/a.txt"}),
+            ("a copy into the folder", "copy_file", {"src": "open/a.txt", "dst": "locked"}),
+            ("move_file", "move_file", {"src": "open/b.txt", "dst": "locked/new.txt"}))
+
+
+def attempt(conf):
+    """Each write tried under the hooks file `conf`: {what it is: whether it was stopped}."""
+    write_json(hooks.user_config_file(), conf)
+    hooks.load(force=True)
+    stopped = {}
+    for label, tool, arguments in writes():
+        for folder in ("locked", "open"):
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+        for name in ("locked/a.txt", "open/a.txt", "open/b.txt"):
+            with open(name, "w", encoding="utf-8") as handle:
+                handle.write("keep\n")
+        said, _ = quiet(tools.dispatch_tool, tool, arguments)
+        with open("locked/a.txt", encoding="utf-8") as handle:
+            whole = handle.read() == "keep\n" and os.listdir("locked") == ["a.txt"]
+        stopped[label] = whole and "hook" in str(said)
+    return stopped
+
+
+for what, conf in (
+        ("Edit|Write, Claude Code's format",
+         {"hooks": {"PreToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": GUARD}]}]}}),
+        ("write_file(locked/*), Aetheris's",
+         {"pre_tool": [{"match": "write_file(locked/*)", "command": "exit 1"}]})):
+    stopped = attempt(conf)
+    for label, held in stopped.items():
+        check(f"{what}: {label} is stopped", held)
+os.remove("seen.txt")
+write_json(hooks.user_config_file(), {"hooks": {"PreToolUse": [
+    {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": GUARD}]}]}})
+hooks.load(force=True)
+said, _ = quiet(tools.dispatch_tool, "multi_edit", {"edits": block("open/a.txt") + block("open/b.txt")})
+with open("seen.txt", encoding="utf-8") as handle:
+    seen = handle.read().split()
+check("a multi_edit nobody objects to runs, each file having been shown once",
+      str(said).startswith("[Success") and seen == ["open/a.txt", "open/b.txt"], f"{said} {seen}")
+
+print("\n--- a decision with something printed around it still counts ---")
+DENY = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                          "permissionDecisionReason": "no"}})
+hook = hooks.Hook("PreToolUse", "*", "x", "test", claude=True)
+for label, printed, held in (
+        ("alone", DENY, True), ("a line before it", f"loading nvm...\n{DENY}\n", True),
+        ("a line after it", f"{DENY}\nbye\n", True),
+        ("spread over lines, after a banner", "hello\n" + json.dumps(json.loads(DENY), indent=2), True),
+        ("no JSON", "all good\n", False), ("JSON that decides nothing", '{"checked": 3}\n', False)):
+    outcome = hooks.Outcome()
+    hooks._read(hook, "PreToolUse", "write_file", 0, printed, "", outcome)
+    check(f"{label}: {'denied' if held else 'nothing is decided'}", outcome.block is held)
+outcome = hooks.Outcome()
+hooks._read(hook, "SessionStart", "", 0, 'Notes:\n{"a": 1}\n', "", outcome)
+check("and context that holds some JSON is still context", outcome.context == 'Notes:\n{"a": 1}',
+      repr(outcome.context))
+os.remove(hooks.user_config_file())
+hooks.load(force=True)
+
 os.chdir(origin)
 print()
 if failures:

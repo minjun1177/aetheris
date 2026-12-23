@@ -64,8 +64,8 @@ check("a matcher with the current name or the old one matches",
       all(cc.matcher_matches(m, "spawn_agent") for m in ("Agent", "Task", "Agent|Bash"))
       and all(cc.matcher_matches(m, "end_process") for m in ("TaskStop", "KillShell", "KillBash")))
 check("mcp__.*", cc.matcher_matches("mcp__.*", "mcp__s__t") and not cc.matcher_matches("mcp__.*", "run_cmd"))
-check("a plain name is exact: Bas is not Bash, Edit is not MultiEdit",
-      not cc.matcher_matches("Bas", "run_cmd") and not cc.matcher_matches("Edit", "multi_edit")
+check("a plain name is exact: Bas is not Bash, Edit is not NotebookEdit",
+      not cc.matcher_matches("Bas", "run_cmd") and not cc.matcher_matches("Edit", "edit_notebook")
       and cc.matcher_matches("MultiEdit", "multi_edit"))
 check("a list may be split by commas, with spaces",
       cc.matcher_matches("Edit, Write", "write_file") and not cc.matcher_matches("Edit, Write", "run_cmd"))
@@ -136,6 +136,16 @@ check("and not in the project", permissions.decide(
     "read_file", {"filepath": os.path.join(work, "kept", "a")})[0] != "deny")
 os.remove(permissions.USER_CONFIG_FILE)
 os.chdir(origin)
+
+print("\n--- a multi_edit comes back from a hook as it went ---")
+from aetheris import tools as _tools      # noqa: E402
+one = "a.py\n<<<<<<< SEARCH\nold\n=======\nnew\nlines\n>>>>>>> REPLACE\n"
+told = cc.inputs_for_hook("multi_edit", {"edits": one})
+check("the hook sees Claude Code's shape", told == [
+    {"file_path": "a.py", "edits": [{"old_string": "old", "new_string": "new\nlines"}]}], str(told))
+back = cc.input_from_hook("multi_edit", told[0])
+check("handed back unchanged it is the same call",
+      _tools._parse_edits(back.get("edits", ""))[0] == _tools._parse_edits(one)[0], str(back))
 
 print()
 if failures:

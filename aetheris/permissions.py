@@ -539,6 +539,16 @@ def _whole_server(name: str, tool: str) -> bool:
             and not any(c in name for c in "*?[") and tool.startswith(name + "__"))
 
 
+def stops(rule: str, tool: str, arguments: dict, anchor: str = None) -> bool:
+    """Whether `rule` covers this call as something that holds it up - a deny, a
+    `pre_tool` hook's `match`: by any file it names, however the path is spelled."""
+    subjects = list(_all_targets(arguments))
+    for path in _path_arguments(arguments):
+        written, resolved = _spellings(path)
+        subjects += [form for form in written + resolved if form not in subjects]
+    return any(matches(rule, tool, subject, anchor=anchor) for subject in subjects or [""])
+
+
 def decide(tool: str, arguments: dict) -> tuple[str, str]:
     """Return ("deny"|"allow"|"ask", the rule that decided it)."""
     from aetheris import config
@@ -550,12 +560,8 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
 
     # A deny is asked about every argument the call has and every spelling of
     # every path in it: any one matching refuses the call.
-    subjects = list(_all_targets(arguments))
-    for path in paths_given:
-        written, resolved = _spellings(path)
-        subjects += [form for form in written + resolved if form not in subjects]
     for rule, source in rules_for("deny"):
-        if any(matches(rule, tool, subject, anchor=_anchor(source)) for subject in subjects or [""]):
+        if stops(rule, tool, arguments, _anchor(source)):
             return "deny", rule
 
     allowed = rules_for("allow")
