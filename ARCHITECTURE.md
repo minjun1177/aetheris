@@ -278,7 +278,9 @@ Once per turn was not enough on its own: a turn that reads file after file
 outgrows the window by itself, and Ollama then drops the oldest messages, the
 request among them. `fit_turn` runs inside the tool loop, before each further
 request. It cuts what the last reply asked for only when cutting everything
-older was not enough, and summarises the middle when that was not either.
+older was not enough, and summarises the middle when that was not either. What
+the person asked for, and anything they said since, stays word for word; when
+that alone does not fit, nothing is summarised, as it would make no room.
 
 **5.7a State that is about the person goes in `paths.home()`; state that is
 about a project stays with the project.** Sessions, memory, input history and

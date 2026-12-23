@@ -1226,9 +1226,15 @@ requests_made = 0
 stopped_at_limit = False
 
 
+# What the last turn's `run_cmd` calls gave, for `deepthink`: by the end of the
+# turn the conversation may have been cut to the window, and them with it.
+commands_run: list = []
+
+
 async def chat_turn(messages: list[dict]) -> str:
     global stopped_at_limit, requests_made
     stopped_at_limit = False
+    commands_run.clear()
     began = len(messages)
     call_count = 0
     parse_failures = 0
@@ -1437,6 +1443,8 @@ async def chat_turn(messages: list[dict]) -> str:
                 "role": "user",
                 "content": f"[Tool Result for '{function_name}']:\n{tool_result}",
             }
+            if function_name == "run_cmd":
+                commands_run.append(result_message)
             # `view_image` cannot hand a picture back through a string, so it
             # leaves the path behind and it is hung on this message - the one
             # the model reads next. Paths, never bytes: invariant 5.3 keeps the

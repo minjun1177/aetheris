@@ -296,6 +296,29 @@ answer, scripted, messages, printed = drive(
 check("a check that passed is not second-guessed",
       "final check ran" not in printed and "ran no command" not in printed,
       printed[-200:])
+
+# Nor when the conversation was cut to the window meanwhile, the command's result with it.
+from aetheris import context
+OTHER = '<tool_call>\n{"name": "list_dir", "arguments": {"path": "."}}\n</tool_call>'
+real_fit = context.fit_turn
+
+
+async def cut(talk, began):
+    if any(m["content"].startswith("[Tool Result for 'list_dir']") for m in talk):
+        talk[:] = [talk[0], talk[began - 1], *talk[-2:]]
+        return 2
+    return began
+
+
+context.fit_turn = cut
+try:
+    answer, scripted, messages, printed = drive(
+        ["계획.", "검토.", "구현.", "검토했다.", "고칠 것 없음.", PASSING, OTHER, "통과했습니다."])
+finally:
+    context.fit_turn = real_fit
+check("nor when its result has been cut out of the conversation since",
+      not any("[Tool Result for 'run_cmd']" in m["content"] for m in messages[-4:])
+      and "ran no command" not in printed, printed[-200:])
 config.GIT_AUTO_COMMIT = True
 
 check("the verify stage is told to check the request, not just the old tests",

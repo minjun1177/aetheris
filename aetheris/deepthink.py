@@ -231,6 +231,7 @@ async def run(messages: list, pass_number: int = 1) -> str:
     happening forever.
     """
     from aetheris.context import manage_context
+    from aetheris import llm_client
     from aetheris.llm_client import chat_turn
 
     answer = ""
@@ -258,7 +259,6 @@ async def run(messages: list, pass_number: int = 1) -> str:
         # Asking a model to hold off does not hold it off. A stage that is meant
         # to think rather than act is made unable to act.
         config.DEEPTHINK_READONLY = not stage.edits
-        appended_from = len(messages)
         try:
             await manage_context(messages)
             answer = await chat_turn(messages)
@@ -269,7 +269,7 @@ async def run(messages: list, pass_number: int = 1) -> str:
             config.DEEPTHINK_READONLY = False
 
         if stage.key == "verify":
-            _report_checks(messages[appended_from:])
+            _report_checks(llm_client.commands_run)
             again = await _needs_another_pass(answer)
             answer = answer.replace(MORE_MARKER, "").strip()
             if again:

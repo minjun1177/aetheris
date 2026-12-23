@@ -9,6 +9,7 @@ import atexit
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -212,6 +213,65 @@ try:
           f"{[size(s) for s in reader.sent]}")
     reader, talk, said = long_turn(34, 8192, summary="")
     check("a summary that fails does not end the turn", said == "The date is 2026-12-24.", said)
+
+    # The parts of a turn, put together by hand.
+    def told(text):
+        return {"role": "user", "content": text}
+
+    def step(result, name="read_file", said="<tool_call>{}</tool_call>"):
+        return [{"role": "assistant", "content": said}, told(f"[Tool Result for '{name}']:\n{result}")]
+
+    config.NUM_CTX, reply["text"] = 8192, "SUMMARY"
+    budget = context._get_ctx_budget()
+
+    def fitted(talk, began):
+        asked.clear()
+        context._correction = None
+        with contextlib.redirect_stdout(io.StringIO()):
+            return asyncio.run(context.fit_turn(talk, began))
+
+    talk = [told("s"), told("do")] + step("A" * 30000)
+    talk[0]["role"] = "system"
+    whole = len(talk[3]["content"])
+    for _ in range(6):
+        context.trim_to_fit(talk)
+        talk += step("B" * 3500)
+    left = talk[3]["content"]
+    count = [int(n) for n in re.findall(r"\[(\d+) chars omitted", left)]
+    shown = len(re.sub(r"\n\.\.\.\[\d+ chars omitted from the middle\]\.\.\.\n", "", left))
+    check("cut again and again, a result still says how much of it is gone",
+          len(count) == 1 and shown < 5000 and count[0] + shown == whole, f"{count} {shown} {whole}")
+
+    long_reply = "y" * (budget * 4)
+    system = {"role": "system", "content": "s"}
+    for label, before, during in (
+            ("a Stop hook's turn", [told("Refactor foo.py but NEVER touch bar.py"),
+                                    {"role": "assistant", "content": "done"},
+                                    told("[Hook] A Stop hook says: run tests")], []),
+            ("a stage of deepthink", [told("Refactor foo.py but NEVER touch bar.py")] + step("ok")
+             + [told("[Deepthink 3/6 - implement]\nBuild it.")], []),
+            ("a message sent during the turn", [told("Refactor foo.py")],
+             [told("STOP - NEVER touch bar.py")])):
+        talk = [system.copy()] + before
+        began = len(talk)
+        header = talk[-1]["content"]
+        talk += step("t") + during + step("z", said=long_reply) + step("q")
+        began = fitted(talk, began)
+        held = [m["content"] for m in talk[1:began]]
+        check(f"{label}: what the person asked for stays as they said it",
+              bool(asked) and any("NEVER touch bar.py" in text for text in held) and header in held, str(held))
+        check("the results are not taken for something they said", not any("Tool Result" in t for t in held))
+        talk += step("z", said=long_reply) + step("q")
+        began = fitted(talk, began)
+        check("nor is it gone the second time",
+              bool(asked) and any("NEVER touch bar.py" in m["content"] for m in talk[1:began]))
+
+    talk, began, requests = [system.copy(), told("review: " + "x" * (budget * 4))] + step("r"), 2, 0
+    for _ in range(5):
+        began = fitted(talk, began)
+        requests += len(asked)
+        talk += step("r")
+    check("a request too large for the window is not summed up again at every step", requests == 0, str(requests))
 
     for number in range(12):
         with open(f"big{number}.txt", "w", encoding="utf-8") as handle:

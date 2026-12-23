@@ -191,6 +191,9 @@ def _text(message: dict) -> str:
     return content if isinstance(content, str) else ""
 
 
+_CUT = re.compile(r"\n\.\.\.\[(\d+) chars omitted from the middle\]\.\.\.\n")
+
+
 def _trim_tool_results(messages: list[dict], max_chars: int = 3000) -> list[dict]:
     result = []
     for m in messages:
@@ -198,7 +201,14 @@ def _trim_tool_results(messages: list[dict], max_chars: int = 3000) -> list[dict
         if m.get("role") == "user" and content.startswith("[Tool Result") and len(content) > max_chars:
             tail_chars = int(max_chars * _TAIL_SHARE)
             head_chars = max_chars - tail_chars
-            omitted = len(content) - max_chars
+            # One cut before says how much went then: that is still gone, and
+            # the few characters saying so are no reason to cut it again.
+            before = _CUT.search(content)
+            left = len(content) - len(before[0]) if before else len(content)
+            if left <= max_chars:
+                result.append(m)
+                continue
+            omitted = left - max_chars + (int(before[1]) if before else 0)
             trimmed = (content[:head_chars]
                        + f"\n...[{omitted} chars omitted from the middle]...\n"
                        + content[-tail_chars:])
@@ -414,6 +424,26 @@ def _newest_reply(messages: list[dict]) -> int:
                  if messages[at].get("role") == "assistant"), len(messages))
 
 
+# How the harness begins what it says itself in the person's role.
+_HARNESS_SAYS = re.compile(r"\[(Tool Result|System|Hook|Deepthink|Background|Shell|Channel)\b|<new-diagnostics")
+
+
+def _typed(message: dict) -> bool:
+    """Whether a message is the person's own, not a result or a note of the harness."""
+    return message.get("role") == "user" and not _HARNESS_SAYS.match(_text(message))
+
+
+def _asked_for(messages: list[dict], began: int, newest: int) -> list[dict]:
+    """What a turn is about: the message it began with, the person's request when
+    that is a note (a Stop hook's, a stage of deepthink), and what they said since."""
+    first = began - 1
+    if all(m.get("role") == "user" and not _text(m).startswith("[Tool Result") for m in messages[1:began]):
+        first = 1                       # what was kept here the last time
+    while first > 1 and not any(_typed(m) for m in messages[first:began]):
+        first -= 1
+    return [m for at, m in enumerate(messages[first:newest], first) if at == began - 1 or _typed(m)]
+
+
 async def fit_turn(messages: list[dict], began: int) -> int:
     """Keep a turn inside the window between its own requests; where it begins now.
 
@@ -423,21 +453,24 @@ async def fit_turn(messages: list[dict], began: int) -> int:
     """
     if trim_to_fit(messages):
         return began
-    if _estimate_tokens(messages[:1]) >= _get_ctx_budget():
-        return began                    # said once already, by `_manage_context`
     newest = _newest_reply(messages)
     if newest <= began:
         return began                    # nothing between the request and its last step
+    asked = _asked_for(messages, began, newest)
+    bare = {**messages[0], "content": _SUMMARY_BLOCK.sub("", _text(messages[0]))}
+    if (_estimate_tokens([bare, *asked, *messages[newest:]]) + _get_summary_predict_tokens()
+            > _get_ctx_budget()):
+        return began                    # too much with nothing else in it: a summary makes no room
     print(f"\n  {S.WARN}⚠ Context limit approaching. Compressing…{S.R}")
     # Shares the system message, which is where the summary goes.
     if not await _compress_context(messages[:newest]):
         return began
-    messages[:] = [messages[0], messages[began - 1], *messages[newest:]]
+    messages[:] = [messages[0], *asked, *messages[newest:]]
     trim_to_fit(messages)
     _sync_loaded_skills(messages)
     _sync_loaded_mcp_servers(messages)
     print(f"  {S.OK}✓ Context compressed.{S.R}\n")
-    return 2
+    return 1 + len(asked)
 
 
 async def manage_context(messages: list[dict]) -> None:

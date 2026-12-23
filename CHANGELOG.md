@@ -134,7 +134,9 @@ own, and out to a package of its own only when someone needs it there.
   the middle summarised, before every request of a turn and not once before
   it; Ollama dropped the request being worked on to make room.
 - **No command outlives the harness.** SIGTERM, a closed terminal and Ctrl+C
-  during a sub-agent stop the commands that are running.
+  during a sub-agent stop the commands that are running, and Ctrl+C drops a
+  question the sub-agent had open, which took what you typed next for its
+  answer.
 - **Auto-commit leaves a merge as it is.** An edit of a file in conflict told
   git the conflict was resolved, with markers still in the file.
 - **`/undo` takes `pages/[id].js` as a name**, not a pattern that also matches
