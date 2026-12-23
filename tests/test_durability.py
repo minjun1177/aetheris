@@ -71,8 +71,22 @@ if os.name == "nt":
 else:
     check("a private file is owner-only", oct(os.stat(secret).st_mode)[-3:] == "600",
           oct(os.stat(secret).st_mode)[-3:])
-    check("an ordinary one is not", oct(os.stat(target).st_mode)[-3:] != "600",
-          oct(os.stat(target).st_mode)[-3:])
+    # In a process of its own: the umask is the whole process's.
+    made = f"""import os, sys
+sys.path.insert(0, {os.path.dirname(os.path.dirname(os.path.abspath(__file__)))!r})
+from aetheris import atomic
+name = sys.argv[1]
+atomic.write_text(name, "new")
+new = os.stat(name).st_mode & 0o777
+os.chmod(name, 0o640)
+atomic.write_text(name, "changed")
+print(oct(new), oct(os.stat(name).st_mode & 0o777), oct(os.umask(0)))
+"""
+    for mask, mode in ((0o022, 0o644), (0o002, 0o664), (0o077, 0o600)):
+        said = subprocess.run([sys.executable, "-c", made, os.path.join(work, f"new-{mask}")],
+                              umask=mask, capture_output=True, text=True)
+        check(f"an ordinary new file follows the umask ({mask:03o}), an old one keeps its mode",
+              said.stdout.split() == [oct(mode), "0o640", oct(mask)], said.stdout + said.stderr[-300:])
 
 # The real claim is that a reader never sees a half-written file. Kill the writer
 # mid-write and check what a reader would have found.

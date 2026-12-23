@@ -21,6 +21,11 @@ import json
 import os
 import tempfile
 
+# It can only be read by setting it. Done once, as this loads and before there are
+# threads - and set to the strict side meanwhile, for a program that has some.
+_UMASK = os.umask(0o077)
+os.umask(_UMASK)
+
 
 def write_text(path: str, data: str, private: bool = False,
                encoding: str = "utf-8") -> None:
@@ -106,14 +111,12 @@ def _relax(temporary: str, target: str) -> None:
     """Give an ordinary file the permissions it should have.
 
     An existing file keeps the mode it already has, so a file someone chmodded
-    does not quietly revert. A new one gets 0644, which is what the usual umask
-    would have produced anyway - reading the umask to be exact would mean
-    setting it to 0 and back, and this program has background threads running.
+    does not quietly revert. A new one gets what `open` would have given it.
     """
     try:
         mode = os.stat(target).st_mode & 0o777
     except OSError:
-        mode = 0o644
+        mode = 0o666 & ~_UMASK
     try:
         os.chmod(temporary, mode)
     except OSError:
