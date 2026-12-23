@@ -569,7 +569,7 @@ def _run_all(chosen: list, stdin: str, tool: str) -> list:
     return [result or (1, "", "did not finish") for result in ran]
 
 
-_DECIDES = {"continue", "decision", "hookSpecificOutput", "systemMessage", "stopReason",
+_DECIDES = {"continue", "decision", "reason", "hookSpecificOutput", "systemMessage", "stopReason",
             "suppressOutput"}
 
 
@@ -578,7 +578,8 @@ def _json_object(text: str):
 
     A shell profile's banner, or a line of the hook's own, made the whole of it
     not JSON, and a "deny" in it was then no decision at all. JSON that is not
-    alone has to look like a decision, so context that quotes some is not one.
+    alone has to look like a decision, so context that quotes some is not one:
+    nothing in it but what a hook may answer, and not a part of something larger.
     """
     text = text.strip()
     try:
@@ -586,12 +587,13 @@ def _json_object(text: str):
         return data if isinstance(data, dict) else None
     except ValueError:
         pass
-    for start in re.finditer(r"^\s*(?=\{)", text, re.MULTILINE):
+    for start in re.finditer(r"^[ \t]*(?=\{)", text, re.MULTILINE):
         try:
-            data, _ = json.JSONDecoder().raw_decode(text[start.end():])
+            data, end = json.JSONDecoder().raw_decode(text, start.end())
         except ValueError:
             continue
-        if isinstance(data, dict) and _DECIDES & set(data):
+        inside = re.compile(r"\s*[],}]").match(text, end)
+        if data and not inside and ("hookSpecificOutput" in data or set(data) <= _DECIDES):
             return data
     return None
 
@@ -667,6 +669,12 @@ def _each(event: str, tool: str, body: dict, inputs: list, chosen: list, result:
         result.messages += [each for each in said.messages if each not in result.messages]
         result.context = "\n".join(part for part in (result.context, said.context) if part)
         allowed.append(said.permission)
+        if said.updated and said.updated != claudecompat.input_from_hook(tool, one) and not said.stop:
+            # It has nowhere to go here, and what it would have changed is not
+            # to be written as it was.
+            said.block, said.reason = True, said.reason or (
+                "a hook changes what this call writes, which it can do for one file at a time: "
+                "edit each file in a call of its own")
         if said.block or said.stop:
             result.block, result.stop, result.reason = said.block, said.stop, said.reason
             break
@@ -674,7 +682,7 @@ def _each(event: str, tool: str, body: dict, inputs: list, chosen: list, result:
         result.permission = "ask"
     elif all(each == "allow" for each in allowed):
         result.permission = "allow"
-    return result           # an `updatedInput` for one file of several has nowhere to go
+    return result
 
 
 def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None = None) -> Outcome:

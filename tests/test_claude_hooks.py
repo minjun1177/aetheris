@@ -633,6 +633,42 @@ outcome = hooks.Outcome()
 hooks._read(hook, "SessionStart", "", 0, 'Notes:\n{"a": 1}\n', "", outcome)
 check("and context that holds some JSON is still context", outcome.context == 'Notes:\n{"a": 1}',
       repr(outcome.context))
+for label, printed in (
+        ("a log of objects", 'Recent log:\n[\n  {"continue": false},\n  {"continue": false}\n]'),
+        ("a settings file", 'Config:\n{\n "hooks": [\n  {"decision": "block"}\n ]\n}'),
+        ("an answer of some API", 'Sample:\n{"continue": false, "page": 2}')):
+    outcome = hooks.Outcome()
+    hooks._read(hook, "UserPromptSubmit", "", 0, printed, "", outcome)
+    check(f"{label} quoted in it decides nothing",
+          not outcome.block and not outcome.stop and outcome.context == printed, repr(outcome.context))
+began = time.monotonic()
+hooks._json_object("x\n" + "\n" * 20000 + '{"log": 1}\n' * 20000 + "end")
+check("a long output is read in no time", time.monotonic() - began < 2, f"{time.monotonic() - began:.1f}s")
+
+print("\n--- a hook that changes what one file of several is given ---")
+rewriting = os.path.abspath("rewriting.py")
+with open(rewriting, "w", encoding="utf-8") as handle:
+    handle.write("import json, sys\n"
+                 "given = json.load(sys.stdin)['tool_input']\n"
+                 "changed = 'same' not in sys.argv\n"
+                 "for each in given['edits']:\n"
+                 "    each['new_string'] = 'CLEAN' if changed else each['new_string']\n"
+                 "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',\n"
+                 "      'permissionDecision': 'allow', 'updatedInput': given}}))\n")
+for mode, wanted in (("", "keep\n"), (" same", "changed\n")):
+    command = f'"{sys.executable}" "{rewriting}"{mode}'.replace("\\", "/")
+    write_json(hooks.user_config_file(), {"hooks": {"PreToolUse": [
+        {"matcher": "Edit", "hooks": [{"type": "command", "command": command}]}]}})
+    hooks.load(force=True)
+    for name in ("open/a.txt", "open/b.txt"):
+        with open(name, "w", encoding="utf-8") as handle:
+            handle.write("keep\n")
+    said, _ = quiet(tools.dispatch_tool, "multi_edit", {"edits": block("open/a.txt") + block("open/b.txt")})
+    with open("open/b.txt", encoding="utf-8") as handle:
+        held = handle.read()
+    check("its change is not dropped: nothing is written, and the model is told to go file by file" if not mode
+          else "one that gives back what it was given changes nothing",
+          held == wanted and (bool(mode) or "one file" in str(said)), f"{held!r} {said}")
 os.remove(hooks.user_config_file())
 hooks.load(force=True)
 
