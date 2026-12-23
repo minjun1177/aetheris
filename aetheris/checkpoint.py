@@ -13,6 +13,7 @@ back what the tool replaced, never what somebody did since.
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import time
 
@@ -21,6 +22,9 @@ from aetheris import paths
 KEEP = 50
 # shortcut: larger files are not snapshotted (undo refuses them); raise if needed.
 MAX_BYTES = 10 * 1024 * 1024
+# Whose checkpoints are this process's. Not its process id: a later process can
+# be given that one again, and would then undo what an earlier one wrote.
+_MINE = str(secrets.randbelow(10 ** 12))
 
 
 def _root() -> str:
@@ -38,7 +42,7 @@ def _digest(path: str) -> str | None:
 def _entries(mine: bool = False) -> list:
     """The checkpoints, oldest first: every process's, or with `mine` this one's.
 
-    Named `<time_ns>-<pid>`: two sessions in one project share the directory,
+    Named `<time_ns>-<_MINE>`: two sessions in one project share the directory,
     and `/undo` in one must not put back what the other wrote - the git path
     likewise takes back only this session's commits.
     """
@@ -49,7 +53,7 @@ def _entries(mine: bool = False) -> list:
         return []
     names.sort(key=lambda n: int(n.split("-")[0]))
     if mine:
-        names = [n for n in names if n.endswith(f"-{os.getpid()}")]
+        names = [n for n in names if n.endswith(f"-{_MINE}")]
     return [os.path.join(root, n) for n in names]
 
 
@@ -57,7 +61,7 @@ def save(targets: list, tool: str) -> str:
     """Copy `targets` as they are now. Returns the checkpoint's directory, or ""."""
     if not targets:
         return ""
-    entry = os.path.join(_root(), f"{time.time_ns()}-{os.getpid()}")
+    entry = os.path.join(_root(), f"{time.time_ns()}-{_MINE}")
     files = []
     try:
         os.makedirs(entry, exist_ok=True)

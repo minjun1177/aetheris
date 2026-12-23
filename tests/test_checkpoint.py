@@ -78,6 +78,13 @@ check("it is not counted", checkpoint.available() == 0, checkpoint.available())
 ok, message = checkpoint.undo_last()
 check("and /undo leaves it", not ok and os.path.exists("theirs.txt"), message)
 
+import importlib  # noqa: E402
+tools.dispatch_tool("write_file", {"filepath": "earlier.txt", "content": "from an earlier run\n"})
+importlib.reload(checkpoint)            # a new process that was given the same process id
+ok, message = checkpoint.undo_last()
+check("nor is one of an earlier process that had this one's id",
+      not ok and os.path.exists("earlier.txt"), message)
+
 print("\n--- what undo will not overwrite ---")
 tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "edited\n"})
 entry = checkpoint._entries(mine=True)[-1]
