@@ -229,6 +229,40 @@ box = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
 widths = {sum(config.cell_width(c) for c in row) for row in box.splitlines() if "│" in row}
 check("combining accents and Hangul keep the border in line", len(widths) == 1, widths)
 
+print("\n--- the file changes while the question is open ---")
+import json
+os.chdir(tempfile.mkdtemp(prefix="hunks-meanwhile-"))
+MINE = "typed in my editor meanwhile\n"
+NOTEBOOK = json.dumps({"cells": [{"cell_type": "code", "source": ["two\n"], "outputs": [],
+                                  "metadata": {}}], "nbformat": 4, "nbformat_minor": 4})
+calls = (
+    ("write_file", "n.txt", {"filepath": "n.txt", "content": "all new\n"}),
+    ("edit_file", "n.txt", {"filepath": "n.txt", "old_content": "two", "new_content": "TWO"}),
+    ("multi_edit", "n.txt", {"edits": "n.txt\n<<<<<<< SEARCH\ntwo\n=======\nTWO\n>>>>>>> REPLACE"}),
+    ("edit_notebook", "n.ipynb", {"filepath": "n.ipynb", "cell": 0, "content": "TWO"}),
+    ("write_file", "fresh.txt", {"filepath": "fresh.txt", "content": "from the model\n"}),
+)
+for name, path, arguments in calls:
+    if path != "fresh.txt":
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(NOTEBOOK if path.endswith(".ipynb") else "one\ntwo\n")
+    held = (read(path) if os.path.exists(path) else "") + MINE
+
+    def meanwhile(label, details, rule="", **extra):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(held)
+        return True
+
+    tools._approval_prompt = meanwhile
+    try:
+        result = tools.dispatch_tool(name, dict(arguments))
+    finally:
+        tools._approval_prompt = real_prompt
+    check(f"{name}({path}) does not write over what was saved while it asked",
+          read(path) == held, repr(read(path)[-60:]))
+    check("and the model is told to read it again",
+          result.startswith("[Error]") and "changed" in result and "denied" not in result, result[:160])
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

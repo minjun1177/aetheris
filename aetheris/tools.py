@@ -1150,7 +1150,7 @@ def _edit_by_patch(filepath: str, file_content: str, patch: list,
     text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
                                    details, rule=f"edit_file({filepath})")
     if text is None:
-        return "[System] User denied file edit."
+        return partly or "[System] User denied file edit."
     problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
@@ -1238,7 +1238,7 @@ def _edit_by_anchor(filepath: str, file_content: str, start: int, end: int,
     text, partly = _approve_change("Edit File", filepath, file_content, "\n".join(lines),
                                    details, rule=f"edit_file({filepath})")
     if text is None:
-        return "[System] User denied file edit."
+        return partly or "[System] User denied file edit."
     problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
@@ -1537,7 +1537,7 @@ def handle_write_file(filepath: str, content: str) -> str:
                                       [("path", filepath)],
                                       rule=f"write_file({filepath})")
     if content is None:
-        return "[System] User denied file write."
+        return partly or "[System] User denied file write."
     problem = _write_file(filepath, content, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
@@ -1611,7 +1611,7 @@ def handle_edit_file(filepath: str, old_content: str, new_content: str) -> str:
         [("path", filepath)],
         rule=f"edit_file({filepath})")
     if text is None:
-        return "[System] User denied file edit."
+        return partly or "[System] User denied file edit."
     problem = _write_file(filepath, text, _existing_newline(filepath),
                           _existing_encoding(filepath))
     if problem:
@@ -1902,16 +1902,42 @@ def _speaking_if_asked():
     return config.speaking() if asked else contextlib.nullcontext()
 
 
+def _changed_meanwhile(path: str, was) -> str:
+    """The refusal when `path` is no longer what it was before the question, or "".
+
+    A question stays open for as long as the person likes, and they may save the
+    file in an editor before answering it. The text to write was made from the
+    file as it stood, so writing it would take that work away - and /undo could
+    not bring it back, its copy being older still.
+    """
+    if checkpoint._digest(path) == was:
+        return ""
+    return (f"{config.TOOL_ERROR_PREFIX} Nothing was written: {path} changed while the "
+            "question was open, and this was made from what it held before. Read it "
+            "again and make the change to what is there now.")
+
+
 def _approve_change(label: str, filepath: str, before: str, after: str,
                     details: list, rule: str) -> tuple:
     """Ask about a file change with its diff shown. Returns (text to write, note).
 
-    The text is None when the change was refused. With more than one hunk the
-    person may keep only some of them; the note then tells the model which were
-    dropped, since the file is no longer what it asked for.
+    The text is None when the change was refused, and the note then says why when
+    it was not the person who refused it. With more than one hunk the person may
+    keep only some of them; the note tells the model which were dropped, since
+    the file is no longer what it asked for.
     """
     if _batch is not None:
         return after, ""
+    path = dict(details).get("path", filepath)      # a notebook's `filepath` names a cell too
+    was = checkpoint._digest(path)
+    text, note = _ask_about_change(label, filepath, before, after, details, rule)
+    changed = _changed_meanwhile(path, was) if text is not None else ""
+    return (None, changed) if changed else (text, note)
+
+
+def _ask_about_change(label: str, filepath: str, before: str, after: str,
+                      details: list, rule: str) -> tuple:
+    """The question itself, and the hunks when the person picks among them."""
     hunks = _hunks(before, after)
     # Shown when nobody is asked too: with /automode on it is the only sight
     # of what changed. Forced past `-p`'s silence only when it heads a question.
@@ -2115,8 +2141,13 @@ def handle_multi_edit(edits: str) -> str:
     with _speaking_if_asked():
         for key, text in staged.items():
             _show_diff(files[key][0], originals[key], text, _hunks(originals[key], text))
+    was = {key: checkpoint._digest(files[key][0]) for key in staged}
     if not _approval_prompt("Edit Files", details, rule=rule):
         return "[System] User denied the edits."
+    for key in staged:
+        changed = _changed_meanwhile(files[key][0], was[key])
+        if changed:
+            return changed
 
     written = []
     for key, text in staged.items():

@@ -120,7 +120,7 @@ def handle_edit_notebook(filepath: str, cell, content: str = "", mode: str = "re
                                          before, after, details,
                                          rule=f"edit_notebook({filepath})")
     if text is None:
-        return "[System] User denied the notebook edit."
+        return partly or "[System] User denied the notebook edit."
 
     if mode == "delete":
         del cells[index]
