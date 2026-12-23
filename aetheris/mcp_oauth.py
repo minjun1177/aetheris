@@ -59,7 +59,7 @@ def canonical(url: str) -> str:
 
 def _load() -> dict:
     try:
-        with open(TOKEN_PATH, encoding="utf-8") as f:
+        with open(TOKEN_PATH, encoding="utf-8-sig") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):

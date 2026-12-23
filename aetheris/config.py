@@ -1298,8 +1298,10 @@ def set_setting(name: str, raw) -> tuple:
             if name in _saved:
                 on_disk[name] = value
         else:
-            on_disk = dict(_saved)  # unreadable: nothing in it can be kept anyway
-        atomic.write_json(SETTINGS_FILE, on_disk)
+            on_disk = dict(_saved)  # unreadable: `write_json` keeps it beside the new one
+        kept = atomic.write_json(SETTINGS_FILE, on_disk)
+        if kept:
+            return True, f"{SETTINGS_FILE}; the one that was there could not be read and is kept as {kept}"
     except Exception as error:
         return True, (f"changed for this session only - {SETTINGS_FILE} could "
                       f"not be written ({error})")

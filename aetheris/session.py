@@ -14,7 +14,7 @@ from aetheris.systemprompt import titleprompt
 def load_memory() -> dict:
     if os.path.exists(config.MEMORY_FILE):
         try:
-            with open(config.MEMORY_FILE, "r", encoding="utf-8") as f:
+            with open(config.MEMORY_FILE, "r", encoding="utf-8-sig") as f:
                 loaded = json.load(f)
             # `memory.json` is a plain file in the user's own directory and is
             # edited by hand often enough to matter. Anything that is not a
@@ -59,8 +59,13 @@ def _read_flag(raw):
     return text not in _NOT_IMPORTANT
 
 
-def save_memory(memory: dict) -> None:
-    atomic.write_json(config.MEMORY_FILE, memory)
+def save_memory(memory: dict) -> str:
+    """Write the memories. A note for the tool's result when the file that was
+    there could not be read, so what it held is not in the new one; else ""."""
+    kept = atomic.write_json(config.MEMORY_FILE, memory)
+    return (f"\n[System] {config.MEMORY_FILE} could not be read, so the memories in it are not "
+            f"in use. It is kept as {kept}. Tell the user: they can repair it and put it back."
+            if kept else "")
 
 def handle_write_memory(memory_id: str, content: str, important="") -> str:
     if not memory_id:
@@ -77,11 +82,11 @@ def handle_write_memory(memory_id: str, content: str, important="") -> str:
         "created_at": datetime.datetime.now().isoformat(),
         "important": flag,
     }
-    save_memory(memory)
+    note = save_memory(memory)
     if flag:
         return (f"[Success] Memory saved: '{memory_id}' (important - it is put "
-                "in front of you at the start of every session from now on).")
-    return f"[Success] Memory saved: '{memory_id}'"
+                "in front of you at the start of every session from now on)." + note)
+    return f"[Success] Memory saved: '{memory_id}'" + note
 
 def handle_get_memory_list() -> str:
     memory = load_memory()
@@ -114,8 +119,8 @@ def handle_delete_memory(memory_id: str) -> str:
     if memory_id not in memory:
         return f"[Error] Memory '{memory_id}' not found."
     del memory[memory_id]
-    save_memory(memory)
-    return f"[Success] Memory deleted: '{memory_id}'"
+    note = save_memory(memory)
+    return f"[Success] Memory deleted: '{memory_id}'" + note
 
 def handle_edit_memory(memory_id: str, new_content: str) -> str:
     if not memory_id:
@@ -132,8 +137,8 @@ def handle_edit_memory(memory_id: str, new_content: str) -> str:
     else:
         memory[memory_id] = {"content": new_content,
                              "created_at": datetime.datetime.now().isoformat()}
-    save_memory(memory)
-    return f"[Success] Memory edited: '{memory_id}'"
+    note = save_memory(memory)
+    return f"[Success] Memory edited: '{memory_id}'" + note
 
 
 def important_memories() -> list[tuple[str, str]]:

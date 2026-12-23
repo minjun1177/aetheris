@@ -1764,22 +1764,28 @@ PROVIDERS = {p.name: p for p in
 # ---------------------------------------------------------------------------
 
 _state: dict = {}
+_last_read: dict = {}       # the file as this process last read or wrote it: see `save_state`
 _active: Provider | None = None
 # A sub-agent's provider, for its context only (`for_agent`, `current`).
 BOUND = contextvars.ContextVar("aetheris_provider", default=None)
 
 
-def load_state(force: bool = False) -> dict:
-    global _state
-    if _state and not force:
-        return _state
+def _read_file() -> dict | None:
+    """`providers.json` as it is now; None when it is not there or does not read."""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except Exception:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def load_state(force: bool = False) -> dict:
+    global _state, _last_read
+    if _state and not force:
+        return _state
+    data = _read_file() or {}
+    _last_read = json.loads(json.dumps(data))
     data.setdefault("active", "ollama")
     data.setdefault("providers", {})
     if not isinstance(data["providers"], dict):
@@ -1826,15 +1832,61 @@ def _for_the_file(state: dict) -> dict:
     return written
 
 
+_GONE = object()
+
+
+def _merged(before: dict, ours: dict, theirs: dict) -> dict:
+    """`theirs`, with what changed between `before` and `ours` put on top."""
+    out = {}
+    for key in {**theirs, **ours}:
+        was, mine, now = (table.get(key, _GONE) for table in (before, ours, theirs))
+        if isinstance(mine, dict) and isinstance(now, dict):
+            value = _merged(was if isinstance(was, dict) else {}, mine, now)
+        else:
+            value = now if mine == was else mine
+        if value is not _GONE:
+            out[key] = value
+    return out
+
+
+def _take_over(merged: dict, ours: dict) -> None:
+    """Bring what another session changed into the state in use, in place: the
+    provider being talked to holds on to its own settings dict."""
+    live = load_state()["providers"]
+    ours = ours.get("providers") or {}
+    for name, settings in (merged.get("providers") or {}).items():
+        if not isinstance(settings, dict) or settings == ours.get(name):
+            continue
+        held = live.setdefault(name, {})
+        key = settings.get("api_key") or (
+            keystore.get(name, CONFIG_PATH) if settings.get("key_store") == "keyring" else "")
+        held.clear()
+        held.update(settings, **({"api_key": key} if key else {}))
+
+
 def save_state() -> str:
     """Write the config, its keys in the keyring where there is one.
 
     Owner-only either way: a key the keyring would not take is in this file.
+    Several sessions run at once and each read the file when it started, so
+    only what this one changed is written over what is there now: written
+    whole, a /model here took away a key just pasted in another terminal.
     """
+    global _last_read
     os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
+    ours = _for_the_file(load_state())
+    theirs = _read_file()
+    merged = ours if theirs is None else _merged(_last_read, ours, theirs)
     # `private` keeps the key owner-only for the whole write. Creating the file
     # and chmodding it afterwards leaves a moment where the key is readable.
-    atomic.write_json(CONFIG_PATH, _for_the_file(load_state()), private=True)
+    kept = atomic.write_json(CONFIG_PATH, merged, private=True)
+    if kept:
+        from aetheris.config import S
+        print(f"  {S.WARN}⚠ {CONFIG_PATH} could not be read, so the keys in it are not in "
+              f"use.{S.R} {S.MUTED}It is kept as {kept}{S.R}")
+    _take_over(merged, ours)
+    # The provider in use is each session's own, so that one is not taken over.
+    _last_read = {**merged, "active": ours.get("active")}
     return CONFIG_PATH
 
 

@@ -281,6 +281,77 @@ check("the size it suggests leaves real room",
       context.window_needed(7800) >= 16384 and context.window_needed(7800) & (context.window_needed(7800) - 1) == 0,
       str(context.window_needed(7800)))
 
+print("\n--- a file that cannot be read is kept, not written over ---")
+state = os.path.join(work, "state.json")
+broken = '{"a": 1, "b": 2,}'
+for text in (broken, '["a list, where a table goes"]'):
+    with open(state, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    kept = atomic.write_json(state, {"c": 3})
+    check(f"{text[:20]!r}: the new file is written", json.load(open(state, encoding="utf-8")) == {"c": 3})
+    check("and the old one is beside it, whole",
+          bool(kept) and open(kept, encoding="utf-8").read() == text, repr(kept))
+check("a second one does not replace the first",
+      len([name for name in os.listdir(work) if name.startswith("state.json.unreadable")]) == 2,
+      str(os.listdir(work)))
+for text in ('{"fine": true}', "", '\ufeff{"fine": true}'):
+    with open(state, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    check(f"a file that reads is simply replaced: {text[:8]!r}", not atomic.write_json(state, {"c": 3}))
+
+print("\n--- a key saved in one session outlives another session ---")
+AS_ONE = ("import sys; sys.path.insert(0, sys.argv[1]); from aetheris import providers as p; ")
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def session_of_its_own(home, code):
+    """A harness process that has read its providers and waits for a line before `code`."""
+    env = {**os.environ, "AETHERIS_HOME": home, "AETHERIS_KEYRING": "off"}
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        env.pop(name, None)
+    started = subprocess.Popen(
+        [sys.executable, "-c", AS_ONE + "p.load_state(); print('up', flush=True); input(); " + code, root],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+    started.stdout.readline()
+    return started
+
+
+def go_on(started):
+    started.communicate("\n", timeout=60)
+
+
+def saved(home):
+    with open(os.path.join(home, "providers.json"), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+home = tempfile.mkdtemp(prefix="durability-two-")
+with open(os.path.join(home, "providers.json"), "w", encoding="utf-8") as handle:
+    json.dump({"active": "ollama", "providers": {"anthropic": {"api_key": "sk-ant-old", "model": "a"}}}, handle)
+first = session_of_its_own(home, "p.set_effort('high'); p.connect('ollama', model='m2'); p.set_effort('low')")
+second = session_of_its_own(home, "p.connect('openai', model='gpt', api_key='sk-just-pasted'); "
+                                  "p.forget_key('anthropic')")
+go_on(second)
+go_on(first)
+now = saved(home)["providers"]
+check("the key pasted in the other session is still there",
+      now.get("openai", {}).get("api_key") == "sk-just-pasted", str(now))
+check("the key deleted there stays deleted", "api_key" not in now.get("anthropic", {}), str(now))
+check("and what this session changed is saved",
+      now.get("ollama") == {"model": "m2", "effort": "low"}, str(now))
+
+home = tempfile.mkdtemp(prefix="durability-comma-")
+text = '{"active": "openai", "providers": {"openai": {"api_key": "sk-keep-me"}},}'
+with open(os.path.join(home, "providers.json"), "w", encoding="utf-8") as handle:
+    handle.write(text)
+go_on(session_of_its_own(home, "p.connect('ollama', model='m')"))
+beside = [name for name in os.listdir(home) if name.startswith("providers.json.unreadable")]
+check("one comma too many in providers.json does not cost the keys",
+      len(beside) == 1 and "sk-keep-me" in open(os.path.join(home, beside[0]), encoding="utf-8").read(),
+      str(os.listdir(home)))
+check("and the copy is owner-only, as a file with keys in it is",
+      os.name == "nt" or bool(beside) and os.stat(os.path.join(home, beside[0])).st_mode & 0o077 == 0)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

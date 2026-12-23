@@ -58,10 +58,53 @@ def write_text(path: str, data: str, private: bool = False,
         raise
 
 
-def write_json(path: str, data, private: bool = False, indent: int = 2) -> None:
-    """Serialise first, write second - a value that will not encode writes nothing."""
+def write_json(path: str, data, private: bool = False, indent: int = 2) -> str:
+    """Serialise first, write second - a value that will not encode writes nothing.
+
+    Returns where the file that was there is kept, when nobody could have read
+    it, and "" otherwise.
+    """
     text = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
+    kept = _set_aside(path, type(data), private)
     write_text(path, text, private=private)
+    return kept
+
+
+# Bigger than any file a person edits: a session, which only the harness writes
+# and which is not worth parsing again on every save.
+_CHECKED_BYTES = 1_000_000
+
+
+def _set_aside(path: str, kind: type, private: bool) -> str:
+    """Move a file that does not read as a JSON `kind` out of the way of a write.
+
+    These files are edited by hand, and whoever loads one takes a comma too many
+    for an empty file. What is written next then holds none of what was there -
+    every memory, every API key - so the file is kept beside the new one.
+    """
+    path = os.path.realpath(path)
+    try:
+        if os.path.getsize(path) > _CHECKED_BYTES:
+            return ""
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return ""
+    try:
+        if not raw.strip() or isinstance(json.loads(raw.decode("utf-8-sig")), kind):
+            return ""
+    except ValueError:
+        pass
+    kept, number = f"{path}.unreadable", 2
+    while os.path.exists(kept):
+        kept, number = f"{path}.unreadable-{number}", number + 1
+    os.replace(path, kept)
+    if private:
+        try:
+            os.chmod(kept, 0o600)
+        except OSError:
+            pass
+    return kept
 
 
 def _relax(temporary: str, target: str) -> None:

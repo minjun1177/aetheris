@@ -140,6 +140,23 @@ try:
             ok, why = False, f"{type(error).__name__}: {error}"
         check(f"survives {broken[:34]!r}", ok, why)
 
+    print("\n--- nor cost the memories in it ---")
+    folder = os.path.dirname(config.MEMORY_FILE)
+    typo = '{"Rule": {"content": "never push to main"},}'
+    with open(config.MEMORY_FILE, "w", encoding="utf-8") as f:
+        f.write(typo)
+    said = session.handle_write_memory("New", "a fact")
+    kept = [name for name in os.listdir(folder) if name.startswith("memory.json.unreadable")]
+    check("a write after a typo keeps the old file beside the new one",
+          len(kept) == 1 and open(os.path.join(folder, kept[0]), encoding="utf-8").read() == typo,
+          str(os.listdir(folder)))
+    check("and says where", kept and kept[0] in said, said)
+    with open(config.MEMORY_FILE, "w", encoding="utf-8-sig") as f:
+        f.write('{"Rule": {"content": "never push to main"}}')
+    session.handle_write_memory("New", "a fact")
+    check("a byte order mark is not a typo", sorted(session.load_memory()) == ["New", "Rule"],
+          str(session.load_memory()))
+
     print("\n--- resuming re-reads it ---")
     wipe()
     saved = [{"role": "system", "content": "an old prompt with no memory in it"},
