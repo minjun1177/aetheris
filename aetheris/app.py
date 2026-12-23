@@ -38,6 +38,7 @@ from aetheris import connect
 from aetheris import remote
 from aetheris import rewind
 from aetheris import screen
+from aetheris import shell_session
 from aetheris import promptkeys
 from aetheris import qr
 from aetheris import mentions
@@ -2985,6 +2986,8 @@ def _interrupted(caught=None) -> bool:
     counted yet.
     """
     global _leaving
+    if shell_session.exiting:       # SIGTERM or a hang-up cancels the prompt as well
+        return True
     if not isinstance(caught, (_Signalled, asyncio.CancelledError)):
         _count_interrupt()
     leaving, _leaving = _leaving, False
@@ -6420,6 +6423,7 @@ def cli() -> None:
     would never reach them.
     """
     paths.search_path_only()        # before git, or anything else, is started
+    shell_session.exit_on_signals()
     _use_utf8_output()
     args = _parse_args(sys.argv[1:])
     # Before anything is started, and before the first turn can ask to run a

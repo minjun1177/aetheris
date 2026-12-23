@@ -29,6 +29,7 @@ from aetheris import events as turn_events
 from aetheris import mcp_client
 from aetheris import providers
 from aetheris import screen
+from aetheris import shell_session
 from aetheris import todos
 from aetheris import transcript
 from aetheris import toolspec
@@ -1206,9 +1207,11 @@ def _side_by_side(parsed: list, picked: list) -> dict:
         thread.start()
     try:
         for thread in threads:
-            thread.join()
-    except KeyboardInterrupt:
+            while thread.is_alive():        # in steps, or Windows keeps Ctrl+C out
+                thread.join(0.2)
+    except BaseException:
         stop.set()
+        shell_session.close_owned(stop)
         raise
     return results
 

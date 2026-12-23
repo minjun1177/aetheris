@@ -332,6 +332,56 @@ check("nothing it did was drawn", "echo hi" not in quiet.getvalue(), quiet.getva
 check("a worktree job is not sent to the background",
       "cannot run in the background" in subagent.run("x", isolation="worktree", background=True))
 
+print("\n--- Ctrl+C while a sub-agent's command runs ---")
+import signal
+import threading
+import time
+from aetheris import shell_session
+
+waits, real_join = [], threading.Thread.join
+threading.Thread.join = lambda self, timeout=None: waits.append(timeout) or real_join(self, timeout)
+try:
+    with_provider(["report"], lambda: subagent._run_off_thread("x", "", 1, providers.current()))
+finally:
+    threading.Thread.join = real_join
+check("the wait for it is in steps: a wait without end cannot be interrupted on Windows",
+      waits and None not in waits, str(waits[:3]))
+
+if os.name == "nt":
+    print("  [skip] a signal sent to this process, POSIX only")
+else:
+    config.AUTO_ALLOW = True
+    began = []
+    real_start = shell_session.start
+
+    def noted(*arguments, **options):
+        began.append(real_start(*arguments, **options))
+        return began[-1]
+    shell_session.start = noted
+
+    def press():
+        """Ctrl+C, as soon as the command is running."""
+        while not began:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        os.kill(os.getpid(), signal.SIGINT)
+    threading.Thread(target=press, daemon=True).start()
+    one = '<tool_call>{"name": "run_cmd", "arguments": {"command": "sleep %d"}}</tool_call>'
+    calls = [one % 300 + "\n" + one % 301] * 3
+    was = signal.signal(signal.SIGINT, signal.default_int_handler)
+    stopped = False
+    try:
+        with_provider(calls, lambda: subagent._run_off_thread("x", "", 1, providers.current()))
+    except KeyboardInterrupt:
+        stopped = True
+    finally:
+        signal.signal(signal.SIGINT, was)
+        shell_session.start = real_start
+    time.sleep(1.0)
+    check("the wait ends at once", stopped)
+    check("the command it was running is stopped", len(began) >= 1 and not began[0].alive)
+    check("and it starts no other", len(began) == 1, str(len(began)))
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:

@@ -63,6 +63,31 @@ def _read(work, name):
         return None
 
 
+STOP_SECONDS = 15       # what a harness over its time gets to stop what it started
+
+
+def harness(argv, timeout, input=None, **options):
+    """`subprocess.run`, for a harness: over its time it is asked to stop, not killed.
+
+    Killed, it left the commands it had started running, into the next task and
+    after the benchmark. SIGTERM is an exit to it, and it stops them on the way.
+    """
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
+                               encoding="utf-8", errors="replace", **options)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    except BaseException:
+        process.terminate()
+        try:
+            process.communicate(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
 def _run_python(work, code, timeout=20):
     """Run `code` in `work` in a separate interpreter. (ok, output).
 
@@ -357,10 +382,8 @@ def run_once(task: dict, run: int, args) -> dict:
     started = time.time()
     record = {"task": task["name"], "kind": task["kind"], "run": run, "seed": seed}
     try:
-        done = subprocess.run([sys.executable, "-m", "aetheris", "-p", prompt, "--json",
-                               "--auto-allow"], cwd=work, env=environment,
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=args.timeout)
+        done = harness([sys.executable, "-m", "aetheris", "-p", prompt, "--json", "--auto-allow"],
+                       args.timeout, cwd=work, env=environment)
         lines = [line for line in done.stdout.splitlines() if line.strip()]
         report = json.loads(lines[-1]) if lines else {}
         error = report.get("error") or ("" if lines else done.stderr.strip()[-300:])

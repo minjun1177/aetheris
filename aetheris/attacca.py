@@ -1312,18 +1312,21 @@ def _watch_for_closing(turn: Turn) -> list:
         def closing(number=number):
             turn.closed_by = int(number)
             task.cancel()
+        before = signal.getsignal(number)
         try:
             loop.add_signal_handler(number, closing)
         except (NotImplementedError, RuntimeError, ValueError):
             continue
-        watched.append((loop, number))
+        watched.append((loop, number, before))
     return watched
 
 
 def _stop_watching(watched: list) -> None:
-    for loop, number in watched:
+    import signal
+    for loop, number, before in watched:
         try:
-            loop.remove_signal_handler(number)
+            loop.remove_signal_handler(number)      # leaves the default, not what was there
+            signal.signal(number, before)
         except Exception:
             pass
 

@@ -35,6 +35,7 @@ import time
 from aetheris import config
 from aetheris import images
 from aetheris import providers
+from aetheris import shell_session
 from aetheris import sidebar
 from aetheris import toolspec
 from aetheris.config import S, _hr
@@ -202,6 +203,8 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
             return last.strip()
 
         for name, arguments in parsed:
+            if cancel is not None and cancel.is_set():
+                break               # the rest of this reply's calls are not made either
             if NATIVE_ERROR in arguments:
                 result = (f"[Error] Your call to '{name}' could not be read: "
                           f"{arguments[NATIVE_ERROR]}. Nothing was run. Try again.")
@@ -258,6 +261,7 @@ def _in_own_context(depth: int, provider, cancel, persona: str, allowed,
     outcome = {}
 
     def worker():
+        shell_session.OWNER.set(cancel)
         config.SUBAGENT_DEPTH = depth
         config.POLICY_AUTO_ALLOW = False
         if background:
@@ -288,11 +292,20 @@ def _run_off_thread(task: str, context: str, depth: int, provider,
     is already running. A private thread gets a private loop, and blocking this
     thread until it finishes is what every other tool does anyway.
     """
-    ctx, worker, outcome = _in_own_context(depth, provider, CANCEL.get(), persona,
+    # One of several side by side has a flag already, shared with the others.
+    cancel = CANCEL.get() or threading.Event()
+    ctx, worker, outcome = _in_own_context(depth, provider, cancel, persona,
                                            allowed, task, context)
     thread = threading.Thread(target=ctx.run, args=(worker,), name="subagent", daemon=True)
     thread.start()
-    thread.join()
+    try:
+        # In steps: Windows does not let Ctrl+C into a wait without an end.
+        while thread.is_alive():
+            thread.join(0.2)
+    except BaseException:       # given up on: it takes no other step, and stops this one
+        cancel.set()
+        shell_session.close_owned(cancel)
+        raise
     return _report(outcome)
 
 

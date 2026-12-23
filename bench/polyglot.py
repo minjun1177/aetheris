@@ -41,7 +41,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from run import ROOT, RESULTS, _git_head, make_home   # noqa: E402
+from run import ROOT, RESULTS, _git_head, harness, make_home   # noqa: E402
 
 # Aider's benchmark/prompts.py, word for word
 INSTRUCTIONS_ADDENDUM = """
@@ -117,9 +117,7 @@ def ask(prompt: str, work: str, home: str, carry_on: bool, timeout: int,
     environment = dict(os.environ, AETHERIS_HOME=home, AETHERIS_ACCEPT_TERMS="1",
                        PYTHONPATH=ROOT, PYTHONIOENCODING="utf-8")
     try:
-        done = subprocess.run(argv, cwd=work, env=environment, input=prompt,
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout)
+        done = harness(argv, timeout, input=prompt, cwd=work, env=environment)
     except subprocess.TimeoutExpired:
         return {"error": f"timed out after {timeout}s"}
     lines = [line for line in done.stdout.splitlines() if line.strip()]

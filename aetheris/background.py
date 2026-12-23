@@ -174,6 +174,7 @@ class AgentJob(Job):
 
     def kill(self) -> None:
         self.cancel.set()
+        shell_session.close_owned(self.cancel)      # the command it is waiting for
 
 
 def adopt(job: "Job") -> "Job":

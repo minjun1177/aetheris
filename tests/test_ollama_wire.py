@@ -171,6 +171,63 @@ check("get_url, which asks nobody, does not reach a tailnet address",
       outcome.get("name") == "get_url" and "not on the public internet" in json.dumps(fake.chats[-1]),
       str(outcome)[:200])
 
+print("\n--- ended from outside, -p takes its commands with it ---")
+if os.name == "nt" or INSTALLED:
+    print("  [skip] signals, POSIX only")
+else:
+    import signal
+    import time
+    import psutil
+
+    def running(tag):
+        """The `sleep <tag>` processes there are, found by their argument."""
+        found = []
+        for process in psutil.process_iter(["cmdline"]):
+            command = process.info["cmdline"] or []
+            if command[:1] == ["sleep"] and tag in command:
+                found.append(process)
+        return found
+
+    def ended_by(prompt, tag, *signals):
+        """`-p prompt` sent `signals`, a second apart, once its command runs. (status, commands left)"""
+        place, home = tempfile.mkdtemp(prefix="wire-end-"), tempfile.mkdtemp(prefix="wire-end-home-")
+        with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as handle:
+            json.dump({"OLLAMA_HOST": fake.url, "MCP_ENABLED": False, "CHANNEL_ENABLED": False,
+                       "UPDATE_CHECK": False, "AUTO_TITLE": False, "CLAUDE_COMPAT": False}, handle)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("OLLAMA_", "AETHERIS_"))}
+        env.update(HOME=home, AETHERIS_HOME=home, AETHERIS_ACCEPT_TERMS="1", AETHERIS_KEYRING="off")
+        started = subprocess.Popen([*COMMAND, "-p", prompt, "--json", "--auto-allow"], cwd=place, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        give_up = time.time() + 30
+        while not running(tag) and time.time() < give_up:
+            time.sleep(0.05)
+        reached = bool(running(tag))
+        for number, sent in enumerate(signals):
+            time.sleep(0.8 if number else 0)
+            started.send_signal(sent)
+        status = started.wait(timeout=20)
+        time.sleep(0.2)
+        left = running(tag)
+        for process in left:
+            process.kill()
+        return reached, status, len(left)
+
+    base = f"300.{os.getpid()}"
+    script = [("RUNS", [tool("run_cmd", command=f"sleep {base}1"), "done"]),
+              ("HANGS", [tool("run_cmd", command=f"sleep {base}2"), "done"]),
+              ("HIRES", [tool("spawn_agent", task="ERRAND please"), "done"]),
+              ("ERRAND", [tool("run_cmd", command=f"sleep {base}3"), "done"])]
+    with FakeOllama(script) as fake:
+        for label, prompt, tag, signals, wanted in (
+                ("SIGTERM - timeout(1), a cancelled CI job", "RUNS it", f"{base}1", (signal.SIGTERM,), 143),
+                ("a hang-up", "HANGS it", f"{base}2", (signal.SIGHUP,), 129),
+                ("Ctrl+C twice, inside a sub-agent", "HIRES one", f"{base}3",
+                 (signal.SIGINT, signal.SIGINT), 130)):
+            reached, status, left = ended_by(prompt, tag, *signals)
+            check(f"{label}: the command is gone", reached and left == 0, f"reached {reached}, {left} left")
+            check("and the status says how it ended", status == wanted, str(status))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

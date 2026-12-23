@@ -450,6 +450,54 @@ check("Ctrl+C gives up and is said once", pressed_c < 0 and pressed_c != -1
       and said.getvalue().count("Cancelled.") == 1, repr(said.getvalue()[-160:]))
 check("with no list after all, the numbered one asks", numbered == 1)
 
+print("\n--- told to end from outside, the prompt does not hold on ---")
+if os.name == "nt":
+    print("  [skip] POSIX signals")
+else:
+    import pty
+    import select
+    import subprocess
+    home = tempfile.mkdtemp(prefix="interrupt-term-")
+    with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as handle:
+        handle.write('{"MCP_ENABLED": false, "UPDATE_CHECK": false, "CLAUDE_COMPAT": false, '
+                     '"CHANNEL_ENABLED": false, "OLLAMA_HOST": "http://127.0.0.1:9"}')
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    launch = (f"import sys; sys.path.insert(0, {root!r}); sys.argv = ['aetheris']; "
+              "from aetheris.app import cli; cli()")
+    env = {**os.environ, "HOME": home, "AETHERIS_HOME": home, "AETHERIS_ACCEPT_TERMS": "1",
+           "AETHERIS_KEYRING": "off", "TERM": "xterm-256color"}
+    ours, theirs = pty.openpty()
+    started = subprocess.Popen([sys.executable, "-I", "-c", launch], stdin=theirs, stdout=theirs,
+                               stderr=theirs, env=env, start_new_session=True, close_fds=True)
+    os.close(theirs)
+    seen, give_up = b"", time.time() + 30
+
+    def drain(until):
+        """Read, and answer the cursor question prompt_toolkit asks a terminal."""
+        global seen
+        while time.time() < until and started.poll() is None:
+            if select.select([ours], [], [], 0.05)[0]:
+                try:
+                    chunk = os.read(ours, 65536)
+                except OSError:
+                    return
+                seen += chunk
+                if b"\x1b[6n" in chunk:
+                    os.write(ours, b"\x1b[10;1R")
+                if "cycle)".encode() in seen and until == give_up:
+                    return
+    drain(give_up)
+    check("(the prompt came up)", b"cycle)" in seen, repr(seen[-200:]))
+    drain(time.time() + 0.5)
+    started.send_signal(signal.SIGTERM)
+    drain(time.time() + 10)
+    ended = started.poll()
+    if ended is None:
+        started.kill()
+    started.wait()
+    os.close(ours)
+    check("SIGTERM at the prompt ends it", ended == 143, str(ended))
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s)")

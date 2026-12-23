@@ -16,11 +16,13 @@ Stdlib only, so this stays importable from anywhere in the harness.
 """
 
 import atexit
+import contextvars
 import itertools
 import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -30,6 +32,9 @@ PROC_READABLE = os.path.isdir("/proc") and os.path.exists("/proc/self/syscall")
 
 _counter = itertools.count(1)
 _sessions: "dict[str, Session]" = {}
+_live: set = set()              # every command started here and not seen to end: see `shutdown`
+# Whose commands these are: a sub-agent's, so that stopping it stops them.
+OWNER = contextvars.ContextVar("aetheris_command_owner", default=None)
 
 
 def _cfg(name):
@@ -98,6 +103,7 @@ class Session:
         self.command = command
         self.process = process
         self.confined = False       # started inside the sandbox (`start`)
+        self.owner = OWNER.get()
         self.started = time.time()
         self.encoding = _default_child_encoding()
         self._encoding_settled = False
@@ -393,6 +399,7 @@ class Session:
         except Exception:
             pass
         _sessions.pop(self.id, None)
+        _live.discard(self)
         try:
             return self.process.wait(timeout=3)
         except Exception:
@@ -419,6 +426,9 @@ def start(command: str, env: dict | None = None, confined: bool = True):
         process = subprocess.Popen(command, shell=True, env=env, **streams)
     session = Session(command, process)
     session.confined = bool(config.SANDBOX and confined)
+    for ended in [each for each in list(_live) if not each.alive]:
+        _live.discard(ended)
+    _live.add(session)
     return session
 
 
@@ -455,9 +465,44 @@ def active() -> "list[Session]":
     return list(_sessions.values())
 
 
+def close_owned(owner) -> None:
+    """Stop what is running for `owner`: the commands of a sub-agent given up on."""
+    for session in list(_live):
+        if session.owner is owner and session.alive:
+            session.close()
+
+
 def shutdown() -> None:
-    for session in list(_sessions.values()):
-        session.close()
+    """Stop every command still running, one being waited for as much as one
+    kept to be answered: each is in a session of its own, so nothing else will."""
+    for session in {*_live, *_sessions.values()}:
+        if session.alive:
+            session.close()
 
 
 atexit.register(shutdown)
+
+
+exiting = False                 # told to end by a signal: a prompt in the way lets go
+
+
+def _exit(number, _frame) -> None:
+    global exiting
+    exiting = True
+    sys.exit(128 + number)
+
+
+def exit_on_signals() -> None:
+    """Make a polite kill an ordinary exit, so that what is run at exit runs.
+
+    `timeout 60 aetheris -p ...`, a cancelled CI job, a closed terminal: the
+    default for each ends the process on the spot, and the command it was
+    waiting for went on without it.
+    """
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        try:
+            if number is not None and signal.getsignal(number) is not signal.SIG_IGN:   # `nohup`
+                signal.signal(number, _exit)
+        except (ValueError, OSError):
+            pass

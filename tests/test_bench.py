@@ -12,8 +12,10 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 tempfile.tempdir = tempfile.mkdtemp(prefix="bench-run-")  # every temp path below lands here
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
@@ -195,14 +197,14 @@ check("--check finds the made-up exercise right", polyglot.check(repo) == 0)
 # With the tests hidden the model cannot tell when it is done, and with no
 # budget gemma4:e4b read and rewrote for up to 2.6 M tokens an exercise.
 sent = []
-real_run = polyglot.subprocess.run
-polyglot.subprocess.run = lambda argv, **kw: sent.append(argv) or real_run(
-    [sys.executable, "-c", "print('{}')"], capture_output=True, text=True)
+real_run = polyglot.harness
+polyglot.harness = lambda argv, timeout, **kw: sent.append(argv) or real_run(
+    [sys.executable, "-c", "print('{}')"], timeout)
 try:
     polyglot.ask("p", w, w, False, 5, 20)
     polyglot.ask("p", w, w, True, 5, 0)
 finally:
-    polyglot.subprocess.run = real_run
+    polyglot.harness = real_run
 check("each try gets --max-turns", sent[0][-2:] == ["--max-turns", "20"], str(sent[0]))
 check("and 0 means no budget", "--max-turns" not in sent[1], str(sent[1]))
 
@@ -237,6 +239,28 @@ check("and carries the seed, the temperature and the model",
       settings.get("OLLAMA_SEED") == 7 and settings.get("OLLAMA_TEMPERATURE") == 0.2
       and state["providers"]["ollama"]["model"] == "some:model", str(state))
 
+
+print("\n--- a run over its time is asked to stop, and killed only if it will not ---")
+if os.name == "nt":
+    print("  [skip] POSIX signals")
+else:
+    place = tempfile.mkdtemp(prefix="bench-stop-")
+    note = os.path.join(place, "stopped.txt")
+    tidy = ("import signal, sys, time\n"
+            f"signal.signal(signal.SIGTERM, lambda *_: (open({note!r}, 'w').write('tidied'), sys.exit(143)))\n"
+            "print('up', flush=True)\ntime.sleep(60)")
+    began = time.time()
+    try:
+        bench.harness([sys.executable, "-c", tidy], timeout=1.5)
+        ended = "it returned"
+    except subprocess.TimeoutExpired:
+        ended = "timed out"
+    check("it still counts as timed out", ended == "timed out", ended)
+    check("and could stop what it had started first", os.path.exists(note))
+    check("without the wait growing much", time.time() - began < 10, f"{time.time() - began:.1f}s")
+    done = bench.harness([sys.executable, "-c", "print(input())"], timeout=30, input="한글")
+    check("one that ends in time is returned as subprocess.run returns it",
+          done.returncode == 0 and done.stdout.strip() == "한글", repr(done.stdout))
 
 print()
 if failures:
