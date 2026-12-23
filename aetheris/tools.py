@@ -4448,6 +4448,12 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
         arguments = {}
     if toolspec.get(function_name) is not None:
         function_name = toolspec.get(function_name).name    # a rule names the tool, not an alias
+    elif mcp_client.is_mcp_tool(function_name):
+        # `delete_repo` and `github.delete_repo` reach the tool too: judged as
+        # they were typed, a deny rule or a hook for its full name saw nothing.
+        found = mcp_client.resolve_tool(function_name)
+        if found is not None:
+            function_name = mcp_client.qualified_name(found[0], str(found[1].get("name", "")))
     arguments = _settle_paths(function_name, _arguments_read(function_name, arguments))
     vault.watch(arguments)          # a secret file outside the workspace, named here
 

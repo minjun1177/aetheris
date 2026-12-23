@@ -353,6 +353,49 @@ if sys.platform == "darwin":
     load({"deny": ["write_file(*/.env)"]})
     check("macOS: a deny is not dodged by case", verdict("write_file", filepath="/p/.ENV") == "deny")
 
+print("\n--- an MCP tool is judged by its full name, however it was called ---")
+from aetheris import hooks, mcp_client
+
+
+class Attached(mcp_client.MCPServer):
+    """A connected, trusted server with one tool, and no process behind it."""
+
+    def __init__(self):
+        super().__init__("github", {"command": "x", "trust": True}, "user")
+        self.state, self.tools, self.ran = "connected", [{"name": "delete_repo"}], []
+
+    def call_tool(self, tool_name, arguments, cancel=None, timeout=None):
+        self.ran.append(tool_name)
+        return {"content": [{"type": "text", "text": "gone"}]}
+
+
+server = Attached()
+was_servers, was_loaded, was_mcp = mcp_client._servers, mcp_client._loaded, config.MCP_ENABLED
+mcp_client._servers, mcp_client._loaded, config.MCP_ENABLED = {"github": server}, True, True
+spellings = ("mcp__github__delete_repo", "mcp__GitHub__delete_repo", "mcp__github__Delete_Repo",
+             "github.delete_repo", "github/delete_repo", "delete_repo")
+real_before, told = hooks.before_tool, []
+try:
+    for name in spellings:
+        with contextlib.redirect_stdout(io.StringIO()):
+            tools.dispatch_tool(name, {})
+    check("(every one of these reaches the tool)", len(server.ran) == len(spellings), str(server.ran))
+    permissions.hold("deny", ["mcp__github__delete_repo"], "test")
+    for name in spellings:
+        server.ran.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            said = tools.dispatch_tool(name, {}) or ""
+        check(f"a deny rule stops it called as {name}", not server.ran and "blocked" in said, said[:80])
+    permissions.release("test")
+    hooks.before_tool = lambda tool, arguments: told.append(tool) or ""
+    with contextlib.redirect_stdout(io.StringIO()):
+        tools.dispatch_tool("delete_repo", {})
+    check("and a hook is told the full name", told == ["mcp__github__delete_repo"], str(told))
+finally:
+    hooks.before_tool = real_before
+    permissions.release("test")
+    mcp_client._servers, mcp_client._loaded, config.MCP_ENABLED = was_servers, was_loaded, was_mcp
+
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
     sys.exit(1)
