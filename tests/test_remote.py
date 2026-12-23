@@ -712,6 +712,45 @@ check("nothing about it is reachable without that token",
       request("/", "")[0] == 401 and request("/", local_token)[0] == 401)
 remote.stop()
 
+# The same door, opened by the setting instead of by the word.
+was_host = config.REMOTE_HOST
+for host in ("0.0.0.0", ""):
+    config.REMOTE_HOST = host
+    wide = remote.start()
+    remote._drop_mirror()
+    check(f"REMOTE_HOST={host!r} asks for the code as well", wide["pairing"] and wide["scope"] == "lan"
+          and request("/state", wide["token"])[0] == 403, str((wide["pairing"], wide["scope"])))
+    check("and has the longer token", len(wide["token"]) == len(lan["token"]))
+    check("and `/remote` says that others can reach it",
+          any("every machine that can reach yours" in line for line in app._remote_lines()))
+    check("an unrelated setting does not move it", remote.reconfigure() == {})
+    remote.stop()
+for host in ("localhost", "127.0.0.1"):
+    config.REMOTE_HOST = host
+    near = remote.start()
+    remote._drop_mirror()
+    check(f"REMOTE_HOST={host!r} does not", not near["pairing"] and near["scope"] == "local"
+          and not any("every machine" in line for line in app._remote_lines()))
+    remote.stop()
+config.REMOTE_HOST = was_host
+remote.start("lan")
+remote._drop_mirror()
+closing, real_shutdown = [], remote._server.shutdown
+remote._server.shutdown = lambda: (closing.append(remote.pairing_required()), real_shutdown())
+remote.stop()
+check("a door that is closing still asks, while it answers", closing == [True], str(closing))
+check("and one that is closed does not", not remote.pairing_required())
+
+# A request the door closes on, between its token being read and its code.
+remote.start("lan")
+remote._drop_mirror()
+real_note = remote.note_client
+remote.note_client = lambda who: (real_note(who), remote.stop())
+code = request("/say", remote.token(), "POST", {"text": "!id"})[0]
+remote.note_client = real_note
+remote.stop()
+check("a request the door closes on is asked for the code too", code == 403 and not remote.take_line(), str(code))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

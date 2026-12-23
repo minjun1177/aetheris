@@ -107,11 +107,11 @@ The settings worth knowing:
 | `MENTION_MAX_CHARS` | `40000` | Ceiling on what one `@path` may add to the context |
 | `FILE_MAX_DISPLAY_LENGTH` | 1000 | Characters `read_file` and `get_url` hand over before they are cut short, unless `RETURN_ALL_FILE_CONTENT` (`/fullcontent`) is on |
 | `REMOTE_ENABLED` | `False` | Open the remote-control door at every start. `/remote on` opens it for one session |
-| `REMOTE_HOST` | `127.0.0.1` | What the remote binds to. `/remote on lan` binds every interface for one session |
+| `REMOTE_HOST` | `127.0.0.1` | What the remote binds to. `/remote on lan` binds every interface for one session. An address others can reach is treated as `lan` is |
 | `REMOTE_PORT` | 8765 | The port it tries first; the next 19 are tried before it gives up |
 | `REMOTE_LINES` | 500 | Transcript lines kept for the remote to scroll back through |
 | `REMOTE_ASK_TIMEOUT` | 300 | Seconds a question waits on the remote before it counts as a no |
-| `REMOTE_PAIR` | `lan` | When a browser must also type a code shown on this terminal: `lan`, `always` or `never` |
+| `REMOTE_PAIR` | `lan` | When a browser must also type a code shown on this terminal: `lan` (whenever other machines can reach the port), `always` or `never` |
 | `REMOTE_MAX_BAD_TOKENS` | 20 | Wrong tokens from one address before it is shut out |
 | `REMOTE_LOCKOUT` | 300 | Seconds it is shut out for. The first wrong token is reported at the prompt either way |
 | `AUTO_TITLE` | `True` | Let the model name each new session |

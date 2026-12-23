@@ -1235,13 +1235,13 @@ was waiting for a keystroke. No answer inside `REMOTE_ASK_TIMEOUT` returns
 2. the address must not be shut out - `REMOTE_MAX_BAD_TOKENS` wrong ones costs
    it `REMOTE_LOCKOUT` seconds;
 3. the token must match, `compare_digest`, `token_urlsafe(16)` on loopback and
-   `(32)` for `lan`. It is made at `start()` and never written to disk: no
-   setting holds it, which is the point;
-4. where `pairing_required()` says so - over `lan` by default - the request
-   must also carry a session key, and the only way to get one is to send back
-   six digits that were printed on *this terminal*. `/` and `/pair` are the
-   two paths exempt, because the page is what asks for the code and cannot ask
-   if it cannot load. The code lives two minutes, survives three wrong
+   `(32)` where other machines can reach it. It is made at `start()` and never
+   written to disk: no setting holds it, which is the point;
+4. where `pairing_required()` says so - by default, on an address other
+   machines can reach - the request must also carry a session key, and the only
+   way to get one is to send back six digits that were printed on *this
+   terminal*. `/` and `/pair` are the two paths exempt, because the page is
+   what asks for the code and cannot ask if it cannot load. The code lives two minutes, survives three wrong
    guesses, and is bound to the address that asked for it.
 
 That fourth gate is the one that answers "somebody else is on this network".

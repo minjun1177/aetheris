@@ -21,10 +21,10 @@ risk, so:
   * it is **off by default** and starts only on an explicit `/remote on`;
   * the token is generated per start, never saved, and never written into
     `settings.json` - there is no long-lived credential to leak. Loopback gets
-    128 bits of it; `lan` gets 256, because that token is one that crosses a
-    network somebody else is also on;
-  * it binds **loopback** unless `/remote on lan` is typed, and that prints a
-    warning naming what is now reachable;
+    128 bits of it; an address others can reach gets 256, because that token is
+    one that crosses a network somebody else is also on;
+  * it binds **loopback** unless `/remote on lan` is typed or `REMOTE_HOST` names
+    another address, and then it says so;
   * where it is reachable over a network, **the link is not enough**: the
     browser is shown a box asking for six digits that were printed on *this
     terminal*, and gets a session key only when it sends them back. The token
@@ -123,7 +123,8 @@ _server = None
 _thread = None
 _token = ""
 _bound = ()                 # (host, port) actually bound, after the OS chose
-_scope = ""                 # "lan" when it was opened to the network
+_scope = ""                 # "lan" when `/remote on lan` opened it
+_exposed = False            # other machines can reach it: by that, or by REMOTE_HOST
 _started = 0.0
 
 _clients = {}               # address -> {"first", "last", "requests"}
@@ -467,7 +468,7 @@ PAIR_TRIES = 3
 def pairing_required() -> bool:
     """Is the token alone enough to drive this session?
 
-    Over `lan` it is not, and that is the whole of this feature. The link has
+    Over a network it is not, and that is the whole of this feature. The link has
     to cross a network to reach the phone - read aloud, photographed, sitting
     in somebody's browser history - and the one thing an attacker who has the
     link still cannot do is read the terminal it came from. So the second
@@ -479,7 +480,7 @@ def pairing_required() -> bool:
         return True
     if mode in ("never", "off", "false", "no"):
         return False
-    return _scope == "lan"
+    return _exposed
 
 
 def begin_pairing(who: str) -> dict:
@@ -701,7 +702,7 @@ def start(scope: str = "") -> dict:
     loopback is the default because the failure mode of getting this wrong is
     a shell on somebody else's network.
     """
-    global _server, _thread, _token, _bound, _scope, _started, _lines, _seq
+    global _server, _thread, _token, _bound, _scope, _exposed, _started, _lines, _seq
     if running():
         return status()
 
@@ -724,12 +725,14 @@ def start(scope: str = "") -> dict:
     if server is None:
         raise RuntimeError(f"could not open a port on {host}: {problem}")
 
+    # What the address it got says, not what the setting was called.
+    _exposed = not ipaddress.ip_address(server.server_address[0]).is_loopback
     # Twice the token for the network case. 128 bits is already not guessable,
     # and the extra is not really about guessing: a token that leaves this
     # machine is a token that can be written down, shoulder-read off a screen
     # or left in somebody's browser history, and there is no reason to be
     # stingy with the one that does.
-    _token = secrets.token_urlsafe(32 if scope == "lan" else 16)
+    _token = secrets.token_urlsafe(32 if _exposed else 16)
     _bound = (host, server.server_address[1])
     _scope = "lan" if scope == "lan" else ""
     _started = time.time()
@@ -781,7 +784,7 @@ def _resize(kept: int) -> None:
 
 def stop() -> None:
     """Close the door, and forget the token that opened it."""
-    global _server, _thread, _token, _bound, _scope, _question, _last_seen, _pairing
+    global _server, _thread, _token, _bound, _scope, _exposed, _question, _last_seen, _pairing
     server, _server = _server, None
     _drop_mirror()
     with _wake:
@@ -806,6 +809,7 @@ def stop() -> None:
     _token = ""
     _bound = ()
     _scope = ""
+    _exposed = False
     # Who was at the door is forgotten with the door. The addresses were only
     # ever here so the person could be told about them, and a list of who
     # visited outliving the thing they visited is a record nobody asked for.
@@ -840,7 +844,7 @@ def status() -> dict:
             "running": _server is not None,
             "host": _bound[0] if _bound else "",
             "port": _bound[1] if _bound else 0,
-            "scope": _scope or "local",
+            "scope": "lan" if _exposed else "local",
             "token": _token,
             "urls": urls(),
             "clients": len(_clients),
@@ -971,11 +975,13 @@ class _Handler(BaseHTTPRequestHandler):
         waiting = locked_out(who)
         if waiting:
             return 429, f"too many wrong tokens - try again in {int(waiting) + 1}s"
+        # Before the token: a door that closes forgets that first, and this after.
+        code_needed = needs_pairing and pairing_required()
         if not self._authorised(fields):
             note_bad_token(who)
             return 401, "a token is needed"
         note_client(who)
-        if needs_pairing and pairing_required():
+        if code_needed:
             key = self.headers.get("X-Remote-Session", "") or fields.get("s", "")
             if not paired(key.strip(), who):
                 return 403, "pair"

@@ -95,19 +95,21 @@ answered at the keyboard or not at all.
 **What it costs to leave it open.** Nothing runs until `/remote on`, and what
 that opens is a shell - the link can type `!rm -rf ~` as easily as "hello". So:
 
-- it binds **127.0.0.1** and nothing else, unless you type `/remote on lan`,
-  which opens it to the network this machine is on and says so in as many
-  words;
+- it binds **127.0.0.1** and nothing else, unless you type `/remote on lan` or
+  set `REMOTE_HOST` to another address, which opens it to the network this
+  machine is on and says so in as many words;
 - the token is generated when the door opens, printed once, **never saved**,
   and gone when the door closes. There is no long-lived credential here and no
-  setting that holds one. Loopback gets 128 bits of it; `lan` gets 256, because
-  that is the token that crosses a network somebody else is also on;
+  setting that holds one. Loopback gets 128 bits of it; an address other
+  machines can reach gets 256, because that is the token that crosses a network
+  somebody else is also on;
 - every request carries it, compared whole rather than character by character;
 - **wrong tokens are counted, and then shut out.** After
   `REMOTE_MAX_BAD_TOKENS` of them from one address, that address is refused for
   `REMOTE_LOCKOUT` seconds. A 128-bit token is not guessable; a door somebody
   can knock on all afternoon without anyone hearing it is still the wrong door;
-- **over a network, the link is not enough.** `/remote on lan` opens it, but a
+- **over a network, the link is not enough.** `/remote on lan` opens it (so
+  does a `REMOTE_HOST` other machines can reach), but a
   browser that arrives over the network is shown a box, not the transcript:
   six digits, printed in the terminal the harness is running in, expiring in
   two minutes and surviving three wrong guesses. A phone that types them gets a

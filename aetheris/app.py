@@ -3830,6 +3830,9 @@ def _remote_lines() -> list:
     seen = ("nobody has opened it yet" if not state["seen"]
             else f"last read {channel.ago(state['seen'])}")
     rows = [f"│ bound to {state['host']}:{state['port']} - {seen}"]
+    if state["scope"] == "lan":
+        rows.append(f"│ {S.WARN}⚠ open to every machine that can reach yours{S.MUTED}"
+                    + ("" if state["pairing"] else ", and the link is all it takes"))
     if state["pairing"]:
         rows.append(f"│ a browser must also type a code shown here before it can "
                     f"drive anything ({state['paired']} paired)")
@@ -3937,10 +3940,6 @@ def _remote_command(rest: str) -> None:
     if verb == "on" and remote.running():
         for line in _remote_lines():
             print(f"  {S.MUTED}{line}{S.R}")
-        if remote.status()["host"] == "0.0.0.0":
-            print(f"  {S.WARN}⚠ This is open to every machine that can reach "
-                  f"yours.{S.MUTED} Only the link opens it, but the link is all "
-                  f"it takes.{S.R}")
         print()
 
 
