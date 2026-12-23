@@ -99,13 +99,15 @@ def protected_paths(writable) -> list:
         found.append(("pin", dot))
         try:
             # Made if missing, so there is something to keep read-only: a hooks
-            # dir the sandbox could create is a hook your own `git commit` runs.
+            # dir the sandbox could create is a hook your own `git commit` runs,
+            # and a config.worktree is read once `git sparse-checkout` turns it on.
             os.makedirs(os.path.join(dot, "hooks"), exist_ok=True)
-            if not os.path.exists(os.path.join(dot, "config")):
-                open(os.path.join(dot, "config"), "a").close()
+            for name in ("config", "config.worktree"):
+                if not os.path.exists(os.path.join(dot, name)):
+                    open(os.path.join(dot, name), "a").close()
         except OSError:
             pass
-        found += [("ro", os.path.join(dot, name)) for name in ("config", "hooks")
+        found += [("ro", os.path.join(dot, name)) for name in ("config", "config.worktree", "hooks")
                   if os.path.exists(os.path.join(dot, name))]
         found += [("ro", path) for path in sorted(glob.glob(os.path.join(dot, "worktrees", "*", "commondir")))]
     return found

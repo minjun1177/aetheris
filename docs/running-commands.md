@@ -232,9 +232,12 @@ run there, delete `sandbox-git.json` and start aetheris again.
 Only the project's own `.git` is read-only in there. A repository further down -
 a submodule, a nested clone - keeps a config that a sandboxed command can write,
 so with the sandbox on the harness's git does not run in one: a change there is
-not committed, and `/undo` takes it back from a copy. The same goes for a
-repository whose config has an `include` of a file inside the project. To have
-such a repository committed to, start aetheris in its own folder.
+not committed, and `/undo` takes it back from a copy. `git_status` and the
+status line show a submodule that is at another commit, but not one that only
+holds uncommitted changes. To have such a repository committed to, start
+aetheris in its own folder. The harness's git also runs nowhere that git would
+read settings from another file inside the project - one that the config
+includes, however indirectly, or a git directory kept in a folder of it.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

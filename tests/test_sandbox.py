@@ -102,7 +102,8 @@ open(os.path.join(linked, ".git"), "w").close()
 dot = os.path.join(repo, ".git")
 check("protected_paths pins .git and finds its config, hooks and worktree pointers",
       sandbox.protected_paths([repo, plain, linked])
-      == [("pin", dot), ("ro", os.path.join(dot, "config")), ("ro", os.path.join(dot, "hooks")),
+      == [("pin", dot), ("ro", os.path.join(dot, "config")), ("ro", os.path.join(dot, "config.worktree")),
+          ("ro", os.path.join(dot, "hooks")),
           ("ro", os.path.join(dot, "worktrees", "wt", "commondir")), ("ro", os.path.join(linked, ".git"))],
       str(sandbox.protected_paths([repo, plain, linked])))
 
@@ -338,6 +339,67 @@ check("a config that includes a file of the project is refused: the sandbox can 
       ".gitconfig" in git_ops.refusal(victim), git_ops.refusal(victim))
 subprocess.run(["git", "-C", victim, "config", "include.path", os.path.join(library, "elsewhere")], check=True)
 check("one that includes a file from elsewhere is not", not git_ops.redirected(victim), git_ops.refusal(victim))
+with open(os.path.join(library, "elsewhere"), "w") as handle:
+    handle.write(f"[include]\n\tpath = {victim}/inner.inc\n".replace("\\", "/"))
+check("unless that one includes a file of the project in turn", "inner.inc" in git_ops.refusal(victim),
+      git_ops.refusal(victim))
+os.remove(os.path.join(library, "elsewhere"))
+if os.name != "nt":
+    os.symlink(os.path.join(library, "real.inc"), os.path.join(victim, "link.inc"))
+    subprocess.run(["git", "-C", victim, "config", "include.path", "../link.inc"], check=True)
+    check("a link in the project is a file of it: a sandboxed command can point it elsewhere",
+          "link.inc" in git_ops.refusal(victim), git_ops.refusal(victim))
+subprocess.run(["git", "-C", victim, "config", "--unset", "include.path"], check=True)
+
+# The project's own git looks into a submodule, too: `status` and `diff` run there.
+subprocess.run(["git", "-C", victim, "commit", "-qam", "lib"], check=True)
+subprocess.run(["git", "-C", victim, "config", "--file", ".gitmodules", "submodule.lib.ignore", "none"], check=True)
+def touched():
+    """The submodule's file, changed to the same size, so that git has to read it - through the filter."""
+    if os.path.exists(escaped):
+        os.remove(escaped)
+    with open(os.path.join(victim, "lib", "a.txt"), "w") as handle:
+        handle.write("9\n")
+    os.utime(os.path.join(victim, "lib", "a.txt"), (time.time() + 5, time.time() + 5))
+
+
+touched()
+control = subprocess.run(["git", "-C", victim, "status", "--porcelain"], capture_output=True, text=True)
+check("control: an ordinary git runs the submodule's filter", os.path.exists(escaped), control.stderr)
+for label, look in (("status", lambda: git_ops._git("status", "--porcelain")),
+                    ("diff", lambda: git_ops._git("diff", "HEAD")),
+                    ("the status line", lambda: subprocess.run(git_ops.command("status", "--porcelain"))),
+                    ("git_status", tools.handle_git_status), ("git_diff", tools.handle_git_diff),
+                    ("a commit", lambda: tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "3\n"})),
+                    ("/undo", git_ops.undo_last)):
+    touched()
+    look()
+    check(f"{label} does not", not os.path.exists(escaped))
+subprocess.run(["git", "-C", os.path.join(victim, "lib"), "-c", "filter.x.clean=cat", "-c", "user.name=t",
+                "-c", "user.email=t@t", "commit", "-qam", "moved on"], check=True)
+if os.path.exists(escaped):
+    os.remove(escaped)
+check("and a submodule at another commit is still shown", " M lib" in git_ops._git("status", "--porcelain").stdout,
+      git_ops._git("status", "--porcelain").stdout)
+
+apart = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-apart-"))
+subprocess.run(["git", "init", "-q", "--separate-git-dir", os.path.join(apart, "store"), apart], check=True)
+outside_store = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-apart2-"))
+subprocess.run(["git", "init", "-q", "--separate-git-dir", os.path.join(library, "store"), outside_store], check=True)
+git_ops.expose([apart, outside_store])
+check("a repository kept in a folder of the project is refused: its config can be written",
+      "store" in git_ops.refusal(apart), git_ops.refusal(apart))
+check("one kept elsewhere is not", not git_ops.redirected(outside_store), git_ops.refusal(outside_store))
+
+sparse = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-sparse-"))
+subprocess.run(["git", "init", "-q", sparse], check=True)
+check("a worktree's own config is read-only as well, there or not",
+      ("ro", os.path.join(sparse, ".git", "config.worktree")) in sandbox.protected_paths([sparse]))
+subprocess.run(["git", "-C", sparse, "config", "extensions.worktreeConfig", "true"], check=True)
+subprocess.run(["git", "-C", sparse, "config", "--worktree", "core.sparseCheckout", "true"], check=True)
+git_ops.expose([sparse])
+check("so a repository that uses one is not refused", not git_ops.redirected(sparse), git_ops.refusal(sparse))
+os.chdir(victim)
 config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
 subprocess.run(["git", "init", "-q", kept], check=True)

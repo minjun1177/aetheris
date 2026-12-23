@@ -514,6 +514,19 @@ check("and /undo takes back that file alone",
       ok and not os.path.exists("docs/a.txt") and read(folder, "docs/guide.md").endswith("committed\n")
       and os.path.exists("docs/draft.md"), message)
 
+print("\n--- the person's own hooks ---")
+if os.name != "nt":
+    hooked = new_repo()
+    os.chdir(hooked)
+    git_ops._repo_root_cache.clear()
+    with open(os.path.join(".git", "hooks", "post-commit"), "w") as f:
+        f.write("#!/bin/sh\ngit ls-files '*.txt' > .git/seen\n")
+    os.chmod(os.path.join(".git", "hooks", "post-commit"), 0o755)
+    from aetheris import tools
+    tools.dispatch_tool("write_file", {"filepath": "seed.txt", "content": "hooked\n"})
+    check("a pattern in a hook is still a pattern", read(hooked, ".git/seen") == "seed.txt\n",
+          repr(read(hooked, ".git/seen")))
+
 print("\n--- a merge the person is in the middle of ---")
 merging = new_repo()
 os.chdir(merging)

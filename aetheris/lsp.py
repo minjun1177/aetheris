@@ -974,12 +974,14 @@ def _git_ignored(uris) -> set:
         path = os.path.realpath(path_of(file_uri))
         if _within(path, root):
             asked[os.path.relpath(path, root).replace(os.sep, "/")] = file_uri
-    if not asked:
+    from aetheris import git_ops
+    argv = git_ops.command("check-ignore", "-z", "--stdin", cwd=root) if asked else None
+    if not argv:
         return set()
     try:
         # -z and bytes: in text mode Windows turns "\n" into "\r\n" on the way
         # in, and git then asks about "x.gi\r", a file that is not there.
-        done = subprocess.run(["git", "check-ignore", "-z", "--stdin"], cwd=root,
+        done = subprocess.run(argv, cwd=root,
                               capture_output=True, timeout=5,
                               input="\0".join(asked).encode("utf-8") + b"\0")
     except (OSError, subprocess.TimeoutExpired):
