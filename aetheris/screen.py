@@ -546,6 +546,17 @@ def install() -> None:
         sys.stdout = Recorder(sys.stdout)
 
 
+def recording() -> bool:
+    """Whether what is printed now is on record, so it can be drawn again in place."""
+    return any(isinstance(layer, Recorder) for layer in _layers(sys.stdout))
+
+
+def terminal():
+    """What the recorder writes to, wherever in `sys.stdout` the recorder is."""
+    return next((beneath(layer) for layer in _layers(sys.stdout) if isinstance(layer, Recorder)),
+                sys.stdout)
+
+
 def beneath(stream):
     """`stream` without the recorder: where the prompt itself draws.
 

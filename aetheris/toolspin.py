@@ -183,6 +183,7 @@ class _Guard:
 
     def __init__(self, spinner: _Spinner):
         self._spinner = spinner
+        self.target = spinner.real      # as the recorder names what it wraps: `screen._layers`
 
     def write(self, text) -> int:
         self._spinner.stop()

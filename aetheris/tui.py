@@ -1516,12 +1516,13 @@ def hearing_ctrl_c():
 
 def ask_the_driver(title: str, details, choices, prompt: str,
                    free_text: bool = False, secret: bool = False,
-                   timeout: float = 0) -> str | None:
-    """`timeout` seconds without an answer is no answer (None), as end of input is."""
+                   timeout: float = 0, fold=None) -> str | None:
+    """`timeout` seconds without an answer is no answer (None), as end of input is.
+    `fold` is a box on screen that Ctrl+O opens while this is asked."""
     from aetheris import hooks
     hooks.notify(title)          # Notification hooks: something is waiting for the person
     with config.speaking():
-        return _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout)
+        return _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout, fold)
 
 
 def _timed_input(prompt: str, deadline: float) -> str | None:
@@ -1734,7 +1735,7 @@ def _read_secret(prompt: str) -> str:
 
 def _ask_the_driver(title: str, details, choices, prompt: str,
                     free_text: bool = False, secret: bool = False,
-                    timeout: float = 0) -> str | None:
+                    timeout: float = 0, fold=None) -> str | None:
     """One question, put to whoever is actually driving this turn.
 
     Every blocking question in the harness ends up here, which is the point:
@@ -1778,6 +1779,8 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
             with hearing_ctrl_c(), sidebar.aside():
                 if timeout and not secret:
                     answer = _timed_input(prompt, deadline)
+                elif fold is not None:
+                    answer = _foldable_input(prompt, fold)
                 else:
                     answer = _read_secret(prompt) if secret else input(prompt)
             if answer is None:
@@ -1844,6 +1847,197 @@ def _decide_approval(action_label: str, details: list[tuple[str, str]], rule: st
         return _ask_approval(action_label, details, rule, **extra)
 
 
+def _can_unfold() -> bool:
+    """Whether a box cut short could be opened: there are keys to press for it,
+    and what is on screen is on record, to be drawn again in place."""
+    from aetheris import remote, screen
+    try:
+        return bool(sys.stdin and sys.stdin.isatty()) and screen.recording() \
+            and not remote.driven()
+    except (AttributeError, ValueError):
+        return False
+
+
+class _Fold:
+    """The box of an approval, its long parts cut to fit until they are asked for.
+
+    What is being said yes to is never cut silently: a command cut to "..." once
+    hid its end, `&& rm -rf ...` included. So the first and the last rows stay,
+    the row between them counts what is not shown, and Ctrl+O or a click on the
+    box opens it in place, and closes it again. Where no key could open it, the
+    whole of it is drawn.
+    """
+
+    TAIL = 2                    # rows kept from the end, where a surprise would be put
+
+    def __init__(self, details: list):
+        from aetheris import screen
+        self.details, self.long, self.open = details, False, not _can_unfold()
+        self.mouse = os.name != "nt" and bool(config.MOUSE_SELECT)
+        self.at = screen.written()
+        self.draw()
+        self.rows = screen.written() - self.at
+
+    def draw(self) -> None:
+        w = max(40, tw() - 8)
+        most = max(6, config.th() // 3)         # rows one part may take while folded
+        edge = f"{S.WARN}│{S.R}"
+        print(f"  {S.WARN}╭{'─' * w}╮{S.R}")
+        for label, value in self.details:
+            # Measured as `wrap_cells` measures, or a row it wrapped is padded by
+            # another count: a combining accent pushed the border out.
+            label_w = sum(config.cell_width(char) for char in label)
+            room = max(20, w - label_w - 5)
+            rows = [(row, "") for line in value.split("\n")
+                    for row in (config.wrap_cells(line, room) or [""])]
+            over = len(rows) - most
+            if over > 1:                        # one row more is no reason to cut
+                self.long = True
+                how = "Ctrl+O or click" if self.mouse else "Ctrl+O"
+                if not self.open:
+                    head = most - self.TAIL - 1
+                    note = f"… {len(rows) - head - self.TAIL} more lines · {how}"
+                    rows = rows[:head] + [(note[:room], S.WARN)] + rows[-self.TAIL:]
+                elif _can_unfold():
+                    rows.append((f"· {how} folds this"[:room], S.MUTED))
+            for number, (row, colour) in enumerate(rows):
+                pad = " " * max(0, w - 4 - label_w
+                                - sum(config.cell_width(char) for char in row))
+                lead = " " * (label_w + 2) if number else f"{S.GRAY}{label}:{S.R} "
+                print(f"  {edge}  {lead}{colour}{row}{S.R if colour else ''}{pad}{edge}")
+        print(f"  {S.WARN}╰{'─' * w}╯{S.R}")
+
+    def toggle(self) -> None:
+        from aetheris import screen
+        self.open = not self.open
+        drawn = screen.rows_of(self.draw)
+        if screen.replace(self.at, self.rows, drawn, screen.terminal()):
+            self.rows = len(drawn)
+        else:                                   # gone from the record: drawn below instead
+            print()
+            self.at = screen.written()
+            self.draw()
+            self.rows = screen.written() - self.at
+
+    def holds(self, y: int) -> bool:
+        """Whether row `y` of the terminal, counted from 1, is one of the box's."""
+        from aetheris import screen
+        # The question is on the row after the last on record, or on the last
+        # row of the terminal once there are more of them than fit.
+        asked_on = min(len(screen.ledger.rows) + 1, config.th())
+        top = asked_on - (screen.written() - self.at)
+        return top <= y < top + self.rows
+
+
+_MOUSE_ON, _MOUSE_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
+_CLICK = re.compile(r"\[<(\d+);\d+;(\d+)([Mm])")
+
+
+@contextlib.contextmanager
+def _unechoed():
+    """The terminal handing over each key as it is pressed, and printing none."""
+    try:
+        import termios
+        fd = sys.stdin.fileno()
+        saved, keys = termios.tcgetattr(fd), termios.tcgetattr(fd)
+    except Exception:           # Windows, or no terminal: nothing to set
+        yield
+        return
+    # IEXTEN too: with it on, macOS keeps Ctrl+O for itself.
+    keys[3] &= ~(termios.ICANON | termios.ECHO | termios.IEXTEN)
+    keys[6][termios.VMIN], keys[6][termios.VTIME] = 1, 0
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, keys)
+        yield
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+def _question_keys():
+    """What returns the next key pressed at the terminal, one character a call."""
+    if os.name == "nt":
+        import msvcrt
+        return msvcrt.getwch
+    return _tty_keys(sys.stdin.fileno())
+
+
+def _sequence(next_key) -> str:
+    """The rest of an escape sequence, after its Esc. A lone Esc takes the next
+    key with it, which is then all that comes back."""
+    text = next_key()
+    if text in ("[", "O"):
+        while True:
+            key = next_key()
+            text += key
+            if not key or "@" <= key <= "~":
+                break
+    return text
+
+
+def _foldable_input(prompt: str, fold: _Fold) -> str:
+    """`input(prompt)` while a box cut short is on screen: Ctrl+O, or a click on
+    the box, opens and folds it, and the question is asked again under it."""
+    from aetheris import screen
+    out = screen.terminal()
+    next_key, typed = _question_keys(), []
+
+    def write(text: str) -> None:
+        out.write(text)
+        out.flush()
+
+    def flip() -> None:
+        write("\r\033[K")
+        fold.toggle()
+        write(prompt + "".join(typed))
+
+    with _unechoed():
+        mouse = fold.mouse
+        write((_MOUSE_ON if mouse else "") + prompt)
+        try:
+            while True:
+                key = next_key()
+                if key == "\x1b":
+                    sequence = _sequence(next_key)
+                    click = _CLICK.fullmatch(sequence)
+                    if click is None:
+                        key = sequence if len(sequence) == 1 else ""
+                    elif int(click[1]) >= 64:
+                        # The wheel: the terminal scrolls by itself only while the
+                        # mouse is its own, so it has it until a key is pressed.
+                        write(_MOUSE_OFF)
+                        mouse = False
+                        continue
+                    else:
+                        if click[1] == "0" and click[3] == "m" and fold.holds(int(click[2])):
+                            flip()
+                        continue
+                elif key in ("", "\x04"):
+                    raise EOFError
+                if os.name == "nt" and key in ("\x00", "\xe0"):
+                    next_key()                  # an arrow or a function key: two codes
+                    continue
+                if fold.mouse and not mouse:
+                    write(_MOUSE_ON)
+                    mouse = True
+                if key == "\x0f":
+                    flip()
+                elif key in ("\r", "\n"):
+                    write("\n")
+                    return "".join(typed)
+                elif key == "\x03":
+                    raise KeyboardInterrupt
+                elif key in ("\x7f", "\x08"):
+                    if typed:
+                        typed.pop()
+                        write(f"\r\033[K{prompt}{''.join(typed)}")
+                elif key >= " ":
+                    typed.append(key)
+                    write(key)
+        finally:
+            if fold.mouse:
+                write(_MOUSE_OFF)
+
+
 def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str = "",
                   hunks: bool = False) -> bool | str:
     from aetheris import permissions
@@ -1851,8 +2045,6 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
     print()
     print(f"  {S.WARN}⚠  {S.BOLD}Approval Required{S.R}")
 
-    w = max(40, tw() - 8)
-    print(f"  {S.WARN}╭{'─' * w}╮{S.R}")
     from aetheris import vault
 
     filled, shown = [], []
@@ -1871,33 +2063,9 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
             value = hidden
         # A model's text acted on by the terminal (`\r`, cursor-up, erase-line)
         # can show a command other than the one being approved.
-        label, value = config.visible(label), config.visible(value)
-        shown.append((label, value))       # what a remote approver sees, too
-        if label == "diff":
-            continue          # drawn in colour above the box (`tools._show_diff`)
-        # Measured as `wrap_cells` measures, or a row it wrapped is padded by
-        # another count: a combining accent pushed the border out.
-        label_w = sum(config.cell_width(char) for char in label)
-        max_val = max(20, w - label_w - 5)
-        # Wrapped, never cut: this box is what is being said yes to, and a long
-        # command cut to "..." hid its end - `&& rm -rf ...` included.
-        val_lines = [row for line in value.split("\n")
-                     for row in (config.wrap_cells(line, max_val) or [""])]
-        first = True
-        for vl in val_lines:
-            vl_w = sum(config.cell_width(char) for char in vl)
-            if first:
-                content_w = 2 + label_w + 2 + vl_w
-                pad = " " * max(0, w - content_w)
-                print(f"  {S.WARN}│{S.R}  {S.GRAY}{label}:{S.R} {vl}{pad}{S.WARN}│{S.R}")
-                first = False
-            else:
-                content_w = 2 + label_w + 2 + vl_w
-                pad = " " * max(0, w - content_w)
-                pad_left = " " * (label_w + 2)
-                print(f"  {S.WARN}│{S.R}  {pad_left}{vl}{pad}{S.WARN}│{S.R}")
-    print(f"  {S.WARN}╰{'─' * w}╯{S.R}")
-
+        shown.append((config.visible(label), config.visible(value)))   # a remote approver's too
+    # The diff is drawn in colour above the box (`tools._show_diff`).
+    fold = _Fold([row for row in shown if row[0] != "diff"])
     if filled:
         # Said outright rather than left to be inferred from the placeholder:
         # approving this hands a real secret to whatever is about to run.
@@ -1924,7 +2092,8 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         offered.append(("h", "Choose hunks"))
     try:
         answer = ask_the_driver(f"{action_label} - approval required", shown, offered,
-                                f"  {S.WARN}Allow? {choices} {S.WARN}›{S.R} ")
+                                f"  {S.WARN}Allow? {choices} {S.WARN}›{S.R} ",
+                                **({"fold": fold} if fold.long and not fold.open else {}))
     except KeyboardInterrupt:          # as it always has been: interrupted is denied
         print()
         return False

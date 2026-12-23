@@ -199,8 +199,8 @@ def safe_run_cmd(command_string: str, stdin_text: str = "", background="",
     if in_background:
         details.append(("runs", "in the background - the conversation goes on"))
     if stdin_text.strip():
-        preview = stdin_text if len(stdin_text) <= 200 else stdin_text[:200] + "...[truncated]"
-        details.append(("input", preview.replace("\n", " ⏎ ").strip()))
+        # All of it: fed to a shell or an interpreter, it is what runs.
+        details.append(("input", stdin_text.strip("\n")))
     # The person's own `!command` is never confined; the model's is, when the
     # sandbox is on, unless it asks out - and asking out always asks the person.
     leave = config.SANDBOX and not _keep_keys and _falsy(sandbox_flag)
@@ -210,7 +210,9 @@ def safe_run_cmd(command_string: str, stdin_text: str = "", background="",
                                    "anywhere and use the network"))
         if not _ask_even_in_auto("Run Command Outside The Sandbox", details):
             return "[System] User denied command execution."
-    elif not _approval_prompt("Run Command", details, rule=f"run_cmd({command})"):
+    # A rule names the command alone, so none is offered for one that is fed more.
+    elif not _approval_prompt("Run Command", details,
+                              rule="" if stdin_text.strip() else f"run_cmd({command})"):
         return "[System] User denied command execution."
 
     from aetheris import providers      # here, not at the top: see `_handlers`

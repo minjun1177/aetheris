@@ -160,6 +160,13 @@ exact call from now on and appends the rule to `.permissions.json`. `/perms`
 lists the active rules, `/perms allow <rule>` and `/perms deny <rule>` add one
 by hand, and `/perms reload` re-reads the files.
 
+**A long call is cut to fit, and says so.** When a command, the text fed to it
+or a Python snippet would fill the screen, the box shows its first and last
+lines with `… 33 more lines · Ctrl+O or click` between them. **Ctrl+O**, or a
+click on the box, opens it in place; the same again folds it. The end always
+stays in view, and with no keyboard to open it by - a pipe, the remote - the
+whole of it is shown.
+
 A file write or edit shows its change as a diff above the prompt - and with
 `/automode` on, where there is no prompt, the diff is still shown. It reads
 "Updating app.py with 2 additions and 1 removal", then each changed line with
