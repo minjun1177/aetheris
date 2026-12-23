@@ -139,8 +139,8 @@ before the release. Each names where to start.
 Sub-agents and the loop
 * [ ] A background sub-agent's writes land in the global `verify._pending`, so the main turn runs the project's check against a half-written tree (`verify.note_written`, no per-agent scope)
 * [ ] `_ask_even_in_auto` saves and restores the global `AUTO_ALLOW` outside `_ASKING`; two side-by-side agents asking at once can leave auto mode off for the session (fails closed)
-* [ ] Ctrl+C during side-by-side agents returns the prompt while their threads finish the in-flight request and its tool calls
-* [ ] `end_process` on a background sub-agent says "Stopped" at once while it runs on to its next loop top; its report is never delivered (`background.stop` sets `reported`)
+* [ ] Ctrl+C during side-by-side agents returns the prompt while their threads finish the request in flight (its tool calls are not made)
+* [ ] `end_process` on a background sub-agent says "Stopped" at once while its request in flight runs on; its report is never delivered (`background.stop` sets `reported`)
 * [ ] Sub-agents can overwrite the conversation's todo list (`update_todos` is not in `subagent.DENIED`)
 * [ ] `tools._spill` keeps every trimmed output (up to 20 MB each) in the scratch dir until exit, with no count or size cap
 * [ ] `_unmention` turns `write_file("@x")` into a write to an existing `x` when `@x` does not exist; keep it for reads and for files the prompt @-mentioned, not for new paths
@@ -169,8 +169,15 @@ Rewind, CLI
 Bench and release
 * [ ] `publish.yml`: the pypi job runs from any ref on `workflow_dispatch`, and `check_version.py` passes when there is no tag; add `if: github.ref_type == 'tag'`
 * [ ] `ci.yml` and `ollama.yml` have no `permissions:` block; add `contents: read`
-* [ ] `bench/polyglot.py`: a timeout kills aetheris but not the commands it started, and the work dir and home leak if anything raises before the cleanup
+* [ ] `bench/polyglot.py`: the work dir and home leak if anything raises before the cleanup
 * [ ] Publish a full polyglot run with the 20-turn budget (the last one stopped at 17 of 34)
+
+From the audit of 2026-12-23
+* [ ] `mentions.expand` also runs over the note that a background command ended, so an `@name` in its output pulls that file in; expand what the person typed alone
+* [ ] `REMOTE_HOST=0.0.0.0` set by hand listens on every interface without a pairing code
+* [ ] Checkpoints are told apart by process id, which a later process can be given again
+* [ ] A new file is made 0644 whatever the umask says (077, say)
+* [ ] A socket that goes away in the few ms before bwrap mounts still makes the sandboxed command fail; start it again on that error if it is seen
 
 From the push reviews of the 1.5 fixes
 * [ ] `permissions._whole_server` compares without `_normalise`, so `mcp__GitHub` misses on macOS and Windows, where rules fold case

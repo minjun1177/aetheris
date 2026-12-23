@@ -104,6 +104,52 @@ own, and out to a package of its own only when someone needs it there.
   under the new banner.
 - **The end-of-turn bell rings once.** It was kept in the screen record
   with the text, so every scroll that redrew that row rang it again.
+- **A long approval box folds.** What a command is fed on stdin was cut at
+  200 characters in the question, so the end of a script could run unseen.
+  The box now shows the first and last lines and counts the ones between;
+  Ctrl+O, or a click on it, opens it in place and folds it again.
+- **"Always allow" means what was shown.** `a` saved a pattern, so allowing
+  `rm build.log` also allowed `rm build.log -rf src`. It is saved as an exact
+  rule now, written `=command`, and is not offered for a command that is fed
+  something on stdin.
+- **Guards see what a call really does.** Rules and hooks are asked about an
+  MCP tool by its full name however the model shortened it, about the file a
+  copy or move writes and not the folder, and about a path without the space
+  the model put in front of it. A guard hook is asked about every file of a
+  `multi_edit`, and about `copy_file` and `move_file` as a Write. A deny on
+  `Read` covers `search_in_file`, `find_symbol` and `git_diff` too.
+- **Secrets stay out of the model's sight in three more places**: the output
+  of the project's check, a `.env` an instructions file names, and the diff
+  `/deepthink` reviews.
+- **The start-up question shows all of it**: the hosts a `.env` secret may be
+  sent to, an MCP server's environment and folder, and which of its tools run
+  unasked. It also asks about a project file that turns off a plugin of
+  yours; until you trust it, the plugin stays on.
+- **A file changed while a question was open is left alone.** Saved in an
+  editor meanwhile, it was written over, and `/undo` could not bring it back.
+- **`providers.json` and `memory.json` are not lost to a typo.** A file that
+  does not read is kept as `*.unreadable`, where the next write replaced it,
+  and two sessions no longer write over each other's keys.
+- **A long turn stays in the window.** Results read earlier are cut, and then
+  the middle summarised, before every request of a turn and not once before
+  it; Ollama dropped the request being worked on to make room.
+- **No command outlives the harness.** SIGTERM, a closed terminal and Ctrl+C
+  during a sub-agent stop the commands that are running.
+- **Auto-commit leaves a merge as it is.** An edit of a file in conflict told
+  git the conflict was resolved, with markers still in the file.
+- **`/undo` takes `pages/[id].js` as a name**, not a pattern that also matches
+  `pages/i.js`.
+- **The sandbox and a repository inside the project.** The harness's own git,
+  which runs outside the sandbox, no longer runs in a submodule or nested
+  clone, whose config a sandboxed command can write. Changes there are not
+  committed; `/undo` takes them back from a copy.
+- **`git.exe` out of a project is not run on Windows.** The harness looks for
+  its own programs on PATH alone.
+- **`search_web` checks every redirect** before it follows it, `call_api`
+  sends a payload that is a list or a plain value, and a search finds files
+  in dot folders with ripgrep as without.
+- **`-p` with a `--resume` that finds nothing** says so on stderr; stdout is
+  the answer alone.
 
 ## 1.5.0 - 2026-12-14
 

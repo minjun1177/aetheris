@@ -54,6 +54,8 @@ app.main()                                      app.py
    ├─ channel.turn_note(mid_turn=True)  → anything said since the last
    │  request, appended before this one. Not on the first pass: what
    │  the person typed has to stay last there.            channel.py → §8
+   ├─ context.fit_turn(messages)  → what the turn has read so far, cut to the
+   │  window. Before every request but the first.         context.py → §5.6b
    ├─ tools = native_tools() if the provider supports it else None
    ├─ text = await stream_reply(messages, tools=..., calls_out=[])
    │  │
@@ -248,7 +250,9 @@ before it writes; being killed in between empties the file. Use
 `private` keeps it owner-only for the whole write, which `open()` then `chmod`
 does not. POSIX only: Windows has no mode bits, so `private` buys nothing there
 and `test_durability.py` says so instead of asserting a "600" that cannot
-exist.
+exist. A file it is about to replace that does not read as JSON is kept beside
+it as `*.unreadable`: read as empty, it was written over, and a comma too many
+cost every saved key.
 
 **5.6b A tool result is trimmed only as much as the budget forces, and from the
 middle.** Two separate bugs lived here.
@@ -265,10 +269,16 @@ And it kept only the front, which for a traceback means keeping "Traceback
 that says what went wrong. Both ends are kept now; the front still matters for
 the results that are not errors.
 
-`manage_context` runs once per turn, not inside the tool loop, so neither bug
-touched a result the model had just asked for - they shredded what it had read
-*earlier*. Deepthink is where that hurts, because each of its six stages is
-another `manage_context` over the same conversation.
+`manage_context` runs once per turn, before it, so neither bug touched a result
+the model had just asked for - they shredded what it had read *earlier*.
+Deepthink is where that hurts, because each of its six stages is another
+`manage_context` over the same conversation.
+
+Once per turn was not enough on its own: a turn that reads file after file
+outgrows the window by itself, and Ollama then drops the oldest messages, the
+request among them. `fit_turn` runs inside the tool loop, before each further
+request. It cuts what the last reply asked for only when cutting everything
+older was not enough, and summarises the middle when that was not either.
 
 **5.7a State that is about the person goes in `paths.home()`; state that is
 about a project stays with the project.** Sessions, memory, input history and
