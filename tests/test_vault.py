@@ -290,6 +290,17 @@ try:
               KEY not in json.dumps(talk) and "{{env:PAYMENT_KEY}}" in json.dumps(talk))
         asyncio.run(providers.complete([{"role": "user", "content": f"title this: {KEY}"}], 10))
         check("nor a one-off request", KEY not in Scripted.sent[-1])
+        with open(".env", "a", encoding="utf-8") as handle:
+            handle.write("SERVICE=payments\nDB_USER=postgres\nAPP_PASSWORD=correcthorse\n"
+                         "WEBHOOK=whk_9f8e7d6c5b4a\n")
+        vault.forget_walk()
+        said = [{"role": "user", "content": "rename the payments module, it uses postgres"},
+                {"role": "user", "content": "log in with correcthorse and whk_9f8e7d6c5b4a"}]
+        vault.hide_in(said)
+        check("an ordinary word that a .env also holds stays a word in what the person says",
+              said[0]["content"] == "rename the payments module, it uses postgres", said[0]["content"])
+        check("a value named a secret, or that looks like one, does not",
+              said[1]["content"] == "log in with {{env:APP_PASSWORD}} and {{env:WEBHOOK}}", said[1]["content"])
         check("nor what an Attacca agent is told first",
               KEY not in attacca._preamble(types.SimpleNamespace(address="x")))
     finally:

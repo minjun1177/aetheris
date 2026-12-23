@@ -249,6 +249,12 @@ The way out is to take the value out of `.env` rather than to loosen the rule:
 it is not a secret, so it does not belong in the file the harness treats as
 secret. `APP_ENV=development` and a port number are already left alone by (3).
 
+What you type, and the instructions a conversation starts with, are gone over
+too before they are sent, but there an ordinary word under an ordinary name
+stays: with `SERVICE=payments` you can still ask to "rename the payments
+module". A value whose name says it is a secret, or that does not look like a
+word, is hidden there as well.
+
 **A file is never how it gets out, or how it is lost.** A placeholder is
 expanded into what *runs* and never into what is *saved*, so writing
 `{{env:KEY}}` to a file and reading it back gives the model the placeholder

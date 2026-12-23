@@ -712,7 +712,14 @@ def _url_password(value: str) -> str:
     return password if _worth_hiding(password) else ""
 
 
-_needle_cache: dict = {"key": None, "needles": [], "pattern": None, "lookup": {}}
+def _ordinary(name: str, value: str) -> bool:
+    """A word or two under a name that says nothing of a secret: `SERVICE=payments`."""
+    word = r"([a-z]{1,15}|[A-Z][a-z]{1,14}|[A-Z]{1,15})"
+    return (not _SECRET_NAME.search(name) and not re.search(r"KEY|PASS|PWD|SALT|PIN|SEED|CODE", name, re.I)
+            and bool(re.fullmatch(rf"{word}([._-]{word}){{0,2}}", value)))
+
+
+_needle_cache: dict = {"key": None, "needles": [], "pattern": None, "lookup": {}, "telling": None}
 
 
 def _needles() -> list:
@@ -721,31 +728,39 @@ def _needles() -> list:
     key = (tuple(env), tuple(creds), int(_cfg("SECRET_MIN_LENGTH")))
     if _needle_cache["key"] != key:
         fillable = known()
-        needles = []
+        needles, telling = [], set()        # `telling`: all but the ordinary words
         for name, value in env:
             # The nearest value of a name is its placeholder; another file's
             # value of the same name is hidden as well, under a label.
             replacement = (PLACEHOLDER % name if fillable.get(name) == value
                            else OWN % (f"{name} (another .env)" if name in fillable else name))
             needles += [(form, replacement, name) for form in _variants(value)]
+            if not _ordinary(name, value):
+                telling.update(_variants(value))
             password = _url_password(value)
             if password:
                 # Printed decoded by whatever connects with it. Not as the
                 # placeholder: filled back in there, it would be the whole URL.
                 needles += [(form, OWN % f"{name} password", name) for form in _variants(password)]
+                telling.update(_variants(password))
         for label, value in creds:
             needles += [(form, OWN % label, label) for form in _variants(value)]
+            telling.update(_variants(value))
         needles.sort(key=lambda needle: -len(needle[0]))
         lookup = {}
         for text, replacement, _ in needles:
             lookup.setdefault(text, replacement)
         pattern = re.compile("|".join(re.escape(text) for text in lookup)) if lookup else None
-        _needle_cache.update(key=key, needles=needles, pattern=pattern, lookup=lookup)
+        apart = [re.escape(text) for text in lookup if text in telling]
+        _needle_cache.update(key=key, needles=needles, pattern=pattern, lookup=lookup,
+                             telling=re.compile("|".join(apart)) if apart else None)
     return _needle_cache["needles"]
 
 
-def redact(text):
+def redact(text, words: bool = True):
     """Replace every known secret in `text`, in any form it is known in.
+
+    `words` False leaves an ordinary word that a `.env` also holds (`_ordinary`).
 
     A `.env` value becomes the placeholder for its name; a credential file's
     becomes `[hidden: <file> <key>]`. Longest first, so a value that contains
@@ -760,7 +775,7 @@ def redact(text):
         return text
     text = hide_own(text)
     _needles()
-    pattern, lookup = _needle_cache["pattern"], _needle_cache["lookup"]
+    pattern, lookup = _needle_cache["pattern" if words else "telling"], _needle_cache["lookup"]
     if pattern is None:
         return text
     return pattern.sub(lambda match: lookup[match.group(0)], text)
@@ -776,6 +791,7 @@ def hide_in(messages: list) -> None:
     else is put into a conversation - an instructions file that imports `.env`,
     a failed test's output with its locals, a diff to review - and each of them
     was once a way past. In place, so the session file does not keep it either.
+    What the person typed is in here too, so an ordinary word in it stays one.
     """
     hidden = {**environment_secrets(), **own()}
     _needles()
@@ -787,7 +803,7 @@ def hide_in(messages: list) -> None:
     for message in messages:
         content = message.get("content") if isinstance(message, dict) else None
         if isinstance(content, str) and hash(content) not in seen:
-            redacted = redact(content)
+            redacted = redact(content, words=False)
             if redacted != content:
                 message["content"] = redacted
             seen.add(hash(redacted))
