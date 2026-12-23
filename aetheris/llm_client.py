@@ -1311,6 +1311,8 @@ async def chat_turn(messages: list[dict]) -> str:
             stopped_at_limit = True
             return _last_said(messages, began) or f"[Stopped after {MAX_REQUESTS} turns.]"
         requests_made += 1
+        if call_count and not config.SUBAGENT_DEPTH:
+            began = await context.fit_turn(messages, began)
         native_calls: list = []
         use_native = native_enabled()
         # The checklist's open items ride on what is sent, not on what is kept.

@@ -142,6 +142,7 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
     from aetheris.llm_client import (stream_reply, parse_tool_calls, strip_thinking,
                             native_tools, native_enabled, _from_native,
                             _render_call, NATIVE_ERROR)
+    from aetheris.context import trim_to_fit
     from aetheris.tools import dispatch_tool
     from aetheris.tui import _fmt_tool_result
 
@@ -165,6 +166,8 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
             return ((last.strip() + "\n\n") if last.strip() else "") + \
                 "[The sub-agent was stopped before it finished.]"
         calls: list = []
+        if turn:
+            trim_to_fit(messages)
         reply = await stream_reply(messages, tools=schemas,
                                    calls_out=calls if use_native else None)
         last = reply if config.STORE_THINKING else strip_thinking(reply)

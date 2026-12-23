@@ -386,6 +386,60 @@ def _sync_loaded_mcp_servers(messages: list[dict]) -> None:
     config.LOADED_MCP_SERVERS[:] = mcp_client.loaded_in(messages)
 
 
+def trim_to_fit(messages: list[dict]) -> bool:
+    """Cut tool results until a turn still going on fits the window. True when it does.
+
+    What the last reply asked for is what the model is about to read, so it is
+    the last to give way; results read earlier in the turn go first.
+    """
+    budget = _get_ctx_budget()
+    if _estimate_tokens(messages) <= budget:
+        return True
+    newest = _newest_reply(messages)
+    earlier, latest = messages[:newest], messages[newest:]
+    tries = [(ceiling, None) for ceiling in (*_TRIM_STEPS, 1000)]
+    tries += [(1000, ceiling) for ceiling in _TRIM_STEPS]
+    for older, last in tries:
+        cut = _trim_tool_results(earlier, older) + (
+            latest if last is None else _trim_tool_results(latest, last))
+        if _estimate_tokens(cut) <= budget:
+            break
+    messages[:] = cut
+    return _estimate_tokens(cut) <= budget
+
+
+def _newest_reply(messages: list[dict]) -> int:
+    """Where the model's last reply is: it and what it brought back follow."""
+    return next((at for at in range(len(messages) - 1, 0, -1)
+                 if messages[at].get("role") == "assistant"), len(messages))
+
+
+async def fit_turn(messages: list[dict], began: int) -> int:
+    """Keep a turn inside the window between its own requests; where it begins now.
+
+    `manage_context` runs once, before a turn. One that reads file after file
+    outgrew the window by itself, and a local server then drops the oldest
+    messages to make it fit - the request being worked on among the first.
+    """
+    if trim_to_fit(messages):
+        return began
+    if _estimate_tokens(messages[:1]) >= _get_ctx_budget():
+        return began                    # said once already, by `_manage_context`
+    newest = _newest_reply(messages)
+    if newest <= began:
+        return began                    # nothing between the request and its last step
+    print(f"\n  {S.WARN}⚠ Context limit approaching. Compressing…{S.R}")
+    # Shares the system message, which is where the summary goes.
+    if not await _compress_context(messages[:newest]):
+        return began
+    messages[:] = [messages[0], messages[began - 1], *messages[newest:]]
+    trim_to_fit(messages)
+    _sync_loaded_skills(messages)
+    _sync_loaded_mcp_servers(messages)
+    print(f"  {S.OK}✓ Context compressed.{S.R}\n")
+    return 2
+
+
 async def manage_context(messages: list[dict]) -> None:
     await _manage_context(messages)
     _sync_loaded_skills(messages)

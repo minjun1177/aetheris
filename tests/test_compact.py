@@ -123,6 +123,111 @@ check("the focus is what was typed after it", "keep the API names" in asked[-1])
 check("and it says what it did", "Compacted" in out.getvalue(), out.getvalue()[-200:])
 check("the summary is in place", "FROM-THE-COMMAND" in chat.messages[0]["content"])
 
+print("\n--- a long turn is kept inside the window between its own requests ---")
+import tempfile
+from aetheris import channel, llm_client, subagent, tools
+
+TASK = "Read every file, then tell me the release date in the first one."
+
+
+class Reader(providers.Provider):
+    """Reads `count` files, one a request, then answers. Keeps what it was sent.
+    The summary is `fake_complete`'s, above."""
+    name, label, needs_key = "reader", "Reader", False
+
+    def __init__(self, count):
+        super().__init__({"model": "reader-1"})
+        self.left, self.sent = count, []
+
+    def ready(self, ask=True):
+        return ""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        self.sent.append([dict(m) for m in messages])
+        if self.left:
+            self.left -= 1
+            yield {"text": '<tool_call>{"name": "read_file", "arguments": {"filepath": "big%d.txt"}}'
+                           '</tool_call>' % self.left}
+        else:
+            yield {"text": "The date is 2026-12-24."}
+        yield {"done": True}
+
+
+was = (providers._active, config.NUM_CTX, os.getcwd(), context._correction, config.MAX_TOOL_CALLS,
+       config.CHANNEL_ENABLED, config.LINT_ON_EDIT)
+os.chdir(tempfile.mkdtemp(prefix="compact-turn-"))
+for number in range(12):
+    with open(f"big{number}.txt", "w", encoding="utf-8") as handle:
+        handle.write("".join(f"line {n} of file {number}, nothing of interest here\n" for n in range(900)))
+
+
+def size(messages):
+    return int(sum(len(m["content"]) for m in messages) / 4)
+
+
+def long_turn(count, window, summary="SUMMARY: the date is 2026-12-24."):
+    config.NUM_CTX, config.MAX_TOOL_CALLS, config.CHANNEL_ENABLED = window, 0, False
+    context._correction = None
+    asked.clear()
+    reply["text"] = summary
+    reader = providers._active = Reader(count)
+    talk = [{"role": "system", "content": "You are a harness."},
+            {"role": "user", "content": "an earlier question"},
+            {"role": "assistant", "content": "an earlier answer"},
+            {"role": "user", "content": TASK}]
+    with contextlib.redirect_stdout(io.StringIO()):
+        said = asyncio.run(llm_client.chat_turn(talk))
+    return reader, talk, said
+
+
+try:
+    reader, talk, said = long_turn(8, 32768)
+    biggest = max(size(sent) for sent in reader.sent)
+    check("every request fits the window", biggest <= 32768 * 0.85, f"{[size(s) for s in reader.sent]}")
+    check("the request itself is in every one of them",
+          all(any(m["content"] == TASK for m in sent) for sent in reader.sent))
+    check("the newest result is whole while older ones can give way",
+          "line 899 of file 0," in reader.sent[-1][-1]["content"]
+          and "omitted from the middle" not in reader.sent[-1][-1]["content"])
+    check("nothing is summarised while cutting is enough", not asked)
+    check("and the turn ends with its answer", said == "The date is 2026-12-24.", said)
+
+    reader, talk, said = long_turn(12, 8192)
+    check("a small window: every request still fits", max(size(s) for s in reader.sent) <= 8192 * 0.85,
+          f"{[size(s) for s in reader.sent]}")
+    check("and still holds the request", all(any(m["content"] == TASK for m in s) for s in reader.sent))
+
+    # Many small results: nothing to cut out of them, so the middle is summed up.
+    for number in range(34):
+        with open(f"big{number}.txt", "w", encoding="utf-8") as handle:
+            handle.write(f"file {number}: " + "word " * 170)
+    reader, talk, said = long_turn(34, 8192)
+    check("when cutting is not enough the earlier part is summarised", bool(asked),
+          f"{[size(s) for s in reader.sent]}")
+    check("the request and the newest result outlive that",
+          all(any(m["content"] == TASK for m in s) for s in reader.sent)
+          and "file 0:" in reader.sent[-1][-1]["content"])
+    check("and the summary is in front of the model", "2026-12-24" in reader.sent[-1][0]["content"])
+    check("every request fits", max(size(s) for s in reader.sent) <= 8192 * 0.85,
+          f"{[size(s) for s in reader.sent]}")
+    reader, talk, said = long_turn(34, 8192, summary="")
+    check("a summary that fails does not end the turn", said == "The date is 2026-12-24.", said)
+
+    for number in range(12):
+        with open(f"big{number}.txt", "w", encoding="utf-8") as handle:
+            handle.write("".join(f"line {n} of file {number}\n" for n in range(1500)))
+    config.NUM_CTX, context._correction = 32768, None
+    reader = providers._active = Reader(8)
+    with contextlib.redirect_stdout(io.StringIO()):
+        said = asyncio.run(subagent._work(TASK, "", 1))
+    check("a sub-agent's own turns are kept inside it too",
+          max(size(s) for s in reader.sent) <= 32768 * 0.85 and TASK in reader.sent[-1][1]["content"],
+          f"{[size(s) for s in reader.sent]}")
+finally:
+    (providers._active, config.NUM_CTX, _, context._correction, config.MAX_TOOL_CALLS,
+     config.CHANNEL_ENABLED, config.LINT_ON_EDIT) = was
+    os.chdir(was[2])
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
