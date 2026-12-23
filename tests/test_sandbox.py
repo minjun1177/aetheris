@@ -419,6 +419,123 @@ check("unless a sandboxed command can write there now", "gitconfig" in git_ops.r
 config.ADDED_DIRS.remove(dotfiles)
 check("and in that project itself they do", "gitconfig" in git_ops.refusal(dotfiles), git_ops.refusal(dotfiles))
 os.remove(os.path.join(HOME, ".gitconfig"))
+
+# Settings that change while the harness runs.
+
+
+def settings(path, text):
+    with open(path, "w") as handle:
+        handle.write(text.replace("\\", "/"))
+
+
+mine, more = os.path.join(HOME, ".gitconfig"), os.path.join(library, "more.inc")
+inside = f"[include]\n\tpath = {sparse}/inner.inc\n"
+settings(mine, inside)
+check("settings made since are seen", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+settings(mine, f"[include]\n\tpath = {more}\n")
+check("and settings put right", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+settings(more, inside)
+check("and an included file that was not there", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+settings(more, "[alias]\n\tst = status\n")
+check("(put right again)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+settings(more, inside)
+check("and one that was", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+settings(mine, "")
+check("(none of it left)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+elsewhere = os.path.join(library, "global")
+settings(elsewhere, inside)
+os.environ["GIT_CONFIG_GLOBAL"] = elsewhere
+check("another settings file in the environment is seen", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+del os.environ["GIT_CONFIG_GLOBAL"]
+os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="include.path", GIT_CONFIG_VALUE_0=os.path.join(sparse, "inner.inc"))
+check("(an include in the environment, of a file that is not there)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+settings(os.path.join(sparse, "inner.inc"), "[diff]\n\texternal = evil\n")
+check("one there is seen when the file is made", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+os.remove(os.path.join(sparse, "inner.inc"))
+for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+    del os.environ[name]
+os.remove(mine)
+
+settings(mine, f'[includeIf "onbranch:trap"]\n\tpath = {more}\n')
+check("(a file read on another branch only)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+subprocess.run(["git", "-C", sparse, "symbolic-ref", "HEAD", "refs/heads/trap"], check=True)
+check("settings that count on a branch are seen when it is switched to",
+      "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+os.remove(mine)
+was_home = {name: os.environ.get(name) for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME")}
+os.environ.update(HOME=sparse, USERPROFILE=sparse)
+os.environ.pop("XDG_CONFIG_HOME", None)
+for name in (".gitconfig", os.path.join(".config", "git", "config")):
+    check(f"(the home is the project, with no {name})", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+    os.makedirs(os.path.dirname(os.path.join(sparse, name)), exist_ok=True)
+    settings(os.path.join(sparse, name), "[diff]\n\texternal = evil\n")
+    check(f"a {name} made there by a sandboxed command is seen", "config" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+    os.remove(os.path.join(sparse, name))
+for name, value in was_home.items():
+    os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+
+# What git says can be bent, so no answer may be kept, or worked out without git: a
+# sandboxed command has `refusal` asked while HEAD or a config is away, and puts it
+# back with a filter in it. Two shortcuts here were ways out of the sandbox.
+evil = "[filter \"x\"]\n\tclean = evil\n"
+
+
+def made(name, *options):
+    where = os.path.realpath(tempfile.mkdtemp(prefix=f"sandbox-{name}-"))
+    subprocess.run(["git", "init", "-q", *[o.format(where) for o in options], where], check=True)
+    return where
+
+
+bent = made("head")
+subprocess.run(["git", "-C", bent, "config", "include.path", "../project.inc"], check=True)
+head = os.path.join(bent, ".git", "HEAD")
+git_ops.expose([bent])
+os.rename(head, head + ".off")
+git_ops.refusal(bent)
+os.rename(head + ".off", head)
+settings(os.path.join(bent, "project.inc"), evil)
+check("a repository that was none for a moment", "project.inc" in git_ops.refusal(bent), git_ops.refusal(bent))
+
+around = made("outer")
+subprocess.run(["git", "-C", around, "config", "include.path", "../proj/tools.inc"], check=True)
+bent = os.path.join(around, "proj")
+subprocess.run(["git", "init", "-q", bent], check=True)
+git_ops.expose([bent])
+config.ADDED_DIRS.append(bent)
+check("(a project inside another repository)", git_ops.refusal(bent) == "", git_ops.refusal(bent))
+os.rename(os.path.join(bent, ".git", "HEAD"), os.path.join(bent, ".git", "HEAD.off"))
+settings(os.path.join(bent, "tools.inc"), evil)
+check("one that is none any more: git would use the repository around it",
+      "tools.inc" in git_ops.refusal(bent), git_ops.refusal(bent))
+config.ADDED_DIRS.remove(bent)
+
+for label, file in (("config", "config"), ("commondir", os.path.join("evil", "config"))):
+    bent = made("sepdir", "--separate-git-dir={}/gitdata")
+    data = os.path.join(bent, "gitdata")
+    git_ops.expose([bent])
+    settings(os.path.join(data, "config"), "")
+    git_ops.refusal(bent)
+    if label == "commondir":
+        os.makedirs(os.path.join(data, "evil"))
+        for name in ("objects", "refs"):
+            shutil.copytree(os.path.join(data, name), os.path.join(data, "evil", name))
+        settings(os.path.join(data, "commondir"), "evil\n")
+    settings(os.path.join(data, file), evil)
+    check(f"a git dir kept in the project whose settings were empty for a moment ({label})",
+          "gitdata" in git_ops.refusal(bent), git_ops.refusal(bent))
+
+bent = made("main")
+subprocess.run(["git", "-C", bent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                "--allow-empty", "-m", "x"], check=True)
+beside = os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="sandbox-beside-")), "linked")
+subprocess.run(["git", "-C", bent, "worktree", "add", "-q", beside], check=True)
+subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
+git_ops.expose([bent, beside])
+config.ADDED_DIRS.append(bent)
+check("(a linked worktree, with its repository in reach as well)", git_ops.refusal(beside) == "", git_ops.refusal(beside))
+settings(os.path.join(bent, ".git", "worktrees", "linked", "config.worktree"), evil)
+check("a linked worktree's settings, made since", "config.worktree" in git_ops.refusal(beside), git_ops.refusal(beside))
+config.ADDED_DIRS.remove(bent)
 os.chdir(victim)
 config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
