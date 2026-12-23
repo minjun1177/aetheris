@@ -85,8 +85,8 @@ def protected_paths(writable) -> list:
     or a fresh `.git` with a config of its own could take its place. A
     worktree's `commondir` names where its config lives, so it is `"ro"`; a
     top-level `.git` has none, and `git_ops` refuses one that has.
-    shortcut: a submodule's config under `.git/modules` stays writable; guard it
-    too if the harness ever runs git inside one.
+    A repository further down, a submodule among them, keeps a config the sandbox
+    can write; `git_ops.refusal` keeps the harness's git out of those instead.
     """
     found = []
     for directory in writable:

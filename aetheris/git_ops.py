@@ -24,6 +24,7 @@ than any binding for it.
 """
 
 import os
+import re
 import subprocess
 import time
 
@@ -62,6 +63,46 @@ UNKNOWN_GIT = ("{git} was not there when sandboxed commands were first allowed t
                "use it. If you made it yourself, delete {ledger} and start aetheris again.")
 
 
+NESTED = ("{git} is a repository inside this project ({place}), and a sandboxed command can "
+          "write its config, which names programs git runs, outside the sandbox. With the "
+          "sandbox on, the harness's own git does not use it; a change there is undone from a "
+          "copy instead. To use it, start aetheris in that folder - if it was opened together "
+          "with {place} before, delete {ledger} first.")
+
+INCLUDES = ("{config} includes {path}, a file of this project that a sandboxed command can write - "
+            "and git runs what a config names, outside the sandbox. With the sandbox on, the "
+            "harness's own git does not run here. Move the file out of the project, or take the "
+            "include out.")
+
+
+def _included_here(dot: str, places) -> tuple:
+    """(config, file) for a file in one of `places` that the repository's config
+    includes, or ("", ""). The config itself is read-only in the sandbox."""
+    config = os.path.join(dot, "config")
+    try:
+        if os.path.isfile(dot):             # a linked worktree: its config is the main one's
+            with open(dot, encoding="utf-8", errors="replace") as handle:
+                private = os.path.join(os.path.dirname(dot),
+                                       handle.read().partition("gitdir:")[2].strip())
+            config = os.path.join(private, "..", "..", "config")
+        with open(config, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return "", ""
+    including = False
+    for line in text.splitlines():
+        section = re.match(r"\s*\[\s*(\w+)", line)
+        if section:
+            including = section[1].lower() in ("include", "includeif")
+        named = re.search(r"\bpath\s*=\s*(.+)", line, re.IGNORECASE)
+        if including and named:
+            path = os.path.expanduser(named[1].split(" #")[0].strip().strip('"'))
+            path = _resolved(os.path.join(os.path.dirname(config), path))
+            if any(_is_within(path, place) for place in places):
+                return os.path.realpath(config), path
+    return "", ""
+
+
 def _governing(cwd: str = None) -> str:
     """The `.git` (dir or worktree pointer file) git would use for `cwd`, or ""."""
     here = os.path.realpath(cwd or os.getcwd())
@@ -98,10 +139,13 @@ def refusal(cwd: str = None) -> str:
                 "command made. Delete it and start aetheris again.")
     for place, entry in ledger.items():
         if _is_within(where, place):
-            if _identity(dot) in [list(i) for i in entry.get("git", [])]:
-                return ""
-            return UNKNOWN_GIT.format(git=dot, place=place, ledger=_ledger_file())
-    return ""
+            if _identity(dot) not in [list(i) for i in entry.get("git", [])]:
+                return UNKNOWN_GIT.format(git=dot, place=place, ledger=_ledger_file())
+            if where != place:
+                return NESTED.format(git=dot, place=place, ledger=_ledger_file())
+            break
+    config, path = _included_here(dot, ledger)
+    return INCLUDES.format(config=config, path=path) if path else ""
 
 
 def redirected(cwd: str = None) -> bool:

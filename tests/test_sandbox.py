@@ -300,8 +300,45 @@ subprocess.run(["git", "init", "-q", kept], check=True)
 os.makedirs(os.path.join(kept, "vendor", "lib"))
 subprocess.run(["git", "init", "-q", os.path.join(kept, "vendor", "lib")], check=True)
 git_ops.expose([kept])
-check("repositories there before - top level and nested - are still used",
-      not git_ops.redirected(kept) and not git_ops.redirected(os.path.join(kept, "vendor", "lib")))
+check("the repository there before is still used", not git_ops.redirected(kept), git_ops.refusal(kept))
+# Its own config is kept read-only in the sandbox; one further down is not.
+check("one nested in it is not: a sandboxed command can write its config",
+      "inside this project" in git_ops.refusal(os.path.join(kept, "vendor", "lib")),
+      git_ops.refusal(os.path.join(kept, "vendor", "lib")))
+
+victim = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-nested-"))
+library = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-library-"))
+for place in (library, victim):
+    subprocess.run(["git", "init", "-q", place], check=True)
+    with open(os.path.join(place, "a.txt"), "w") as handle:
+        handle.write("1\n")
+    subprocess.run(["git", "-C", place, "add", "-A"], check=True)
+    subprocess.run(["git", "-C", place, "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "x"], check=True)
+subprocess.run(["git", "-C", victim, "-c", "protocol.file.allow=always", "submodule", "--quiet",
+                "add", library, "lib"], check=True)
+for key, value in (("user.name", "t"), ("user.email", "t@t")):
+    subprocess.run(["git", "-C", victim, "config", key, value], check=True)
+git_ops.expose([victim])
+subprocess.run(["git", "-C", os.path.join(victim, "lib"), "config", "filter.x.clean",
+                f"{sys.executable} -c \"open(r'{escaped}', 'w')\"; cat"], check=True)
+with open(os.path.join(victim, "lib", ".gitattributes"), "w") as handle:
+    handle.write("*.txt filter=x\n")
+git_ops._repo_root_cache.clear()
+os.chdir(victim)
+was = config.AUTO_ALLOW, config.GIT_AUTO_COMMIT
+config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = True, True
+tools.dispatch_tool("write_file", {"filepath": "lib/a.txt", "content": "2\n"})
+check("a write in a submodule does not run what its config names", not os.path.exists(escaped))
+tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "2\n"})
+check("while one in the project itself is committed as ever",
+      git_ops.last_ai_commit()[1] == "ai(write_file): a.txt", str(git_ops.last_ai_commit()))
+subprocess.run(["git", "-C", victim, "config", "include.path", "../.gitconfig"], check=True)
+check("a config that includes a file of the project is refused: the sandbox can write that",
+      ".gitconfig" in git_ops.refusal(victim), git_ops.refusal(victim))
+subprocess.run(["git", "-C", victim, "config", "include.path", os.path.join(library, "elsewhere")], check=True)
+check("one that includes a file from elsewhere is not", not git_ops.redirected(victim), git_ops.refusal(victim))
+config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
 subprocess.run(["git", "init", "-q", kept], check=True)
 check("one swapped in for it (Windows does not pin .git) is not", git_ops.redirected(kept))

@@ -229,6 +229,13 @@ This also covers Windows, where `.git` itself is not pinned and could be
 swapped. **If you `git init` such a directory yourself** after the sandbox has
 run there, delete `sandbox-git.json` and start aetheris again.
 
+Only the project's own `.git` is read-only in there. A repository further down -
+a submodule, a nested clone - keeps a config that a sandboxed command can write,
+so with the sandbox on the harness's git does not run in one: a change there is
+not committed, and `/undo` takes it back from a copy. The same goes for a
+repository whose config has an `include` of a file inside the project. To have
+such a repository committed to, start aetheris in its own folder.
+
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case
 you are in.
