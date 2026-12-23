@@ -874,18 +874,19 @@ def _server_rows(spec: dict) -> list:
     """What an MCP server's entry says besides its command: how it is started,
     and what it may do unasked. Left out of the question, a yes covered it too."""
     rows = []
+    # A row for each: a long row is cut in the middle, and that is where the one
+    # that matters would be put.
     for key, joiner in (("env", "="), ("headers", ": ")):
         table = spec.get(key)
-        if isinstance(table, dict) and table:
-            rows.append((key, _masked("  ".join(f"{name}{joiner}{value}"
-                                                for name, value in table.items()))))
+        rows += [(key, _masked(f"{name}{joiner}{value}"))
+                 for name, value in (table.items() if isinstance(table, dict) else ())]
     if spec.get("cwd"):
         rows.append(("cwd", str(spec["cwd"])))
     if spec.get("trust") is True:
         rows.append(("trust", "every tool of it runs without asking"))
     unasked = spec.get("autoApprove") or spec.get("auto_approve")
-    if isinstance(unasked, list) and unasked:
-        rows.append(("autoApprove", f"{', '.join(map(str, unasked))} - run without asking"))
+    rows += [("autoApprove", f"{name} - runs without asking")
+             for name in (unasked if isinstance(unasked, list) else ())]
     return rows
 
 
