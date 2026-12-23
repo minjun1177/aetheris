@@ -418,6 +418,36 @@ try:
 finally:
     del os.environ["GH_TOKEN"]
 
+print("\n--- an @name in a job's output is not a mention ---")
+with open("pulled.txt", "w", encoding="utf-8") as f:
+    f.write("what is in the file")
+background._jobs.clear()
+tools.safe_run_cmd(py("print('see @pulled.txt')"), "", "true")
+background.jobs()[-1].wait(10)
+woken = FakeSession("")
+quietly(app._maybe_task_turn, woken)
+
+
+async def typed(line):
+    """`line`, as it comes out of the prompt it was put into."""
+    async def closed(*_):
+        return line
+    was, app._prompt = app._prompt, closed
+    try:
+        return await app._typed_or_remote(None, "> ")
+    finally:
+        app._prompt = was
+
+
+line = config.safe_text(asyncio.run(typed(woken.app.result)))
+(sent, _), _ = quietly(app._attach_mentions, line)
+check("the job's ending is passed on as it is", "see @pulled.txt" in sent
+      and "what is in the file" not in sent, sent)
+line = config.safe_text(asyncio.run(typed("see @pulled.txt")))
+(sent, _), _ = quietly(app._attach_mentions, line)
+check("while the same words typed bring the file", "what is in the file" in sent, sent)
+os.remove("pulled.txt")
+
 print("\n--- a long call may move to the background: where, and with room ---")
 import threading   # noqa: E402
 check("the settings exist with their defaults",

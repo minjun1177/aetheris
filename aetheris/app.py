@@ -685,6 +685,8 @@ def _attach_mentions(text: str) -> tuple[str, list]:
     message and the image paths to hang on it - an image is not turned into
     text, so it travels beside the sentence rather than inside it.
     """
+    if isinstance(text, _JobNote):
+        return text, []
     expanded, notes, pictures = mentions.expand(text)
     for path, attached, detail in notes:
         if attached:
@@ -2522,6 +2524,11 @@ async def _watch_channel(session_pt=None) -> None:
             return              # never let the watcher be the reason a prompt dies
 
 
+class _JobNote(str):
+    """The line that passes a background job's ending on: nobody typed it, so an
+    `@name` in the job's output names no file to attach."""
+
+
 def _due_line() -> str:
     """The line a task would type into the prompt now, or "".
 
@@ -2541,7 +2548,8 @@ def _due_line() -> str:
             ids = ", ".join(job.id for job in ended)
             _print_above(f"  {S.INFO}◆ background job {ids} ended; passing it to "
                          f"the model{S.R}")
-            return background.note(ended)
+            # Made safe here: the main loop would hand back a plain `str` for it.
+            return _JobNote(config.safe_text(background.note(ended)))
     task = scheduler.due()
     if task is None:
         return ""
@@ -3322,6 +3330,8 @@ async def _typed_or_remote(session_pt, message) -> str:
         if isinstance(line, promptkeys.Expand):
             _kept_typing = str(line)
             return EXPANDED
+        if isinstance(line, _JobNote):
+            return line
         # What was pasted goes as it was; the box only showed its size.
         return promptkeys.expand_pastes(line).strip()
 
