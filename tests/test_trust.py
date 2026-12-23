@@ -417,6 +417,15 @@ short = re.sub(r"\033\[[0-9;]*m", "", app._trust_row("file", "/a/.mcp.json"))
 check("a short one as it is", short == "  file: /a/.mcp.json", short)
 config.tw = _wide
 
+print("--- a byte order mark in the record of answers ---")
+trust.remember_plugin("plugin:marked@1", False)
+with open(trust.trust_file(), encoding="utf-8") as handle:
+    record = handle.read()
+with open(trust.trust_file(), "w", encoding="utf-8-sig") as handle:
+    handle.write(record)
+trust.remember_plugin("plugin:other@1", True)
+check("costs none of them", trust.plugin_decision("plugin:marked@1") is False, str(trust.plugin_decisions()))
+
 print("--- the question shows everything a yes would let through ---")
 with tempfile.TemporaryDirectory() as cloned:
     rules = os.path.join(cloned, ".permissions.json")

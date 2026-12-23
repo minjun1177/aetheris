@@ -58,7 +58,7 @@ def fingerprint(path: str) -> str:
 def _load() -> dict:
     import json
     try:
-        with open(trust_file(), "r", encoding="utf-8") as handle:
+        with open(trust_file(), "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except (OSError, ValueError):
         return {}
@@ -121,7 +121,7 @@ def remember(path: str, trusted: bool) -> str:
 def _plugins() -> dict:
     import json
     try:
-        with open(trust_file(), "r", encoding="utf-8") as handle:
+        with open(trust_file(), "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except (OSError, ValueError):
         return {}
