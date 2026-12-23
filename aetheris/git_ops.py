@@ -296,7 +296,10 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         why = refusal(cwd)
         if why:
             return subprocess.CompletedProcess(("git",) + arguments, 128, "", why)
-        return subprocess.run(("git", "-c", "core.quotePath=false") + _sealed() + arguments,
+        # `pages/[id].js` is a file, not a pattern. `check-ignore` takes names
+        # as they are, and refuses the option.
+        literal = () if arguments[0] == "check-ignore" else ("--literal-pathspecs",)
+        return subprocess.run(("git", "-c", "core.quotePath=false") + literal + _sealed() + arguments,
                               cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace",
                               timeout=GIT_TIMEOUT, env=_environment())
@@ -312,7 +315,7 @@ def _git_bytes(*arguments, cwd: str = None) -> bytes | None:
     if redirected(cwd):
         return None
     try:
-        done = subprocess.run(("git",) + _sealed() + arguments, cwd=cwd, capture_output=True,
+        done = subprocess.run(("git", "--literal-pathspecs") + _sealed() + arguments, cwd=cwd, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT,
                               env=_environment())
     except (OSError, ValueError, subprocess.TimeoutExpired):

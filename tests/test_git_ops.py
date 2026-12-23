@@ -542,6 +542,24 @@ check("a file next to it is written, and nothing is staged that git would not co
       and git("diff", "--cached", "--name-only", "--diff-filter=M", cwd=merging).stdout == "",
       git("status", "--porcelain", cwd=merging).stdout)
 
+print("\n--- a name with [ ] is a name, not a pattern ---")
+routes = new_repo()
+os.chdir(routes)
+git_ops._repo_root_cache.clear()
+os.makedirs("pages")
+write(routes, "pages/[id].js", "1\n")
+write(routes, "pages/i.js", "1\n")
+git("add", "-A", cwd=routes)
+git("commit", "-q", "-m", "pages", cwd=routes)
+write(routes, "pages/i.js", "1\nmine\n")
+tools.dispatch_tool("write_file", {"filepath": "pages/[id].js", "content": "2\n"})
+held = git("show", "--name-only", "--format=", cwd=routes).stdout.split()
+check("the AI commit holds that file, not the ones the pattern would match",
+      held == ["pages/[id].js"], str(held))
+ok, message = git_ops.undo_last()
+check("and /undo takes it back, leaving the other as it was",
+      ok and read(routes, "pages/[id].js") == "1\n" and read(routes, "pages/i.js") == "1\nmine\n", message)
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:
