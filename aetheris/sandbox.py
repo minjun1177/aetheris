@@ -288,9 +288,12 @@ def wrap(command, writable=None) -> tuple:
     directories = writable_dirs(writable or ())
     place = scratch()
     protected = protected_paths(directories)
-    protected += [("mask", path) for path in local_sockets(directories + [place])]
     from aetheris import git_ops
     git_ops.expose(directories)         # before the command can add a .git of its own
+    # Last, and looked at once more: bwrap cannot mask a socket whose owner has
+    # removed it since, and would run nothing. shortcut: one that goes in the few
+    # ms until bwrap mounts still does that; start it again on that error if seen.
+    protected += [("mask", path) for path in local_sockets(directories + [place]) if os.path.exists(path)]
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
                          # a pin is left out: a Medium .git would take git's own writes there away

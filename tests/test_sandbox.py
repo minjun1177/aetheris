@@ -438,6 +438,13 @@ else:
         del os.environ["SSH_AUTH_SOCK"]
         agent.close()
 
+        # Another program's socket can go between being listed and being masked.
+        real_sockets, gone = sandbox.local_sockets, f"/run/gone-{os.getpid()}.sock"
+        sandbox.local_sockets = lambda writable=(): real_sockets(writable) + [gone]
+        result = tools.safe_run_cmd("echo still-runs")
+        sandbox.local_sockets = real_sockets
+        check("a socket that has gone since it was listed stops nothing", "still-runs" in result, result)
+
     print("\n--- sandbox: false ---")
     asked = []
     real_driver = tui.ask_the_driver
