@@ -32,12 +32,12 @@ import contextlib
 import io
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
 
 from aetheris import config
+from aetheris import paths
 
 # How far back a drag can scroll. A drag starts on a row on screen, but the
 # wheel - or holding it at the top edge - carries it up through what was
@@ -588,7 +588,7 @@ def _on_wsl() -> bool:
 
 def _windows_program(name: str, *folders: str) -> str:
     """A Windows program by name: from PATH, else where Windows keeps it. "" if neither."""
-    found = shutil.which(name)
+    found = paths.which(name)
     if found or not _on_wsl():
         return found or ""
     path = os.path.join(WINDOWS_SYSTEM32, *folders, name)
@@ -607,12 +607,12 @@ def _tools() -> list:
         # WSL: the Windows clipboard, asked directly rather than through an
         # X server that may or may not be passing its own along.
         found.append(([clip], "utf-16le"))
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+    if os.environ.get("WAYLAND_DISPLAY") and paths.which("wl-copy"):
         found.append((["wl-copy"], "utf-8"))
     if os.environ.get("DISPLAY"):
-        if shutil.which("xclip"):
+        if paths.which("xclip"):
             found.append((["xclip", "-selection", "clipboard"], "utf-8"))
-        if shutil.which("xsel"):
+        if paths.which("xsel"):
             found.append((["xsel", "--clipboard", "--input"], "utf-8"))
     return found
 
@@ -623,7 +623,7 @@ _ASK_WINDOWS = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
 
 def _readers() -> list:
     """The commands that print what the clipboard holds, as UTF-8."""
-    powershell = (shutil.which("powershell.exe") or shutil.which("powershell")
+    powershell = (paths.which("powershell.exe") or paths.which("powershell")
                   or _windows_program("powershell.exe", "WindowsPowerShell", "v1.0"))
     asked = [[powershell, "-NoProfile", "-NonInteractive", "-Command", _ASK_WINDOWS]]
     if sys.platform == "win32":
@@ -631,12 +631,12 @@ def _readers() -> list:
     if sys.platform == "darwin":
         return [["pbpaste"]]
     found = asked if powershell else []       # WSL, again
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+    if os.environ.get("WAYLAND_DISPLAY") and paths.which("wl-paste"):
         found.append(["wl-paste", "--no-newline"])
     if os.environ.get("DISPLAY"):
-        if shutil.which("xclip"):
+        if paths.which("xclip"):
             found.append(["xclip", "-selection", "clipboard", "-o"])
-        if shutil.which("xsel"):
+        if paths.which("xsel"):
             found.append(["xsel", "--clipboard", "--output"])
     return found
 

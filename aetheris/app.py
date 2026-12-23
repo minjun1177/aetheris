@@ -6419,6 +6419,7 @@ def cli() -> None:
     are handled here rather than under `__main__`, where an installed copy
     would never reach them.
     """
+    paths.search_path_only()        # before git, or anything else, is started
     _use_utf8_output()
     args = _parse_args(sys.argv[1:])
     # Before anything is started, and before the first turn can ask to run a

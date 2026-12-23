@@ -13,11 +13,11 @@ raises - a linter that will not start is a project without one.
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 
 from aetheris import config
+from aetheris import paths
 
 # A syntax check that leaves no `__pycache__` behind in the person's project.
 _SYNTAX = "import sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec')"
@@ -39,7 +39,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 def _command(path: str) -> list | None:
     for argv in LINTERS.get(os.path.splitext(path)[1].lower(), ()):
-        if shutil.which(argv[0]):
+        if paths.which(argv[0]):
             return [a.replace("{path}", path) for a in argv]
     return None
 

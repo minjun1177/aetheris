@@ -690,9 +690,9 @@ windows = tempfile.mkdtemp(prefix="system32-")
 os.makedirs(os.path.join(windows, "WindowsPowerShell", "v1.0"))
 for name in ("clip.exe", os.path.join("WindowsPowerShell", "v1.0", "powershell.exe")):
     open(os.path.join(windows, name), "w").close()
-real = (screen.WINDOWS_SYSTEM32, screen._on_wsl, screen.shutil.which, sys.platform)
+real = (screen.WINDOWS_SYSTEM32, screen._on_wsl, screen.paths.which, sys.platform)
 screen.WINDOWS_SYSTEM32, screen._on_wsl = windows, lambda: True
-screen.shutil.which = lambda name: None
+screen.paths.which = lambda name: None
 sys.platform = "linux"
 try:
     check("clip.exe is found where Windows keeps it",
@@ -704,7 +704,7 @@ try:
     screen._on_wsl = lambda: False
     check("off WSL nothing is looked for there", screen._tools() == [], str(screen._tools()))
 finally:
-    screen.WINDOWS_SYSTEM32, screen._on_wsl, screen.shutil.which, sys.platform = real
+    screen.WINDOWS_SYSTEM32, screen._on_wsl, screen.paths.which, sys.platform = real
 
 print("\n--- only the terminal was asked ---")
 screen.copy = lambda text: False

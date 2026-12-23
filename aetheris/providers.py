@@ -1942,7 +1942,7 @@ def child_environment() -> dict:
     environment = dict(os.environ)
     for variable in key_variables():
         environment.pop(variable, None)
-    return environment
+    return paths.command_environment(environment)
 
 
 def split_model(spec: str) -> tuple:

@@ -24,7 +24,6 @@ import pathlib
 import platform
 import queue
 import re
-import shutil
 import signal
 import subprocess
 import threading
@@ -193,7 +192,7 @@ class Server:
 
     def _start(self) -> None:
         command = self.spec["command"]
-        if not shutil.which(command):
+        if not paths.which(command):
             # Not "failed": installing the binary is the fix, and the next
             # file tries again, as in Claude Code.
             self.problem = f'Executable not found in $PATH: "{command}"'

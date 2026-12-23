@@ -39,7 +39,6 @@ import os
 import platform
 import queue
 import re
-import shutil
 import signal
 import subprocess
 import threading
@@ -170,7 +169,7 @@ def user_config_names(spec) -> list[str]:
 
 def stdio_argv(command: str, args: list) -> list[str]:
     """The argv that starts a stdio server - an MCP server or a language server."""
-    resolved = shutil.which(command) or command
+    resolved = paths.which(command) or command
     argv = [resolved] + [str(a) for a in args]
     # CreateProcess cannot run .cmd/.bat directly, and npx/uvx are exactly
     # that on Windows - the single most common way an MCP server fails to
@@ -217,7 +216,7 @@ class StdioTransport:
             raise MCPError("no 'command' given for a stdio server")
         self._on_message = on_message
 
-        env = dict(os.environ)
+        env = paths.command_environment(dict(os.environ))
         env.update({str(k): str(v) for k, v in self.env.items()})
         env.setdefault("PYTHONIOENCODING", "utf-8")
 

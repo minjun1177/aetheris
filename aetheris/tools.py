@@ -20,6 +20,7 @@ from aetheris.tui import _fmt_tool_call, _approval_prompt, ask_the_driver as _as
 from aetheris.skills import handle_use_skill
 from aetheris import mcp_client
 from aetheris import netguard
+from aetheris import paths
 from aetheris import channel
 from aetheris import checkpoint
 from aetheris import diagnostics
@@ -218,13 +219,14 @@ def safe_run_cmd(command_string: str, stdin_text: str = "", background="",
     from aetheris import providers      # here, not at the top: see `_handlers`
     if in_background:
         return _start_background(command, stdin_text,
-                                 None if _keep_keys else providers.child_environment(), confined)
+                                 paths.command_environment() if _keep_keys
+                                 else providers.child_environment(), confined)
     try:
         # The model's command runs without the provider keys in its
         # environment (`providers.child_environment`). A command the person
         # typed with `!` is theirs, and keeps their whole shell.
         session = shell_session.start(
-            command, env=None if _keep_keys else providers.child_environment(),
+            command, env=paths.command_environment() if _keep_keys else providers.child_environment(),
             confined=confined)
     except Exception as e:
         return f"[Error] Failed to execute command: {e}"
@@ -2734,7 +2736,7 @@ _SEARCH_SKIP_DIRS = frozenset({"venv", ".venv", "__pycache__", "node_modules",
 
 
 def _ripgrep() -> str:
-    return shutil.which("rg") or ""
+    return paths.which("rg") or ""
 
 
 def _looks_binary(path: str) -> bool:

@@ -12,7 +12,7 @@ import threading
 import time
 from collections import namedtuple
 
-from aetheris import __version__, config
+from aetheris import __version__, config, paths
 from aetheris.config import S
 
 Line = namedtuple("Line", "status name detail fix")   # status: ok | warn | fail
@@ -141,7 +141,7 @@ _TOOLS = (
 def _external_tools() -> list:
     lines = []
     for name, missing, fix in _TOOLS:
-        found = shutil.which(name)
+        found = paths.which(name)
         lines.append(Line("ok", name, found, "") if found else Line(missing, name, "not found", fix))
     return lines
 

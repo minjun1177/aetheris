@@ -33,6 +33,7 @@ to load without `config` - can import this (ARCHITECTURE 5.2).
 import hashlib
 import os
 import re
+import shutil
 
 ENV_VAR = "AETHERIS_HOME"
 DIR_NAME = ".aetheris"
@@ -175,3 +176,51 @@ def strays_in_cwd() -> list:
     work - so this says what it found and lets the person decide.
     """
     return [name for name in LEGACY_IN_CWD if os.path.exists(name)]
+
+
+# ---------------------------------------------------------------------------
+# finding programs
+# ---------------------------------------------------------------------------
+#
+# Windows looks for a program in the current folder before PATH, and the current
+# folder is the project: a `git.exe` that came with a clone was the git the
+# harness ran, before it had asked whether anything there is trusted. (GitPython's
+# CVE-2023-40590 is the same mistake.)
+
+NO_CURRENT_DIR = "NoDefaultCurrentDirectoryInExePath"      # what Windows reads
+_told_windows = False
+
+
+def search_path_only(nt: bool | None = None) -> None:
+    """Have Windows find what this process starts on PATH alone. Called first thing."""
+    global _told_windows
+    if (os.name == "nt" if nt is None else nt) and NO_CURRENT_DIR not in os.environ:
+        os.environ[NO_CURRENT_DIR] = "1"
+        _told_windows = True
+
+
+def command_environment(environment: dict | None = None) -> dict | None:
+    """The environment for a command somebody typed or the model runs: there,
+    `build.bat` names the one beside the project's files, as it always has.
+    None - the process's own - when nothing has to be taken out of it."""
+    if environment is None:
+        if not _told_windows:
+            return None
+        environment = dict(os.environ)
+    if _told_windows:
+        environment.pop(NO_CURRENT_DIR, None)
+    return environment
+
+
+def which(name: str, nt: bool | None = None) -> str | None:
+    """`shutil.which`, without the current folder that it tries first on Windows."""
+    found = shutil.which(name)
+    if not found or not (os.name == "nt" if nt is None else nt) \
+            or os.path.dirname(name) or os.path.isabs(found):
+        return found
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if folder and os.path.isabs(folder):
+            found = shutil.which(os.path.join(folder, name))
+            if found:
+                return found
+    return None

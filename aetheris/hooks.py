@@ -44,7 +44,6 @@ import atexit
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 
@@ -417,7 +416,7 @@ def _git_bash() -> str:
                   for name in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(name)]
     if os.environ.get("LOCALAPPDATA"):
         candidates.append(os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Git", "bin", "bash.exe"))
-    found = shutil.which("bash") or ""
+    found = paths.which("bash") or ""
     system = os.environ.get("SystemRoot", "").lower()
     if found and not (system and os.path.normcase(found).startswith(system.lower())) \
             and "windowsapps" not in found.lower():
@@ -439,7 +438,7 @@ def _command_line(hook: Hook, nt: bool | None = None, git_bash: str | None = Non
     if hook.args is not None:
         fill = lambda text: _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), text)  # noqa: E731
         program = fill(hook.command)
-        return [shutil.which(program) or program] + [fill(a) for a in hook.args], False
+        return [paths.which(program) or program] + [fill(a) for a in hook.args], False
     if not nt:
         return hook.command, True
     bash = _git_bash() if git_bash is None else git_bash
@@ -451,7 +450,7 @@ def _command_line(hook: Hook, nt: bool | None = None, git_bash: str | None = Non
         _warn_once("no Git Bash was found, so shell-form hooks run in PowerShell; install "
                    "Git for Windows, or set \"shell\": \"powershell\" on hooks written for it")
     # PowerShell 7 first, as Claude Code does; Windows PowerShell 5.1 otherwise.
-    powershell = shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
+    powershell = paths.which("pwsh") or paths.which("powershell") or "powershell.exe"
     return [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
             _PLACEHOLDER.sub(r"${env:\1}", hook.command)], False
 

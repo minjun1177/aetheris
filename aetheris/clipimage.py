@@ -12,10 +12,11 @@ Nothing here raises: a reader that is missing, fails or hangs is no image.
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
+
+from aetheris import paths
 
 TIMEOUT = 3.0          # seconds a reader gets before it counts as no image
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -42,7 +43,7 @@ def readers() -> list:
             candidates.append(["wl-paste", "--no-newline", "--type", "image/png"])
         if os.environ.get("DISPLAY"):
             candidates.append(["xclip", "-selection", "clipboard", "-t", "image/png", "-o"])
-    return [argv for argv in candidates if shutil.which(argv[0])]
+    return [argv for argv in candidates if paths.which(argv[0])]
 
 
 def _png_bytes(stdout: bytes) -> bytes:

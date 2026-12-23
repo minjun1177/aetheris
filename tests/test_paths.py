@@ -13,6 +13,7 @@ the tests themselves rely on actually works.
 import os
 import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aetheris import paths
@@ -127,6 +128,65 @@ finally:
             os.environ[name] = value
 
 shutil.rmtree(HOME, ignore_errors=True)
+
+print("\n--- a program is never taken from the project's own folder ---")
+planted = tempfile.mkdtemp(prefix="paths-planted-")
+elsewhere = tempfile.mkdtemp(prefix="paths-path-")
+for folder in (planted, elsewhere):
+    for name in ("tool", "tool.EXE"):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write("")
+        os.chmod(os.path.join(folder, name), 0o755)
+real_which = shutil.which
+
+
+def windows_which(name, *rest, **options):
+    """`shutil.which` as Windows has it: the current folder before PATH."""
+    if os.path.dirname(name):
+        return name if os.path.isfile(name) else None
+    here = os.path.join(".", name + ".EXE")
+    return here if os.path.isfile(here) else real_which(name, *rest, **options)
+
+
+was_path, was_dir = os.environ["PATH"], os.getcwd()
+os.chdir(planted)
+shutil.which = windows_which
+try:
+    os.environ["PATH"] = elsewhere + os.pathsep + was_path
+    found = paths.which("tool", nt=True)
+    check("the one on PATH is found, not the one beside the project's files",
+          bool(found) and os.path.dirname(os.path.abspath(found)) == os.path.abspath(elsewhere), str(found))
+    os.environ["PATH"] = os.path.dirname(sys.executable)
+    check("and with none on PATH there is none", paths.which("tool", nt=True) is None,
+          str(paths.which("tool", nt=True)))
+finally:
+    shutil.which = real_which
+    os.environ["PATH"] = was_path
+    os.chdir(was_dir)
+was = os.environ.pop(paths.NO_CURRENT_DIR, None)
+try:
+    paths.search_path_only(nt=True)
+    check("Windows is told not to look there either", os.environ.get(paths.NO_CURRENT_DIR) == "1")
+    check("while a command the model runs may still name a program beside it",
+          paths.NO_CURRENT_DIR not in providers.child_environment()
+          and paths.NO_CURRENT_DIR not in (paths.command_environment() or {}))
+    paths.search_path_only(nt=False)
+finally:
+    paths._told_windows = False
+    os.environ.pop(paths.NO_CURRENT_DIR, None)
+    if was is not None:
+        os.environ[paths.NO_CURRENT_DIR] = was
+if os.name == "nt":
+    from aetheris import git_ops
+    shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"),
+                os.path.join(planted, "git.exe"))
+    os.chdir(planted)
+    paths.search_path_only()
+    try:
+        said = git_ops._git("--version", cwd=planted).stdout
+        check("a git.exe in the project is not the git that runs", said.startswith("git version"), said)
+    finally:
+        os.chdir(was_dir)
 
 print()
 if failures:

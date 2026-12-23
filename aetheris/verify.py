@@ -38,7 +38,6 @@ without that kind of check, which is most of them.
 import os
 import re
 import json
-import shutil
 import subprocess
 import sys
 import time
@@ -46,6 +45,7 @@ from collections import namedtuple
 
 from aetheris import config
 from aetheris import git_ops
+from aetheris import paths
 from aetheris import sandbox
 from aetheris.config import S
 
@@ -270,7 +270,7 @@ def _why_not(check: Check, root: str) -> str:
     subprocess.
     """
     program = check.command[0]
-    if program != sys.executable and not shutil.which(program):
+    if program != sys.executable and not paths.which(program):
         return f"{program} is not installed"
     if check.name == "pytest" and not _importable("pytest"):
         return "pytest is not installed"
