@@ -396,6 +396,40 @@ finally:
     permissions.release("test")
     mcp_client._servers, mcp_client._loaded, config.MCP_ENABLED = was_servers, was_loaded, was_mcp
 
+print("\n--- `a` allows what was shown, and nothing wider ---")
+from aetheris import tui
+os.chdir(tempfile.mkdtemp(prefix="perms-always-"))
+real_ask = tui.ask_the_driver
+
+
+def always(label, details, rule):
+    tui.ask_the_driver = lambda *a, **k: "a"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return tui._ask_approval(label, details, rule)
+    finally:
+        tui.ask_the_driver = real_ask
+
+
+for command, wider in (("rm build.log", "rm build.log -rf src docs"), ("rm *.tmp", "rm -rf src x.tmp"),
+                       ("ls [ab]", "ls a"), ("git log --oneline | head", "git log --oneline | head -c 9 x")):
+    check(f"`a` for {command!r} is a yes", always("Run Command", [("command", command)], f"run_cmd({command})"))
+    check("and the same command runs unasked from now on", verdict("run_cmd", command=command) == "allow",
+          open(".permissions.json", encoding="utf-8").read())
+    check(f"but not {wider!r}", verdict("run_cmd", command=wider) == "ask")
+check("nor the same command fed something on stdin",
+      verdict("run_cmd", command="rm build.log", stdin="y") == "ask")
+always("Write File", [("path", "pages/[id].js")], "write_file(pages/[id].js)")
+check("a file whose name looks like a pattern is that file",
+      verdict("write_file", filepath="pages/[id].js") == "allow"
+      and verdict("write_file", filepath="pages/i.js") == "ask")
+always("Write File", [("path", "docs/a.md")], "write_file(docs/a.md)")
+check("an ordinary path is saved as it always was", "write_file(docs/a.md)" in
+      json.load(open(".permissions.json", encoding="utf-8"))["allow"])
+load({"allow": ["run_cmd(git status)"]})
+check("a rule written by hand still covers its arguments",
+      verdict("run_cmd", command="git status --short") == "allow")
+
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
     sys.exit(1)

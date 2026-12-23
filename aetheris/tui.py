@@ -1933,7 +1933,7 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
     answer = answer.strip().lower()
 
     if answer == "a" and rule:
-        saved, where = permissions.add_rule(rule, "allow")
+        saved, where = permissions.add_rule(permissions.exactly(rule), "allow")
         if saved:
             print(f"  {S.OK}✓ Always allowing {rule}{S.R} {S.MUTED}({where}){S.R}")
         else:

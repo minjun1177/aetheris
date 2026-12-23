@@ -341,6 +341,8 @@ def _split_rule(rule: str, anchor: str = None) -> tuple[str, str]:
     if not sep:
         return name, ""
     pattern = pattern[:-1].strip() if pattern.endswith(")") else pattern.strip()
+    if pattern.startswith("="):
+        return name, pattern        # exactly this: see `exactly`
     if written in _CLAUDE_GROUPS:
         pattern = _claude_path(pattern, anchor)
     if pattern.endswith(":*") and name == "run_cmd":
@@ -351,6 +353,25 @@ def _split_rule(rule: str, anchor: str = None) -> tuple[str, str]:
         if any(c in pattern for c in "*?["):
             pattern += "*"
     return name, pattern
+
+
+def exactly(rule: str) -> str:
+    """`rule` for the one call it was made from: what `a` at a question saves.
+
+    A plain pattern reads `*`, `?` and `[` as wildcards and covers arguments
+    after it as well, which is what somebody writing a rule wants. Saved from a
+    question it allowed what nobody had been shown: `rm build.log` also ran as
+    `rm build.log -rf src`. An ordinary path or URL has nothing to misread, and
+    stays the plain rule it always was.
+    """
+    name, sep, target = rule.partition("(")
+    if not sep or not target.endswith(")"):
+        return rule
+    target = target[:-1].strip()
+    if name in ("run_cmd", "send_input") or target.startswith("=") \
+            or any(c in target for c in "*?["):
+        return f"{name}(={target})"
+    return rule
 
 
 def rule_problem(rule: str) -> str:
@@ -472,6 +493,8 @@ def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: s
             return False
         return bool(host) and fnmatch(host, pattern[len("domain:"):].strip().lower())
     subject, wanted = _normalise(target), _normalise(pattern)
+    if pattern.startswith("="):
+        return subject.removeprefix("./") == wanted[1:].removeprefix("./")
     if wanted.startswith("./") and len(wanted) > 2:
         wanted = wanted[2:]
     if fnmatch(subject, wanted):
@@ -539,6 +562,10 @@ def decide(tool: str, arguments: dict) -> tuple[str, str]:
     for rule, source in allowed:
         if not matches(rule, tool, target, granting=True, anchor=_anchor(source)):
             continue
+        if key == "command" and _split_rule(rule)[1].startswith("="):
+            if str(arguments.get("stdin") or "").strip():
+                continue        # what it is fed was not in the question
+            return "allow", rule
         if key == "command" and chains_a_second_command(_split_rule(rule)[1], target):
             # The rule covers the command it names; it does not cover
             # whatever the shell was told to run afterwards. Fall through
