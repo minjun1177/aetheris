@@ -151,7 +151,13 @@ def refusal(cwd: str = None) -> str:
             if where != place:
                 return NESTED.format(git=dot, place=place, ledger=_ledger_file())
             break
-    config, path = _writable_config(dot, ledger) if ledger else ("", "")
+    # What a sandboxed command can write now, and the place this repository is
+    # in - not every place one ever could: `~/.gitconfig` is often a link into a
+    # repository of dotfiles, and git would then be refused everywhere.
+    from aetheris import sandbox
+    places = {_resolved(place) for place in sandbox.writable_dirs()}
+    places.update(place for place in ledger if _is_within(where, place))
+    config, path = _writable_config(dot, places)
     return INCLUDES.format(config=config, path=path) if path else ""
 
 

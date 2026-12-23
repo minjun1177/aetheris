@@ -399,6 +399,23 @@ subprocess.run(["git", "-C", sparse, "config", "extensions.worktreeConfig", "tru
 subprocess.run(["git", "-C", sparse, "config", "--worktree", "core.sparseCheckout", "true"], check=True)
 git_ops.expose([sparse])
 check("so a repository that uses one is not refused", not git_ops.redirected(sparse), git_ops.refusal(sparse))
+
+dotfiles = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-dotfiles-"))
+subprocess.run(["git", "init", "-q", dotfiles], check=True)
+with open(os.path.join(dotfiles, "gitconfig"), "w") as handle:
+    handle.write("[alias]\n\tst = status\n")
+with open(os.path.join(HOME, ".gitconfig"), "w") as handle:
+    handle.write(f"[include]\n\tpath = {dotfiles}/gitconfig\n".replace("\\", "/"))
+git_ops.expose([dotfiles])
+os.chdir(sparse)
+check("settings kept in another project, where the sandbox was used once, stop nothing here",
+      not git_ops.redirected(sparse), git_ops.refusal(sparse))
+config.ADDED_DIRS.append(dotfiles)
+check("unless a sandboxed command can write there now", "gitconfig" in git_ops.refusal(sparse),
+      git_ops.refusal(sparse))
+config.ADDED_DIRS.remove(dotfiles)
+check("and in that project itself they do", "gitconfig" in git_ops.refusal(dotfiles), git_ops.refusal(dotfiles))
+os.remove(os.path.join(HOME, ".gitconfig"))
 os.chdir(victim)
 config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
