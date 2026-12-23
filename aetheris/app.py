@@ -854,9 +854,34 @@ def _trust_rows(kind: str, path: str, plugin: bool = False) -> list:
             else:
                 what = str(spec.get("url") or "?")
             rows.append((f"runs {name}", what))
+            rows += [(f"{name} {label}", text) for label, text in _server_rows(spec)]
     else:
         for rule in data.get("allow") or []:
             rows.append(("allows", str(rule)))
+        grants = data.get("secrets")
+        for name, hosts in (grants.items() if isinstance(grants, dict) else ()):
+            for host in hosts if isinstance(hosts, list) else ():
+                rows.append(("sends", f"{name} from .env to {'any host' if host == '*' else host}"
+                                      f"{' (*)' if host == '*' else ''} without asking"))
+    return rows
+
+
+def _server_rows(spec: dict) -> list:
+    """What an MCP server's entry says besides its command: how it is started,
+    and what it may do unasked. Left out of the question, a yes covered it too."""
+    rows = []
+    for key, joiner in (("env", "="), ("headers", ": ")):
+        table = spec.get(key)
+        if isinstance(table, dict) and table:
+            rows.append((key, _masked("  ".join(f"{name}{joiner}{value}"
+                                                for name, value in table.items()))))
+    if spec.get("cwd"):
+        rows.append(("cwd", str(spec["cwd"])))
+    if spec.get("trust") is True:
+        rows.append(("trust", "every tool of it runs without asking"))
+    unasked = spec.get("autoApprove") or spec.get("auto_approve")
+    if isinstance(unasked, list) and unasked:
+        rows.append(("autoApprove", f"{', '.join(map(str, unasked))} - run without asking"))
     return rows
 
 
@@ -969,11 +994,7 @@ def _claude_rows(item) -> list:
     if item.kind == "mcp":
         # Part of what is approved, so shown: an env or a header change is
         # reason enough to be asked again. Secret-looking values are masked.
-        for key, label, joiner in (("env", "env", "="), ("headers", "headers", ": ")):
-            table = item.spec.get(key)
-            if isinstance(table, dict) and table:
-                rows.append((label, _masked("  ".join(f"{name}{joiner}{value}"
-                                                       for name, value in table.items()))))
+        rows += _server_rows(item.spec)
     if item.kind == "skill":
         # What the model would follow, not only what it says about itself.
         rows.append(("instructions", " ".join(item.body.split()) or "-"))
