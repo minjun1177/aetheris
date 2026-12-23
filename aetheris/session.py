@@ -300,7 +300,7 @@ def save_session(messages: list[dict], session_id: str) -> str:
 
     try:
         # Owner-only: a conversation holds whatever was pasted into it.
-        atomic.write_json(filepath, data, private=True)
+        atomic.write_json(filepath, data, private=True, check=False)
     except Exception as e:
         print(f"  {S.ERR}✗ Failed to save session: {e}{S.R}")
     return session_id
@@ -326,7 +326,7 @@ def rename_session(session_id: str, new_title: str) -> str:
             data = json.load(f)
         if isinstance(data, dict):
             data["title"] = new_title
-            atomic.write_json(old_path, data, private=True)
+            atomic.write_json(old_path, data, private=True, check=False)
         if new_id != session_id:
             os.replace(old_path, os.path.join(config.SESSION_DIR, f"{new_id}.json"))
         return new_id
@@ -387,7 +387,7 @@ def retitle_saved(session_id: str, new_title: str) -> str:
     data["title"] = new_title
     new_id = _unique_session_id(slugify_title(new_title), current_id=session_id)
     try:
-        atomic.write_json(path, data, private=True)
+        atomic.write_json(path, data, private=True, check=False)
         if new_id != session_id:
             os.replace(path, os.path.join(os.path.dirname(path), f"{new_id}.json"))
         return new_id

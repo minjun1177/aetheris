@@ -382,6 +382,35 @@ else:
     check("the command it was running is stopped", len(began) >= 1 and not began[0].alive)
     check("and it starts no other", len(began) == 1, str(len(began)))
 
+print("\n--- a sub-agent that hired one of its own is stopped with it ---")
+from aetheris import background
+inner, real_work = {}, subagent._work
+
+
+async def nested(task, context, depth, persona="", allowed=None, cancel=None):
+    if depth == 1:
+        return subagent._run_off_thread("inner", "", 2, None)
+    inner["cancel"] = cancel
+    while not cancel.is_set() and time.time() < inner["until"]:
+        time.sleep(0.02)
+    return "done"
+
+
+subagent._work, inner["until"] = nested, time.time() + 10
+job = background.AgentJob("outer")
+try:
+    ctx, work, _ = subagent._in_own_context(1, None, job.cancel, "", None, "outer", "", background=True)
+    running = threading.Thread(target=ctx.run, args=(work,), daemon=True)
+    running.start()
+    while "cancel" not in inner and time.time() < inner["until"]:
+        time.sleep(0.02)
+    job.kill()
+    check("the inner one is told to stop as well", "cancel" in inner and inner["cancel"].wait(2))
+    inner["until"] = 0
+    running.join(5)
+finally:
+    subagent._work = real_work
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:

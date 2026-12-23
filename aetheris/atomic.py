@@ -58,21 +58,17 @@ def write_text(path: str, data: str, private: bool = False,
         raise
 
 
-def write_json(path: str, data, private: bool = False, indent: int = 2) -> str:
+def write_json(path: str, data, private: bool = False, indent: int = 2, check: bool = True) -> str:
     """Serialise first, write second - a value that will not encode writes nothing.
 
     Returns where the file that was there is kept, when nobody could have read
-    it, and "" otherwise.
+    it, and "" otherwise. `check` False is for a session: only the harness
+    writes one, and it is not worth reading again on every save.
     """
     text = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
-    kept = _set_aside(path, type(data), private)
+    kept = _set_aside(path, type(data), private) if check else ""
     write_text(path, text, private=private)
     return kept
-
-
-# Bigger than any file a person edits: a session, which only the harness writes
-# and which is not worth parsing again on every save.
-_CHECKED_BYTES = 1_000_000
 
 
 def _set_aside(path: str, kind: type, private: bool) -> str:
@@ -80,15 +76,14 @@ def _set_aside(path: str, kind: type, private: bool) -> str:
 
     These files are edited by hand, and whoever loads one takes a comma too many
     for an empty file. What is written next then holds none of what was there -
-    every memory, every API key - so the file is kept beside the new one.
+    every memory, every API key - so the file is kept beside the new one. One
+    that is there and may not be read is an error: it is not known to be damaged.
     """
     path = os.path.realpath(path)
     try:
-        if os.path.getsize(path) > _CHECKED_BYTES:
-            return ""
         with open(path, "rb") as f:
             raw = f.read()
-    except OSError:
+    except FileNotFoundError:
         return ""
     try:
         if not raw.strip() or isinstance(json.loads(raw.decode("utf-8-sig")), kind):

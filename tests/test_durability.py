@@ -298,6 +298,25 @@ for text in ('{"fine": true}', "", '\ufeff{"fine": true}'):
     with open(state, "w", encoding="utf-8") as handle:
         handle.write(text)
     check(f"a file that reads is simply replaced: {text[:8]!r}", not atomic.write_json(state, {"c": 3}))
+large = '{"a": "%s",}' % ("x" * 1_200_000)
+with open(state, "w", encoding="utf-8") as handle:
+    handle.write(large)
+kept = atomic.write_json(state, {"c": 3})
+check("however large it is", bool(kept) and os.path.getsize(kept) == len(large), repr(kept))
+if os.name == "nt" or os.geteuid() == 0:
+    print("  [skip] a file its owner may not read")
+else:
+    with open(state, "w", encoding="utf-8") as handle:
+        handle.write('{"old": 1}')
+    os.chmod(state, 0)
+    try:
+        atomic.write_json(state, {"c": 3})
+        refused = False
+    except OSError:
+        refused = True
+    os.chmod(state, 0o600)
+    check("one that may not be read is not taken for damaged, and not replaced",
+          refused and json.load(open(state, encoding="utf-8")) == {"old": 1})
 
 print("\n--- a key saved in one session outlives another session ---")
 AS_ONE = ("import sys; sys.path.insert(0, sys.argv[1]); from aetheris import providers as p; ")
@@ -339,6 +358,32 @@ check("the key pasted in the other session is still there",
 check("the key deleted there stays deleted", "api_key" not in now.get("anthropic", {}), str(now))
 check("and what this session changed is saved",
       now.get("ollama") == {"model": "m2", "effort": "low"}, str(now))
+
+home = tempfile.mkdtemp(prefix="durability-live-")
+with open(os.path.join(home, "providers.json"), "w", encoding="utf-8") as handle:
+    json.dump({"active": "openai", "providers": {"openai": {"api_key": "sk-one", "model": "mine"}}}, handle)
+first = session_of_its_own(home, "live = p.current(); p.set_effort('high'); "
+                                 "print(live.model, live.settings.get('base_url'), live.settings['api_key']); "
+                                 "p.set_window(9000); p.set_window(8000); print(p.current().model)")
+second = session_of_its_own(home, "p.connect('openai', model='theirs', base_url='http://127.0.0.1:9', "
+                                  "api_key='sk-two')")
+go_on(second)
+said = first.communicate("\n", timeout=60)[0].split()
+check("what another session chose does not change the model in use here, nor where it is",
+      said == ["mine", "None", "sk-one", "mine"], str(said))
+now = saved(home)["providers"]["openai"]
+check("and saving here does not take back what that one chose",
+      (now.get("model"), now.get("base_url"), now.get("api_key")) == ("theirs", "http://127.0.0.1:9", "sk-two"),
+      str(now))
+check("while what was changed here is saved, each time",
+      now.get("effort") == "high" and now.get("context") == {"mine": 8000}, str(now))
+
+home = tempfile.mkdtemp(prefix="durability-first-")
+first = session_of_its_own(home, "p.set_effort('high')")
+go_on(session_of_its_own(home, "p.connect('openai', model='gpt', api_key='sk-just-pasted')"))
+go_on(first)
+check("a session that began with no file does not take back the provider chosen since",
+      saved(home)["active"] == "openai", str(saved(home)))
 
 home = tempfile.mkdtemp(prefix="durability-comma-")
 text = '{"active": "openai", "providers": {"openai": {"api_key": "sk-keep-me"}},}'

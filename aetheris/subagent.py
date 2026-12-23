@@ -262,6 +262,7 @@ def _in_own_context(depth: int, provider, cancel, persona: str, allowed,
 
     def worker():
         shell_session.OWNER.set(cancel)
+        CANCEL.set(cancel)          # for one it hires itself: stopped, both are
         config.SUBAGENT_DEPTH = depth
         config.POLICY_AUTO_ALLOW = False
         if background:

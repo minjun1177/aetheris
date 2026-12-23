@@ -1785,11 +1785,11 @@ def load_state(force: bool = False) -> dict:
     if _state and not force:
         return _state
     data = _read_file() or {}
-    _last_read = json.loads(json.dumps(data))
     data.setdefault("active", "ollama")
     data.setdefault("providers", {})
     if not isinstance(data["providers"], dict):
         data["providers"] = {}
+    _last_read = json.loads(json.dumps(data))       # with the defaults: they are nobody's choice
     # A key kept in the keyring is read back into memory here, so everything
     # downstream goes on finding it in `settings["api_key"]` as it always has.
     # One kept there that cannot be read now (the package was removed, the
@@ -1850,12 +1850,14 @@ def _merged(before: dict, ours: dict, theirs: dict) -> dict:
 
 
 def _take_over(merged: dict, ours: dict) -> None:
-    """Bring what another session changed into the state in use, in place: the
-    provider being talked to holds on to its own settings dict."""
-    live = load_state()["providers"]
+    """Bring what another session changed into the state in use, in place.
+
+    Not for the provider in use: its model, address and key are what this
+    session is talking to, and the three belong together."""
+    live, active = load_state()["providers"], ours.get("active")
     ours = ours.get("providers") or {}
     for name, settings in (merged.get("providers") or {}).items():
-        if not isinstance(settings, dict) or settings == ours.get(name):
+        if name == active or not isinstance(settings, dict) or settings == ours.get(name):
             continue
         held = live.setdefault(name, {})
         key = settings.get("api_key") or (
@@ -1885,8 +1887,12 @@ def save_state() -> str:
         print(f"  {S.WARN}⚠ {CONFIG_PATH} could not be read, so the keys in it are not in "
               f"use.{S.R} {S.MUTED}It is kept as {kept}{S.R}")
     _take_over(merged, ours)
-    # The provider in use is each session's own, so that one is not taken over.
-    _last_read = {**merged, "active": ours.get("active")}
+    # What was not taken over is remembered as it is here, or the next save
+    # would write it over the other session's choice as a change of this one's.
+    active = ours.get("active")
+    seen = {**(merged.get("providers") or {}), active: ours["providers"].get(active)}
+    _last_read = json.loads(json.dumps({**merged, "active": active, "providers": {
+        name: settings for name, settings in seen.items() if settings is not None}}))
     return CONFIG_PATH
 
 

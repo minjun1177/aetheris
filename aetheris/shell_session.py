@@ -475,6 +475,8 @@ def close_owned(owner) -> None:
 def shutdown() -> None:
     """Stop every command still running, one being waited for as much as one
     kept to be answered: each is in a session of its own, so nothing else will."""
+    global _stopping
+    _stopping = True
     for session in {*_live, *_sessions.values()}:
         if session.alive:
             session.close()
@@ -484,10 +486,13 @@ atexit.register(shutdown)
 
 
 exiting = False                 # told to end by a signal: a prompt in the way lets go
+_stopping = False               # the commands are being stopped: a second signal waits for that
 
 
 def _exit(number, _frame) -> None:
     global exiting
+    if _stopping:
+        return
     exiting = True
     sys.exit(128 + number)
 

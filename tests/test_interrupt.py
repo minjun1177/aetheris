@@ -498,6 +498,30 @@ else:
     os.close(ours)
     check("SIGTERM at the prompt ends it", ended == 143, str(ended))
 
+    print("\n--- told twice, it still stops what it started ---")
+    # Each command takes a moment to stop here, so that the second signal comes in between.
+    stopping = (f"import sys, time; sys.path.insert(0, {root!r}); from aetheris import shell_session as s; "
+                "s.exit_on_signals(); real = s.kill_process_tree; "
+                "s.kill_process_tree = lambda p: (time.sleep(0.4), real(p)); "
+                "print(*[s.start('sleep 60; :').process.pid for _ in range(3)], flush=True); time.sleep(30)")
+    twice = subprocess.Popen([sys.executable, "-c", stopping], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, env=env)
+    pids = [int(pid) for pid in twice.stdout.readline().split()]
+    twice.send_signal(signal.SIGHUP)
+    time.sleep(0.2)
+    twice.send_signal(signal.SIGTERM)
+    code = twice.wait(timeout=20)
+    left = []
+    for pid in pids:
+        try:
+            os.killpg(pid, 0)
+            left.append(pid)
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    check("no command is left, and the exit is the first signal's", len(pids) == 3 and not left and code == 129,
+          f"{left} {code}")
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s)")
