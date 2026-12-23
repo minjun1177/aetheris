@@ -514,6 +514,34 @@ check("and /undo takes back that file alone",
       ok and not os.path.exists("docs/a.txt") and read(folder, "docs/guide.md").endswith("committed\n")
       and os.path.exists("docs/draft.md"), message)
 
+print("\n--- a merge the person is in the middle of ---")
+merging = new_repo()
+os.chdir(merging)
+git_ops._repo_root_cache.clear()
+write(merging, "f.txt", "a\nb\nc\nd\ne\nf\ng\nh\n")
+git("add", "-A", cwd=merging)
+git("commit", "-q", "-m", "base", cwd=merging)
+git("checkout", "-q", "-b", "theirs", cwd=merging)
+write(merging, "f.txt", "A2\nb\nc\nd\ne\nf\ng\nH2\n")
+git("commit", "-q", "-a", "-m", "theirs", cwd=merging)
+git("checkout", "-q", "main", cwd=merging)
+write(merging, "f.txt", "A1\nb\nc\nd\ne\nf\ng\nH1\n")
+git("commit", "-q", "-a", "-m", "ours", cwd=merging)
+git("merge", "theirs", cwd=merging)
+text = read(merging, "f.txt")
+one = text[text.index("<<<<<<<"):text.index(">>>>>>> theirs") + len(">>>>>>> theirs")]
+unmerged = git("ls-files", "-u", cwd=merging).stdout
+tools.dispatch_tool("edit_file", {"filepath": "f.txt", "old_content": one, "new_content": "A3"})
+check("an edit of a file in conflict is made", read(merging, "f.txt").startswith("A3\n"))
+check("and git still says it is in conflict, with one part of it left",
+      unmerged and git("ls-files", "-u", cwd=merging).stdout == unmerged,
+      git("status", "--porcelain", cwd=merging).stdout)
+tools.dispatch_tool("write_file", {"filepath": "seed.txt", "content": "changed\n"})
+check("a file next to it is written, and nothing is staged that git would not commit",
+      read(merging, "seed.txt") == "changed\n"
+      and git("diff", "--cached", "--name-only", "--diff-filter=M", cwd=merging).stdout == "",
+      git("status", "--porcelain", cwd=merging).stdout)
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:

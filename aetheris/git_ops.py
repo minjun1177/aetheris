@@ -554,6 +554,14 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
             staged_before = handle.read()
     except OSError:
         staged_before = b""             # nothing was ever staged here
+
+    def unstage():
+        if not (staged_before and _put_index_back(index, staged_before)):
+            _git("rm", "-rfq", "--cached", "--ignore-unmatch", "--", *present, cwd=root)
+
+    # A file in conflict is the person's to call resolved, and `git add` does.
+    if _git("ls-files", "--unmerged", "--", *known, cwd=root).stdout:
+        return ""
     if present and _git("add", "-A", "--", *present, cwd=root).returncode != 0:
         return ""
     if not _git("diff", "--cached", "--quiet", "--", *known, cwd=root).returncode:
@@ -564,8 +572,7 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
         # Not committed, and the index as it was: the file is as the tool wrote
         # it, a secret in a commit is one `git push` from being public, and what
         # the person had staged themselves is still staged.
-        if not (staged_before and _put_index_back(index, staged_before)):
-            _git("rm", "-rfq", "--cached", "--ignore-unmatch", "--", *present, cwd=root)
+        unstage()
         from aetheris.config import S
         print(f"  {S.ERR}✗ not committed:{S.R} {', '.join(inside)} would put "
               f"{', '.join(leaked)} into git. {S.MUTED}The file is on disk, uncommitted - "
@@ -591,6 +598,7 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
     committed = _git("-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", message,
                      "--", *known, cwd=root)
     if committed.returncode != 0:
+        unstage()                       # a merge going on, say: git commits no single file then
         return ""
     return _git("rev-parse", "--short", "HEAD", cwd=root).stdout.strip()
 
