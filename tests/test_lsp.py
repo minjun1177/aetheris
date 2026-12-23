@@ -143,7 +143,8 @@ def fake_spec(*flags, script=None, **extra):
 def calls(log):
     try:
         with open(log, encoding="utf-8") as handle:
-            return [json.loads(line) for line in handle]
+            # Without its line end, a line is still being written.
+            return [json.loads(line) for line in handle if line.endswith("\n")]
     except OSError:
         return []
 
