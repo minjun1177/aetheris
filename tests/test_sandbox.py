@@ -644,6 +644,83 @@ else:
         sandbox.local_sockets = real_sockets
         check("a socket that has gone since it was listed stops nothing", "still-runs" in result, result)
 
+        if sys.platform.startswith("linux"):
+            # And between being looked at once more and bwrap mounting over it.
+            real_argv, starts = sandbox.linux_argv, []
+            going = os.path.join(outside, "going.sock")
+
+            def unlucky(*arguments, **options):
+                starts.append(1)
+                if len(starts) <= unlucky.times and os.path.exists(going):
+                    os.remove(going)
+                return real_argv(*arguments, **options)
+
+            def listed(writable=()):
+                """The socket is there each time it is looked for."""
+                if len(starts) < unlucky.times and not os.path.exists(going):
+                    open(going, "w").close()
+                return real_sockets(writable) + [going]
+
+            sandbox.linux_argv, sandbox.local_sockets = unlucky, listed
+            for unlucky.times in (1, 2):
+                starts.clear()
+                result = tools.safe_run_cmd("echo ran >> runs.txt; echo still-runs")
+                check(f"nor does one that goes just before the mount, {unlucky.times} time(s)",
+                      "still-runs" in result and "bwrap" not in result, result)
+                check("and the command ran once", open("runs.txt").read() == "ran\n", open("runs.txt").read())
+                os.remove("runs.txt")
+            unlucky.times = 99
+            starts.clear()
+            result = tools.safe_run_cmd("echo still-runs")
+            check("one that always goes is an error, not a loop", "bwrap" in result and len(starts) < 10,
+                  f"{len(starts)} {result}")
+            unlucky.times = 0
+            starts.clear()
+            open(going, "w").close()
+            result = tools.safe_run_cmd(f'echo ran >> runs.txt; echo "bwrap: Can\'t create file at {going}" >&2; exit 1')
+            check("a command that only says so is not run again",
+                  open("runs.txt").read() == "ran\n" and len(starts) == 1, result)
+            os.remove("runs.txt")
+            if os.path.exists(going):
+                os.remove(going)
+            odd = {**os.environ, "a.b": "1", "X-Y": "2"}
+            done = sandbox.run(["env"], capture_output=True, text=True, env=odd)
+            check("a program is given every variable, whatever its name (where there is a bash)",
+                  {"a.b=1", "X-Y=2"} <= set(done.stdout.splitlines()) or not os.path.exists("/bin/bash"), done.stdout)
+            settings(os.path.join(HOME, ".bashrc"), "echo from-bashrc\n")
+            for label, more in (("", {}), (" (and a variable that takes bash)", {"a.b": "1"})):
+                far = {"PATH": os.environ["PATH"], "HOME": HOME, "SSH_CLIENT": "1 2 3", **more}
+                done = sandbox.run("echo out", capture_output=True, text=True, env=far)
+                check(f"over ssh no .bashrc runs before a command{label}", done.stdout == "out\n", str(done))
+            done = sandbox.run(["true"], capture_output=True, text=True,
+                               env={"PATH": os.environ["PATH"], "HOME": HOME, "LC_ALL": "no_SUCH"})
+            check("and a locale that is not there is not a line of its output",
+                  done.stderr == "" or os.path.basename(os.path.realpath("/bin/sh")) == "bash", str(done))
+            os.remove(os.path.join(HOME, ".bashrc"))
+            started, real_popen, real_poll = [], subprocess.Popen, sandbox.select.poll
+
+            def noted(*arguments, **options):
+                started.append(real_popen(*arguments, **options))
+                return started[-1]
+
+            def pressed():
+                raise KeyboardInterrupt
+
+            subprocess.Popen, sandbox.select.poll = noted, pressed
+            try:
+                sandbox.popen("sleep 30")
+                stopped = False
+            except KeyboardInterrupt:
+                stopped = started[-1].poll() is not None
+            finally:
+                subprocess.Popen, sandbox.select.poll = real_popen, real_poll
+            check("Ctrl+C while the sandbox starts leaves nothing running", stopped)
+            [each.kill() for each in started if each.poll() is None]
+            done = sandbox.run(["sh", "-c", "cat; exit 3"], capture_output=True, text=True, input="fed")
+            check("input, output and the exit code are the command's own",
+                  (done.returncode, done.stdout, done.stderr) == (3, "fed", ""), str(done))
+            sandbox.linux_argv, sandbox.local_sockets = real_argv, real_sockets
+
     print("\n--- sandbox: false ---")
     asked = []
     real_driver = tui.ask_the_driver

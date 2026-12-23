@@ -23,6 +23,8 @@ everything as arguments so they can be checked on any OS.
 import atexit
 import glob
 import os
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -293,8 +295,7 @@ def wrap(command, writable=None) -> tuple:
     from aetheris import git_ops
     git_ops.expose(directories)         # before the command can add a .git of its own
     # Last, and looked at once more: bwrap cannot mask a socket whose owner has
-    # removed it since, and would run nothing. shortcut: one that goes in the few
-    # ms until bwrap mounts still does that; start it again on that error if seen.
+    # removed it since, and would run nothing. (One that goes after this: `popen`.)
     protected += [("mask", path) for path in local_sockets(directories + [place]) if os.path.exists(path)]
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
@@ -305,6 +306,40 @@ def wrap(command, writable=None) -> tuple:
         return argv, {"shell": False, "env_add": {"TMPDIR": place}}
     return (linux_argv(command, directories, place, bool(config.SANDBOX_NETWORK), protected),
             {"shell": False, "env_add": {"TMPDIR": "/tmp"}})
+
+
+def _start(argv, env, kwargs) -> tuple:
+    """(process, whether its command was reached) for a `bwrap` command line.
+
+    bwrap mounts after it has started, and when a mount fails it ends without
+    running anything. What it runs therefore says so first, down a pipe; one that
+    closes with nothing said is a command that never ran, and may be started again.
+    (The pipe stays open in the command: `sh` cannot close a number above 9.)
+    """
+    shell = ["/bin/sh"]
+    if os.path.exists("/bin/bash") and not all(re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) for name in env):
+        # dash drops a variable whose name it could not have made, such as `a.b`.
+        shell = ["/bin/bash", "--norc", "-p"]       # with nothing of the person's own setup
+    at = argv.index("--") + 1
+    heard, say = os.pipe()
+    process = None
+    try:
+        try:
+            process = subprocess.Popen(
+                [*argv[:at], *shell, "-c", f'echo >/proc/self/fd/{say}; exec "$@"', "sh", *argv[at:]],
+                shell=False, env=env, pass_fds=(say,), **kwargs)
+        finally:
+            os.close(say)
+        waiting = select.poll()
+        waiting.register(heard, select.POLLIN)
+        return process, not waiting.poll(10_000) or bool(os.read(heard, 1))
+    except BaseException:               # Ctrl+C: nobody else knows of it yet
+        if process is not None:
+            process.kill()
+            process.wait()
+        raise
+    finally:
+        os.close(heard)
 
 
 def popen(command, writable=None, env=None, **kwargs):
@@ -319,7 +354,16 @@ def popen(command, writable=None, env=None, **kwargs):
         from aetheris import winsandbox
         return winsandbox.popen(command, extra["writable"], merged,
                                 protected=extra.get("protected", ()), **kwargs)
-    return subprocess.Popen(wrapped, shell=False, env=merged, **kwargs)
+    if not PLATFORM.startswith("linux"):
+        return subprocess.Popen(wrapped, shell=False, env=merged, **kwargs)
+    process, reached = _start(wrapped, merged, kwargs)
+    for _ in range(2):
+        if reached:
+            break
+        # A socket went between `wrap` looking and bwrap mounting over it, most likely.
+        process.communicate()
+        process, reached = _start(wrap(command, writable)[0], merged, kwargs)
+    return process
 
 
 def run(command, writable=None, *, capture_output=False, text=False, encoding=None,
