@@ -39,8 +39,15 @@ def under(stream, tool, body, arguments=None):
     return after
 
 
+def once_drawn(word):
+    """Wait for a frame that says `word`: how soon one comes is the machine's to say."""
+    give_up = time.monotonic() + 10
+    while word not in screen.getvalue() and time.monotonic() < give_up:
+        time.sleep(0.02)
+
+
 screen = Terminal()
-after = under(screen, "run_cmd", lambda: time.sleep(0.6), {"command": "make test"})
+after = under(screen, "run_cmd", lambda: once_drawn("make test"), {"command": "make test"})
 drawn = screen.getvalue()
 check("a slow tool gets frames", "Running" in drawn and "make test" in drawn, repr(drawn[:80]))
 check("its own kind of frame", any(f in drawn for f in toolspin.KINDS["run"][1]))
@@ -55,7 +62,7 @@ screen = Terminal()
 
 
 def talks():
-    time.sleep(0.45)
+    once_drawn("Writing")
     print("Allow? [y/n]")
     time.sleep(0.4)
 
