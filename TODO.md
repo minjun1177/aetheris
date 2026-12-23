@@ -177,6 +177,7 @@ From the audit of 2026-12-23
 * [ ] `REMOTE_HOST=0.0.0.0` set by hand listens on every interface without a pairing code
 * [ ] Checkpoints are told apart by process id, which a later process can be given again
 * [ ] A new file is made 0644 whatever the umask says (077, say)
+* [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another); keep its answer, by the stamps of the files git names, if a write is felt to be slow
 * [ ] A socket that goes away in the few ms before bwrap mounts still makes the sandboxed command fail; start it again on that error if it is seen
 
 From the push reviews of the 1.5 fixes

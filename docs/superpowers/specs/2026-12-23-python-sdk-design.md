@@ -352,9 +352,9 @@ The wire format does not change.
 
 ## Related, outside this work
 
-`TODO.md` lists a Claude-format hook whose stdout has a banner line before its
-JSON as fail-open: its "deny" is ignored. Unattended runs lean on hooks more,
-so it should be fixed before the SDK is released, as its own commit.
+Unattended runs lean on hooks more, and a Claude-format hook whose stdout had a
+banner line before its JSON was fail-open: its "deny" was ignored. That was
+fixed on 2026-12-23 (`450f93c`, `f671eb2`), so nothing else has to come first.
 
 ## Left to the builder
 

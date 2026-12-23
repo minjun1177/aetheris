@@ -255,6 +255,7 @@ calls = (
     ("copy_file", "fresh.txt", {"src": "other.txt", "dst": "fresh.txt"}),
     ("delete_file", "n.txt", {"filepath": "n.txt"}),
     ("move_file", "fresh.txt", {"src": "other.txt", "dst": "fresh.txt"}),
+    ("move_file", "n.txt", {"src": "n.txt", "dst": "moved.txt"}),
 )
 for name, path, arguments in calls:
     with open("other.txt", "w", encoding="utf-8") as f:

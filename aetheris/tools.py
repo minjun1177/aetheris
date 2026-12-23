@@ -2265,10 +2265,12 @@ def handle_move_file(src: str, dst: str) -> str:
     if os.path.lexists(dst):
         return (f"[Error] {dst} already exists, and moving over it would destroy it. "
                 f"Delete it first if that is really what you want, or choose another name.")
+    was = _stamp(src)
     approved = _approval_prompt("Move File", [("from", src), ("to", dst)],
                                 rule=f"move_file({src})")
     if not approved: return "[System] User denied file move."
-    changed = _changed_meanwhile(dst, None, _stamp)     # there is a file there now
+    # A file there now, or a newer one here: /undo would put the older back.
+    changed = _changed_meanwhile(dst, None, _stamp) or _changed_meanwhile(src, was, _stamp)
     if changed:
         return changed
     try:
