@@ -155,6 +155,21 @@ try:
           and not os.path.exists(os.path.join(".git", "info.txt")), said)
     run("write_file", filepath="notes.gitignore.txt", content="x\n")
     check("a name that only contains .git is still an edit", asked == [], str(asked))
+    # What is judged has to be what is written: the handlers take a path without
+    # the spaces around it, and a copy into a folder writes a file inside it.
+    target = os.path.join(outside, "spaced.txt")
+    for spelled in (f" {target}", f"\t{target}\n"):
+        run("write_file", filepath=spelled, content="x\n")
+        check(f"a path outside the project is asked about, spaces around it or not {spelled[:1]!r}",
+              asked == ["Write File"] and not os.path.exists(target), str(asked))
+    if hasattr(os, "symlink") and os.name != "nt":
+        os.makedirs("linked", exist_ok=True)
+        os.symlink(os.path.join(outside, "c.txt"), os.path.join("linked", "a.txt"))
+        run("copy_file", src="a.txt", dst="linked")
+        with open(os.path.join(outside, "c.txt"), encoding="utf-8") as handle:
+            kept = handle.read()
+        check("a copy into a folder is asked about when the file there is a link out of the project",
+              asked == ["Copy File"] and kept == "from elsewhere\n", f"{asked} {kept!r}")
     check("nothing is left allowed once the call is over",
           config.POLICY_AUTO_ALLOW is False)
 

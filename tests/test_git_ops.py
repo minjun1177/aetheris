@@ -495,6 +495,25 @@ check("git is told nobody can answer a prompt",
       git_ops._environment().get("GIT_TERMINAL_PROMPT") == "0")
 check("and every call has a ceiling", git_ops.GIT_TIMEOUT > 0)
 
+print("\n--- a copy into a folder commits the copy, not the folder ---")
+folder = new_repo()
+os.chdir(folder)
+git_ops._repo_root_cache.clear()
+write(folder, "docs/guide.md", "v1\n")
+write(folder, "a.txt", "new\n")
+git("add", "-A", cwd=folder)
+git("commit", "-q", "-m", "docs", cwd=folder)
+write(folder, "docs/guide.md", "v1\nmine, not committed\n")
+write(folder, "docs/draft.md", "mine, never added\n")
+from aetheris import tools
+tools.dispatch_tool("copy_file", {"src": "a.txt", "dst": "docs"})
+held = git("show", "--name-only", "--format=", cwd=folder).stdout.split()
+check("only the copied file is in the commit", held == ["docs/a.txt"], str(held))
+ok, message = git_ops.undo_last()
+check("and /undo takes back that file alone",
+      ok and not os.path.exists("docs/a.txt") and read(folder, "docs/guide.md").endswith("committed\n")
+      and os.path.exists("docs/draft.md"), message)
+
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 print()
 if failures:

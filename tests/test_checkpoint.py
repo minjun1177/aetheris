@@ -168,6 +168,19 @@ if os.name != "nt" and os.geteuid() != 0:
           and read("three/f.txt") == "three before\n" and read("four/f.txt") == "four after\n",
           said)
 
+print("\n--- a copy into a folder that replaces a file there ---")
+from aetheris import tools
+place = tempfile.mkdtemp(prefix="into-folder-")
+os.chdir(place)
+os.makedirs("docs")
+for name, text in (("a.txt", "new\n"), ("docs/a.txt", "precious\n")):
+    with open(name, "w", encoding="utf-8") as handle:
+        handle.write(text)
+tools.dispatch_tool("copy_file", {"src": "a.txt", "dst": "docs"})
+check("the copy happened", read("docs/a.txt") == "new\n")
+ok, said = checkpoint.undo_last()
+check("and /undo puts the replaced file back", ok and read("docs/a.txt") == "precious\n", said)
+
 os.chdir(here)
 print()
 if failures:

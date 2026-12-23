@@ -1294,12 +1294,22 @@ def _arguments_read(function_name: str, arguments: dict) -> dict:
     return tool.canonical(arguments) if tool is not None else arguments
 
 
-def _unmention_arguments(arguments: dict) -> dict:
-    """`arguments` with every path argument passed through `_unmention`."""
-    changed = {key: _unmention(arguments[key].strip()) for key in _PATH_ARGUMENTS
+def _settle_paths(function_name: str, arguments: dict) -> dict:
+    """`arguments` with every path as the handler will use it, before anything judges it.
+
+    The handlers drop the spaces around a path and an `@` copied from a mention,
+    and a copy into a folder writes a file inside it. Judged as it was sent, a
+    path one space away from the real one passed every guard: outside the
+    project, a file the harness protects, what /undo has to keep.
+    """
+    ours = toolspec.get(function_name) is not None      # an MCP tool reads its own spaces
+    settled = {key: _unmention(arguments[key].strip()) for key in _PATH_ARGUMENTS
                if isinstance(arguments.get(key), str)
-               and arguments[key].strip().startswith("@")}
-    return {**arguments, **changed} if changed else arguments
+               and (ours or arguments[key].strip().startswith("@"))}
+    if function_name == "copy_file" and settled.get("src") and settled.get("dst") \
+            and os.path.isdir(settled["dst"]):
+        settled["dst"] = os.path.join(settled["dst"], os.path.basename(settled["src"]))
+    return {**arguments, **settled}
 
 
 def _as_path(value, name: str = "filepath") -> tuple:
@@ -2168,11 +2178,10 @@ def handle_copy_file(src: str, dst: str) -> str:
     if complaint:
         return complaint
     details = [("from", src), ("to", dst)]
-    target = os.path.join(dst, os.path.basename(src)) if os.path.isdir(dst) else dst
-    if os.path.isfile(target):
+    if os.path.isfile(dst):
         # Copying replaces the file there; the prompt said only "from" and "to".
-        details.append(("replaces", f"the existing {target} "
-                                    f"({os.path.getsize(target):,} bytes)"))
+        details.append(("replaces", f"the existing {dst} "
+                                    f"({os.path.getsize(dst):,} bytes)"))
     approved = _approval_prompt("Copy File", details, rule=f"copy_file({src})")
     if not approved: return "[System] User denied file copy."
     try:
@@ -4408,7 +4417,7 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
         arguments = {}
     if toolspec.get(function_name) is not None:
         function_name = toolspec.get(function_name).name    # a rule names the tool, not an alias
-    arguments = _unmention_arguments(_arguments_read(function_name, arguments))
+    arguments = _settle_paths(function_name, _arguments_read(function_name, arguments))
     vault.watch(arguments)          # a secret file outside the workspace, named here
 
     _fmt_tool_call(function_name, arguments)
@@ -4454,7 +4463,8 @@ def _dispatch(function_name: str, arguments: dict) -> str | None:
             f"hook: {pre.reason}\nDo not retry the same call; change it to satisfy the "
             "hook, or tell the user it was stopped.")
     if pre.updated:
-        arguments = _arguments_read(function_name, {**arguments, **pre.updated})
+        arguments = _settle_paths(
+            function_name, _arguments_read(function_name, {**arguments, **pre.updated}))
         # The guards and rules were read for the call as made; a hook's
         # rewrite must not be a way round any of them.
         refused = _guard_refusal(function_name, arguments)

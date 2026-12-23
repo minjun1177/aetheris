@@ -317,7 +317,7 @@ try:
               str(result)[:120])
     check(".env is untouched", open(".env", encoding="utf-8").read() == "KEEP=1\n")
     check("the files a call writes are read without the @",
-          tools._target_paths("write_file", tools._unmention_arguments({"filepath": "@.env"}))
+          tools._target_paths("write_file", tools._settle_paths("write_file", {"filepath": "@.env"}))
           == [".env"])
 finally:
     os.chdir(here)
