@@ -468,17 +468,38 @@ def git_runs_another_program(pattern: str, target: str) -> bool:
     return False
 
 
-def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: str = None) -> bool:
-    """Whether `rule` covers this call. `granting` is True for an allow rule;
-    `anchor` is where a Claude-style `/p` starts (see `_anchor`)."""
-    name, pattern = _split_rule(rule, anchor)
+def _names_tool(rule: str, name: str, tool: str, granting: bool) -> bool:
+    """Whether the tool half of `rule` - `name`, once translated - covers `tool`."""
     names = _CLAUDE_GROUPS.get(rule.partition("(")[0].strip(), (name,))
     if not granting and len(names) == 1 and name in _WRITES_CONTENT:
         names = _CONTENT_WRITERS    # a Claude group keeps its own, delete included
     if granting and len(names) > 1:
         names = tuple(each for each in names if each not in _REMOVING)
-    if not any(fnmatch(_normalise(tool), _normalise(each)) or _whole_server(each, tool)
-               for each in names):
+    return any(fnmatch(_normalise(tool), _normalise(each)) or _whole_server(each, tool)
+               for each in names)
+
+
+def unreadable():
+    """What says of a path whether a deny rule keeps `read_file` from it; None
+    when no such rule is in force. For the tools that read many files in one
+    call - a search, a diff - and so name none of them to the rules."""
+    from aetheris import config
+    if not config.PERMISSIONS_ENABLED:
+        return None
+    rules = [(rule, _anchor(source)) for rule, source in rules_for("deny")
+             if _names_tool(rule, _split_rule(rule)[0], "read_file", False)]
+    if not rules:
+        return None
+    return lambda path: any(matches(rule, "read_file", form, anchor=anchor)
+                            for rule, anchor in rules
+                            for spelling in _spellings(path) for form in spelling)
+
+
+def matches(rule: str, tool: str, target: str, granting: bool = False, anchor: str = None) -> bool:
+    """Whether `rule` covers this call. `granting` is True for an allow rule;
+    `anchor` is where a Claude-style `/p` starts (see `_anchor`)."""
+    name, pattern = _split_rule(rule, anchor)
+    if not _names_tool(rule, name, tool, granting):
         return False
     if not pattern:
         return True

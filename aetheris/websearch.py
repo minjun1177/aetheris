@@ -389,6 +389,7 @@ def _gather(query):
 # hold more of one in memory than that - and eight candidate URLs are fetched
 # at once, any of which may turn out to be a download rather than a page.
 _FETCH_MAX_BYTES = 4 * 1024 * 1024
+_MAX_REDIRECTS = 5
 
 
 def _fetch(cand):
@@ -397,16 +398,21 @@ def _fetch(cand):
     try:
         # A result's address comes from a search engine, not from anybody
         # here: the same rule as `get_url`, at the start and after redirects.
-        if netguard.refusal(cand["url"]):
-            cand["text"] = ""
-            return cand
-        resp = requests.get(cand["url"], headers=UA, stream=True,
-                            timeout=config.SEARCH_FETCH_TIMEOUT)
-        try:
-            if any(netguard.refusal(hop.url) for hop in resp.history) or \
-                    netguard.refusal(resp.url):
-                cand["text"] = ""
+        # Every hop before it is asked: followed first and checked after, a page
+        # could still have a request made on this network, answer unread.
+        url = cand["url"]
+        for _hop in range(_MAX_REDIRECTS + 1):
+            if netguard.refusal(url):
                 return cand
+            resp = requests.get(url, headers=UA, stream=True, allow_redirects=False,
+                                timeout=config.SEARCH_FETCH_TIMEOUT)
+            if not (resp.is_redirect and resp.headers.get("Location")):
+                break
+            url = requests.compat.urljoin(url, resp.headers["Location"])
+            resp.close()
+        else:
+            return cand
+        try:
             resp.raise_for_status()
             is_html = "html" in resp.headers.get("Content-Type", "").lower()
             chunks, total = [], 0

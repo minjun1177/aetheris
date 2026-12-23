@@ -190,6 +190,131 @@ os.chdir(here)
 shutil.rmtree(root, ignore_errors=True)
 shutil.rmtree(plain, ignore_errors=True)
 
+print("\n--- both engines see the same files, dot folders among them ---")
+from aetheris import git_ops, permissions     # noqa: E402
+engines = [("built in", lambda: "")] + ([("ripgrep", real)] if real() else [])
+in_git = tempfile.mkdtemp(prefix="search-dots-")
+git_ops._repo_root_cache.clear()
+no_git = tempfile.mkdtemp(prefix="search-dots-plain-")
+for root in (in_git, no_git):
+    write(root, "ci.txt", "needle in the open\n")
+    write(root, ".github/workflows/ci.yml", "needle in a workflow\n")
+    write(root, ".eslintrc", "needle in a dotfile\n")
+    write(root, ".git/needle.txt" if root == in_git else ".cache/needle.txt", "needle nobody wants\n")
+    write(root, "node_modules/x/a.js", "needle in a dependency\n")
+write(in_git, ".gitignore", "node_modules/\n")
+subprocess.run(["git", "init", "-q"], cwd=in_git)
+try:
+    for name, which in engines:
+        tools._ripgrep = which
+        os.chdir(in_git)
+        found = tools.handle_search_in_file("needle")
+        check(f"{name}: a dot folder git does not ignore is searched",
+              "ci.yml" in found and ".eslintrc" in found and "ci.txt" in found, found)
+        check(f"{name}: git's own folder is not, nor what it ignores",
+              "nobody wants" not in found and "dependency" not in found, found)
+        os.chdir(no_git)
+        found = tools.handle_search_in_file("needle")
+        check(f"{name}: without git, dot folders and dependencies are left out, dotfiles are not",
+              ".eslintrc" in found and "nobody wants" not in found and "ci.yml" not in found
+              and "dependency" not in found, found)
+
+    print("\n--- what a deny rule keeps from being read is not found by searching ---")
+    os.chdir(in_git)
+    write(in_git, "private/pay.py", "SALARY = 9000  # needle\ndef pay_kim():\n    pass\n")
+    subprocess.run(["git", "add", "-A"], cwd=in_git)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], cwd=in_git)
+    write(in_git, "private/pay.py", "SALARY = 9999  # needle\ndef pay_kim():\n    pass\n")
+    write(in_git, "ci.txt", "needle, still in the open\n")
+    for rule in ("Read(private/**)", "read_file(private/*)"):
+        permissions.hold("deny", [rule], "test")
+        for name, which in engines:
+            tools._ripgrep = which
+            found = tools.handle_search_in_file("needle")
+            check(f"{name}, {rule}: its lines are not shown, the others are",
+                  "SALARY" not in found and "ci.txt" in found, found)
+            check("and that something was left out is said", "deny rule" in found, found)
+        check(f"{rule}: nor in the diff", "9999" not in tools.handle_git_diff()
+              and "still in the open" in tools.handle_git_diff(), tools.handle_git_diff())
+        if config.TREE_SITTER_AVAILABLE:
+            check(f"{rule}: nor by symbol", "private" not in tools.handle_find_symbol("pay_kim"),
+                  tools.handle_find_symbol("pay_kim"))
+        permissions.release("test")
+    check("with no such rule nothing is said", "deny rule" not in tools.handle_search_in_file("needle"))
+finally:
+    tools._ripgrep = real
+    permissions.release("test")
+
+print("\n--- a page that sends the search somewhere private ---")
+import http.server                      # noqa: E402
+import threading                        # noqa: E402
+from aetheris import netguard, websearch      # noqa: E402
+reached = []
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *arguments):
+        pass
+
+    def do_GET(self):
+        reached.append(self.path)
+        self.send_response(302 if self.path in ("/public", "/moved") else 200)
+        if self.path == "/public":
+            self.send_header("Location", "/private")
+        if self.path == "/moved":
+            self.send_header("Location", "/article")
+        self.end_headers()
+        if self.path not in ("/public", "/moved"):
+            self.wfile.write(b"the text of the page")
+
+
+site = http.server.HTTPServer(("127.0.0.1", 0), Site)
+threading.Thread(target=site.serve_forever, daemon=True).start()
+real_refusal = netguard.refusal
+netguard.refusal = lambda url, resolve=None: "private" if url.endswith("/private") else ""
+try:
+    base = f"http://127.0.0.1:{site.server_port}"
+    page = websearch._fetch({"url": base + "/public", "text": "", "title": "", "snippet": "", "source": "x"})
+    check("the private address is never asked for anything", reached == ["/public"], str(reached))
+    check("and nothing is taken from it", page["text"] == "")
+    page = websearch._fetch({"url": base + "/moved", "text": "", "title": "", "snippet": "", "source": "x"})
+    check("an ordinary redirect is still followed", page["text"] == "the text of the page", page["text"])
+finally:
+    netguard.refusal = real_refusal
+    site.shutdown()
+
+print("\n--- call_api sends the body it was given ---")
+bodies = []
+
+
+class Api(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *arguments):
+        pass
+
+    def do_POST(self):
+        bodies.append((self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"),
+                       self.headers.get("Content-Type")))
+        self.send_response(200)
+        self.end_headers()
+
+
+import json                             # noqa: E402
+api = http.server.HTTPServer(("127.0.0.1", 0), Api)
+threading.Thread(target=api.serve_forever, daemon=True).start()
+for payload, wanted in (('{"a": 1}', {"a": 1}), ('[{"id": 1}, {"id": 2}]', [{"id": 1}, {"id": 2}]),
+                        ([{"id": 1}], [{"id": 1}]), ("123", 123), ("false", False), ('"a word"', "a word"),
+                        ([], []), ({}, {})):
+    tools._send_api_call(f"http://127.0.0.1:{api.server_port}/", "POST", "", payload)
+    body, kind = bodies.pop()
+    check(f"{payload!r} arrives as JSON", bool(body) and json.loads(body) == wanted
+          and "json" in (kind or ""), f"{body!r} {kind}")
+tools._send_api_call(f"http://127.0.0.1:{api.server_port}/", "POST", "", "a=1&b=한글")
+check("text that is not JSON arrives as it is", bodies.pop()[0] == "a=1&b=한글")
+tools._send_api_call(f"http://127.0.0.1:{api.server_port}/", "POST", "", "")
+check("and no payload is no body", bodies.pop()[0] == "")
+api.shutdown()
+os.chdir(tempfile.gettempdir())
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

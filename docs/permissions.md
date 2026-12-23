@@ -55,7 +55,9 @@ A rule is a tool name, optionally followed by a pattern in parentheses matched
 against the call's main argument - the command for `run_cmd`, the path for a
 file tool, the URL for a network tool. Both halves accept `*` and `?`. A pattern
 with no wildcard also covers `<pattern> <anything>`, so `run_cmd(git status)`
-already allows `git status --short`.
+already allows `git status --short`. A pattern that starts with `=` is exactly
+what follows it, wildcards and all: `run_cmd(=rm *.tmp)` allows that command and
+no other, which is what `a` at a question saves.
 
 Claude Code's rules work as well, read the way Claude Code reads them:
 
@@ -63,7 +65,7 @@ Claude Code's rules work as well, read the way Claude Code reads them:
 | :--- | :--- |
 | `Bash(rm *)`, `Bash(rm:*)` | `run_cmd` (`rm:*` is `rm`, with or without arguments - not `rmdir`) |
 | `Edit(...)`, `Write(...)`, `MultiEdit(...)`, `NotebookEdit(...)` | every tool that writes a file: `write_file`, `edit_file`, `multi_edit`, `edit_notebook`, `delete_file`, `copy_file`, `move_file`. As an **allow**, not `delete_file` or `move_file` - Claude Code has no tool that deletes |
-| `Read(...)` | `read_file`, `read_notebook`, `view_image`, `get_code_skeleton`, `query_ast_node`, `list_dir` |
+| `Read(...)` | `read_file`, `read_notebook`, `view_image`, `get_code_skeleton`, `query_ast_node`, `list_dir`. As a **deny**, `search_in_file`, `find_symbol` and `git_diff` leave those files out as well |
 | `WebFetch(domain:example.com)` | `get_url` to that host (`*.example.com` for its subdomains) |
 | `Agent`, `Task`, `TaskStop`, ... | the matching tool, by current or old name |
 

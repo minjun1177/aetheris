@@ -111,7 +111,10 @@ def _definitions_in(root: str, path: str) -> list:
 def _source_files(root: str) -> tuple:
     """(the project's source files Tree-sitter can read, whether the list was cut)."""
     from aetheris import tools
-    files = [name for name in tools._workspace_files(root) if tools._detect_language(name)]
+    from aetheris import permissions
+    kept_from = permissions.unreadable()
+    files = [name for name in tools._workspace_files(root) if tools._detect_language(name)
+             and not (kept_from and kept_from(os.path.join(root, name)))]
     return files[:MAX_FILES], len(files) > MAX_FILES
 
 

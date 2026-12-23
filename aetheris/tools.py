@@ -2657,6 +2657,15 @@ def handle_git_diff() -> str:
         argv = git_ops.command("diff")
         if argv is None:
             return f"[Error] git diff refused: {git_ops.refusal()}"
+        kept_from = permissions.unreadable()
+        if kept_from:
+            # Named from the top of the work tree, wherever in it this is.
+            top = git_ops.repo_root() or os.getcwd()
+            named = subprocess.run([*argv, "--name-only", "--no-renames", "-z"], capture_output=True,
+                                   timeout=60, stdin=subprocess.DEVNULL)
+            names = [n for n in named.stdout.decode("utf-8", "replace").split("\0") if n]
+            argv += ["--no-renames", "--", ":(top)"]
+            argv += [f":(top,exclude,literal){n}" for n in names if kept_from(os.path.join(top, n))]
         res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
@@ -2805,10 +2814,13 @@ def _cut_line(text: str) -> str:
 def _search_python(root: str, pattern, glob: str, context: int) -> tuple:
     """(blocks, matches, truncated) without ripgrep. A block is a list of lines."""
     blocks, matches = [], 0
+    kept_from = permissions.unreadable()
     for relative in _workspace_files(root):
         if glob and not _glob_matches(glob, relative):
             continue
         path = os.path.join(root, relative)
+        if kept_from and kept_from(path):
+            continue
         try:
             if os.path.getsize(path) > _SEARCH_MAX_BYTES or _looks_binary(path):
                 continue
@@ -2851,6 +2863,12 @@ def _search_ripgrep(rg: str, root: str, query: str, is_regex: bool, glob: str,
         command.append("--fixed-strings")
     if glob:
         command += ["--glob", glob]
+    # The files `_workspace_files` would list: dotfiles among them, which ripgrep
+    # leaves out by itself - a search of .github/ came back with "no matches".
+    left_out = [".git"] if git_ops.repo_root(root) else [".*/", *(f"{d}/" for d in _SEARCH_SKIP_DIRS)]
+    command.append("--hidden")
+    for name in left_out:
+        command += ["--glob", f"!{name}"]
     command += ["--regexp", query, "--", "."]
     try:
         done = subprocess.run(command, cwd=root, capture_output=True, timeout=60)
@@ -2860,6 +2878,7 @@ def _search_ripgrep(rg: str, root: str, query: str, is_regex: bool, glob: str,
         return [], 0, False
     if done.returncode != 0:
         return None         # a pattern ripgrep's engine refuses, say; Python may not
+    kept_from, denied = permissions.unreadable(), {}
     blocks, block, matches = [], [], 0
     for raw in done.stdout.decode("utf-8", "replace").splitlines():
         if raw == "--":
@@ -2872,6 +2891,11 @@ def _search_ripgrep(rg: str, root: str, query: str, is_regex: bool, glob: str,
         if not number:
             continue
         name = name[2:] if name.startswith("./") else name
+        if kept_from:
+            if name not in denied:
+                denied[name] = kept_from(os.path.join(root, name))
+            if denied[name]:
+                continue
         mark = number.group(2)
         block.append(f"{name}{mark}{number.group(1)}{mark} {_cut_line(rest[number.end():])}")
         if mark == ":":
@@ -2936,12 +2960,14 @@ def handle_search_in_file(query: str, is_regex: bool = False, glob: str = "",
         return f"[Error] Search failed: {e}"
     blocks, matches, truncated = found
     where = f" in {glob}" if glob else ""
+    note = ("\n(Files a deny rule keeps from being read were not searched.)"
+            if permissions.unreadable() else "")
     if not matches:
-        return f"[Search] No matches found for: {query}{where}"
+        return f"[Search] No matches found for: {query}{where}{note}"
     header = (f"[Search] Showing the first {SEARCH_MAX_MATCHES} matches for '{query}'{where} "
               f"(more exist - narrow it with glob):\n" if truncated else
               f"[Search] Found {matches} match(es) for '{query}'{where}:\n")
-    return header + ("\n--\n" if context else "\n").join("\n".join(b) for b in blocks)
+    return header + ("\n--\n" if context else "\n").join("\n".join(b) for b in blocks) + note
 
 
 def handle_call_api(url: str, method: str, headers: str = "", payload: str = "") -> str:
@@ -2983,15 +3009,16 @@ def _send_api_call(url: str, method: str, headers, payload) -> str:
             elif isinstance(headers, dict):
                 req_headers.update(headers)
 
-        req_body = None
-        if payload:
+        # Any JSON value, a list or a bare number as much as an object: what was
+        # not an object used to go out as an empty body, with a 200 to show for it.
+        body_args = {}
+        if payload not in ("", None):
+            body_args = {"json": payload}
             if isinstance(payload, str):
                 try:
-                    req_body = json.loads(payload)
+                    body_args = {"json": json.loads(payload)}
                 except json.JSONDecodeError:
-                    req_body = payload
-            elif isinstance(payload, dict):
-                req_body = payload
+                    body_args = {"data": payload.encode("utf-8")}
 
         # Streamed and capped for the same reason `get_url` is: an endpoint
         # that answers with a hundred megabytes should be an error the model
@@ -3001,8 +3028,6 @@ def _send_api_call(url: str, method: str, headers, payload) -> str:
         # approved. The model is shown the 3xx and can ask for the new URL.
         common = {"headers": req_headers, "timeout": 30, "stream": True,
                   "allow_redirects": False}
-        body_args = {"json": req_body if isinstance(req_body, dict) else None,
-                     "data": req_body if isinstance(req_body, str) else None}
         if method == "GET":
             resp = requests.get(url, **common)
         elif method == "POST":
