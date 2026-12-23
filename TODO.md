@@ -173,12 +173,14 @@ Bench and release
 * [ ] Publish a full polyglot run with the 20-turn budget (the last one stopped at 17 of 34)
 
 From the audit of 2026-12-23
-* [ ] `mentions.expand` also runs over the note that a background command ended, so an `@name` in its output pulls that file in; expand what the person typed alone
-* [ ] `REMOTE_HOST=0.0.0.0` set by hand listens on every interface without a pairing code
-* [ ] Checkpoints are told apart by process id, which a later process can be given again
-* [ ] A new file is made 0644 whatever the umask says (077, say)
-* [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another); keep its answer, by the stamps of the files git names, if a write is felt to be slow
-* [ ] A socket that goes away in the few ms before bwrap mounts still makes the sandboxed command fail; start it again on that error if it is seen
+* [x] An `@name` in the output of a background command that ended no longer pulls that file in
+* [x] `REMOTE_HOST` set by hand to an address others can reach asks for the pairing code
+* [x] Checkpoints are told apart by a number of the session's own, not by process id
+* [x] A new file follows the umask
+* [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another). Left on purpose: a kept answer and a check without git were both tried on 2026-12-24, and each let a sandboxed command out (`tests/test_sandbox.py`, "What git says can be bent")
+* [ ] `git_ops.refusal` looks and git runs a moment later: a sandboxed command that keeps making and removing `.git/commondir` gets its own config read in between (seen after some 9000 git calls). Start with `GIT_COMMON_DIR` set to the `.git` that was looked at, for `_git`, `_git_bytes` and the callers of `command`
+* [ ] `/remote on lan` with a door already open on loopback changes nothing and does not say so
+* [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 
 From the push reviews of the 1.5 fixes
 * [ ] `permissions._whole_server` compares without `_normalise`, so `mcp__GitHub` misses on macOS and Windows, where rules fold case

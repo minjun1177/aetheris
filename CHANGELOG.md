@@ -152,6 +152,16 @@ own, and out to a package of its own only when someone needs it there.
   in dot folders with ripgrep as without.
 - **`-p` with a `--resume` that finds nothing** says so on stderr; stdout is
   the answer alone.
+- **A remote others can reach always asks for the code.** `REMOTE_HOST` set
+  by hand to `0.0.0.0` or a network address opened the session to whoever had
+  the link; only `/remote on lan` asked. `REMOTE_PAIR never` still turns it off.
+- **An `@name` a background command printed attaches nothing.** The note that
+  it had ended was read like a typed line, so its output could pull a file in.
+- **A new file follows your umask**, where it was always readable by everyone.
+- **`/undo` cannot reach an earlier session's edit** that happened to run
+  under the same process id.
+- **A sandboxed command no longer fails** because another program's socket went
+  away as it started.
 
 ## 1.5.0 - 2026-12-14
 
