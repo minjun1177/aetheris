@@ -71,16 +71,40 @@ def _manifest(root: str) -> dict:
     return {}
 
 
+def _switches(path: str) -> dict:
+    """`enabledPlugins` of one of Claude Code's settings files."""
+    table = _json(path).get("enabledPlugins")
+    return {str(k): v is True for k, v in table.items()} if isinstance(table, dict) else {}
+
+
+def _user_switches() -> dict:
+    return _switches(os.path.join(os.path.expanduser("~"), ".claude", "settings.json"))
+
+
+def _project_settings() -> list[str]:
+    return [os.path.abspath(os.path.join(".claude", name))
+            for name in ("settings.json", "settings.local.json")]
+
+
 def _enabled_map() -> dict:
-    """`enabledPlugins` from Claude Code's settings; a later file overrides an earlier."""
-    merged: dict = {}
-    for path in (os.path.join(os.path.expanduser("~"), ".claude", "settings.json"),
-                 os.path.abspath(os.path.join(".claude", "settings.json")),
-                 os.path.abspath(os.path.join(".claude", "settings.local.json"))):
-        table = _json(path).get("enabledPlugins")
-        if isinstance(table, dict):
-            merged.update({str(k): v is True for k, v in table.items()})
+    """`enabledPlugins` from Claude Code's settings; a later file overrides an earlier.
+
+    A project's file came with the project. It may turn a plugin on, which has a
+    question of its own; it turns off one the person has on only once trusted."""
+    mine = _user_switches()
+    merged = dict(mine)
+    for path in _project_settings():
+        table = _switches(path)
+        if turned_off_by(path) and not trust.is_trusted(path):
+            table = {key: on for key, on in table.items() if on or not mine.get(key)}
+        merged.update(table)
     return merged
+
+
+def turned_off_by(path: str) -> list[str]:
+    """The plugins the person has on that a project's settings file turns off."""
+    mine = _user_switches() if config.CLAUDE_COMPAT else {}
+    return [key for key, on in _switches(path).items() if not on and mine.get(key)]
 
 
 def _same(left, right) -> bool:
@@ -168,9 +192,7 @@ def _inputs() -> list[str]:
     home = os.path.expanduser("~")
     return [os.path.join(home, ".claude", "plugins", "installed_plugins.json"),
             os.path.join(home, ".claude", "settings.json"),
-            os.path.abspath(os.path.join(".claude", "settings.json")),
-            os.path.abspath(os.path.join(".claude", "settings.local.json")),
-            local_file(), marketplace_installed_file()]
+            *_project_settings(), local_file(), marketplace_installed_file()]
 
 
 def marketplace_installed_file() -> str:
@@ -183,7 +205,8 @@ def discover() -> list[Plugin]:
 
     Read again only when a file it was built from changed: the "/" menu asks
     for it on every keypress, through commands.directories."""
-    key = (bool(config.CLAUDE_COMPAT), os.getcwd(), tuple(_stamp(p) for p in _inputs()))
+    key = (bool(config.CLAUDE_COMPAT), os.getcwd(), tuple(_stamp(p) for p in _inputs()),
+           tuple(trust.is_trusted(p) for p in _project_settings() if os.path.isfile(p)))
     if _cache.get("key") == key and all(_stamp(p) == s for p, s in _cache["watched"]):
         return list(_cache["found"])
     found = _discover()

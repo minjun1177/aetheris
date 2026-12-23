@@ -115,7 +115,7 @@ With `SANDBOX` on, a server runs in the sandbox, as the linter it stands in for 
 Three sources:
 
 - **Installed here**: `/plugin install`, from a marketplace or the plugin directory (below), kept in `~/.aetheris/plugins/installed_plugins.json`.
-- **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. Aetheris never writes these files.
+- **Claude Code's installed plugins** (`CLAUDE_COMPAT` on): `~/.claude/plugins/installed_plugins.json`, for entries enabled in `enabledPlugins` of `~/.claude/settings.json` or the project's `.claude/settings.json` / `settings.local.json`, with scope `user`, or `project`/`local` for this project. A project's file that turns off a plugin you have on does so only once you trust it: a clone could otherwise switch off a guard. You are asked at start-up. Aetheris never writes these files.
 - **Your own folders**: `/plugin add <dir>`, kept in `~/.aetheris/plugins.json`.
 
 ### Marketplaces

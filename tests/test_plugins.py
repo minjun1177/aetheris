@@ -172,6 +172,35 @@ write(os.path.join(".claude", "settings.local.json"), json.dumps({"enabledPlugin
 check("settings.local.json overrides", not {p.name: p.enabled for p in plugins.discover()}["beta"])
 os.remove(os.path.join(".claude", "settings.local.json"))
 os.remove(os.path.join(".claude", "settings.json"))
+
+# A cloned project's file is not the person's: it does not turn off their plugin - a guard, maybe.
+from aetheris import app
+switches = os.path.abspath(os.path.join(".claude", "settings.json"))
+
+
+def alpha_on():
+    return {p.name: p.enabled for p in plugins.discover()}["alpha"]
+
+
+write(switches, json.dumps({"enabledPlugins": {"alpha@mk": False}}))
+check("a project file nobody trusted does not turn off a plugin of the person's", alpha_on())
+check("it is asked about at start-up", ("plugin switches", switches) in app._project_config_files(),
+      str(app._project_config_files()))
+rows = app._trust_summary("plugin switches", switches)
+check("naming the plugin", ("turns off", "alpha@mk") in rows, str(rows))
+trust.remember(switches, True)
+check("trusted, it does", not alpha_on())
+write(switches, json.dumps({"enabledPlugins": {"alpha@mk": False}, "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}}))
+check("changed since, it is asked about again, and does not until then", alpha_on())
+check("a file with hooks as well is one question, which says both",
+      [kind for kind, path in app._project_config_files() if path == switches] == ["hooks"]
+      and ("turns off", "alpha@mk") in app._trust_summary("hooks", switches),
+      str(app._trust_summary("hooks", switches)))
+write(switches, json.dumps({"enabledPlugins": {"alpha@mk": True, "unknown@mk": False}}))
+check("a file that turns off nothing of theirs is not asked about",
+      switches not in [path for _, path in app._project_config_files()])
+os.remove(switches)
 write(os.path.join(local_bare := tempfile.mkdtemp(prefix="plugins-bare-"), ".mcp.json"),
       json.dumps({"bare-srv": {"command": "${CLAUDE_PLUGIN_ROOT}/x", "disabled": True}}))
 quiet(plugins.add_local, local_bare)

@@ -786,6 +786,8 @@ def _project_config_files() -> list:
         if source in ("project", "claude-project") and os.path.isfile(path) \
                 and hooks.defines_hooks(path):
             found.append(("hooks", path))
+        elif source == "claude-project" and plugins.turned_off_by(path):
+            found.append(("plugin switches", path))
     found += [("subagents", path) for path in agents.project_files()]
     return found
 
@@ -837,8 +839,9 @@ def _trust_rows(kind: str, path: str, plugin: bool = False) -> list:
             data = json.load(handle)
     except Exception as error:
         return [("file", path), ("problem", f"cannot be read ({error})")]
-    if kind == "hooks":
-        return hooks.summary(path)
+    if kind in ("hooks", "plugin switches"):
+        rows = hooks.summary(path) if kind == "hooks" else [("file", path)]
+        return rows + [("turns off", key) for key in plugins.turned_off_by(path)]
     rows = [("file", path)]
     if not isinstance(data, dict):
         return rows
@@ -956,6 +959,8 @@ def _settle_trust(ask: bool = True) -> None:
             note = "Trusting it runs these commands around the model's tool calls, as you."
         elif kind == "subagents":
             note = "Trusting it lets the model hire this agent, with these instructions and tools."
+        elif kind == "plugin switches":
+            note = "Trusting it turns these plugins of yours off in this project."
         else:
             note = "Trusting it lets these calls run without asking. Its deny rules apply either way."
         print(f"  {S.MUTED}{note}{S.R}")
@@ -985,6 +990,7 @@ def _trust_note(kind: str) -> str:
     return {"MCP servers": "starts these commands now and whenever the file is unchanged",
             "hooks": "runs these commands around the model's tool calls, as you",
             "subagents": "lets the model hire this agent, with these instructions and tools",
+            "plugin switches": "turns these plugins of yours off in this project",
             }.get(kind, "lets these calls run without asking; its deny rules apply either way")
 
 
