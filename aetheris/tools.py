@@ -16,7 +16,8 @@ import psutil
 from aetheris import atomic
 from aetheris import config
 from aetheris.config import S, TREE_SITTER_AVAILABLE, _TS_LANGUAGES, _EXT_TO_LANG
-from aetheris.tui import _fmt_tool_call, _approval_prompt, ask_the_driver as _ask_the_driver
+from aetheris.tui import (DrawnAbove, _fmt_tool_call, _approval_prompt,
+                          ask_the_driver as _ask_the_driver)
 from aetheris.skills import handle_use_skill
 from aetheris import mcp_client
 from aetheris import netguard
@@ -1959,8 +1960,8 @@ def _ask_about_change(label: str, filepath: str, before: str, after: str,
     # The terminal has the diff above the box; a remote approver has only the
     # details, so it travels there as text (`tui._ask_approval` skips it).
     a, b = _shown(before), _shown(after)
-    details = list(details) + [("diff", _cut("\n".join(
-        row for group in hunks for row in _hunk_lines(a, b, group)), 2000))]
+    details = list(details) + [("diff", DrawnAbove(_cut("\n".join(
+        row for group in hunks for row in _hunk_lines(a, b, group)), 2000)))]
     extra = {"hunks": True} if len(hunks) > 1 else {}
     answer = _approval_prompt(label, details, rule=rule, **extra)
     if answer != "hunks":
@@ -2149,7 +2150,7 @@ def handle_multi_edit(edits: str) -> str:
         details.append(("path", f"{files[key][0]}  ({len(steps)} change"
                                 f"{'s' if len(steps) != 1 else ''}, "
                                 f"{moved:+d} line{'s' if abs(moved) != 1 else ''})"))
-    details.append(("diff", _cut(_batch_diff(originals, staged, files), 1200)))
+    details.append(("diff", DrawnAbove(_cut(_batch_diff(originals, staged, files), 1200))))
     rule = (f"edit_file({files[next(iter(files))][0]})" if len(files) == 1 else "")
     with _speaking_if_asked():
         for key, text in staged.items():

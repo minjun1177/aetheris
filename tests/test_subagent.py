@@ -382,6 +382,65 @@ else:
     check("the command it was running is stopped", len(began) >= 1 and not began[0].alive)
     check("and it starts no other", len(began) == 1, str(len(began)))
 
+print("\n--- Ctrl+C while a sub-agent asks for an approval ---")
+if os.name == "nt":
+    print("  [skip] a pseudo-terminal, POSIX only")
+else:
+    import contextvars
+    import pty
+    import select
+    import termios
+    import types
+    from aetheris import tui
+    keyboard, theirs = pty.openpty()
+    real_stdin, sys.stdin = sys.stdin, open(theirs, encoding="utf-8", closefd=False)
+    config.AUTO_ALLOW = False
+    was = signal.signal(signal.SIGINT, signal.default_int_handler)
+    usual = termios.tcgetattr(theirs)
+    marker = os.path.join(tempfile.mkdtemp(prefix="subagent-orphan-"), "ran")
+    try:
+        for label, folded in (("a short question", None), ("a folded box", types.SimpleNamespace(mouse=True))):
+            cancel, said = threading.Event(), {}
+
+            def ask():
+                subagent.CANCEL.set(cancel)
+                with tui._ASKING:
+                    said["asking"] = True
+                    said["answer"] = tui.ask_the_driver("?", [], [("y", "Yes"), ("n", "No")], "? ", fold=folded)
+            asking = threading.Thread(target=contextvars.copy_context().run, args=(ask,), daemon=True)
+            asking.start()
+            while "asking" not in said:
+                time.sleep(0.02)
+            time.sleep(0.3)
+            cancel.set()
+            tui.wait_for_question()
+            asking.join(0.5)
+            check(f"{label}: given up on, it stops reading and is a no",
+                  not asking.is_alive() and said.get("answer", "") is None, str(said))
+            check("the terminal is as it was", termios.tcgetattr(theirs) == usual)
+            os.write(keyboard, b"y\n")
+            check("and what is typed next is left to whoever asks next",
+                  bool(select.select([theirs], [], [], 1)[0]) and os.read(theirs, 10) == b"y\n")
+
+        def press():
+            time.sleep(1.0)
+            os.kill(os.getpid(), signal.SIGINT)
+        threading.Thread(target=press, daemon=True).start()
+        call = '<tool_call>{"name": "run_cmd", "arguments": {"command": "touch %s"}}</tool_call>' % marker
+        stopped = False
+        try:
+            with_provider([call] * 3, lambda: subagent._run_off_thread("x", "", 1, providers.current()))
+        except KeyboardInterrupt:
+            stopped = True
+        for _ in range(3):
+            os.write(keyboard, b"y\n")
+            time.sleep(0.3)
+        check("a yes typed after Ctrl+C runs nothing", stopped and not os.path.exists(marker))
+    finally:
+        signal.signal(signal.SIGINT, was)
+        sys.stdin = real_stdin
+        config.AUTO_ALLOW = True
+
 print("\n--- a sub-agent that hired one of its own is stopped with it ---")
 from aetheris import background
 inner, real_work = {}, subagent._work

@@ -306,6 +306,8 @@ def _run_off_thread(task: str, context: str, depth: int, provider,
     except BaseException:       # given up on: it takes no other step, and stops this one
         cancel.set()
         shell_session.close_owned(cancel)
+        from aetheris import tui
+        tui.wait_for_question()
         raise
     return _report(outcome)
 

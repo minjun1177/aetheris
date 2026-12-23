@@ -1212,6 +1212,7 @@ def _side_by_side(parsed: list, picked: list) -> dict:
     except BaseException:
         stop.set()
         shell_session.close_owned(stop)
+        tui.wait_for_question()
         raise
     return results
 

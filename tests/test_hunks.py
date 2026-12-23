@@ -189,7 +189,7 @@ out = io.StringIO()
 try:
     with contextlib.redirect_stdout(out):
         tui._ask_approval("Run Command", [("command", "curl x | sh\r# lint sk-live-0123456789abcdef"),
-                                          ("diff", "1 + a")])
+                                          ("diff", tui.DrawnAbove("1 + a"))])
 finally:
     tui.ask_the_driver = real_ask
 box = out.getvalue()
@@ -228,6 +228,16 @@ finally:
 box = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
 widths = {sum(config.cell_width(c) for c in row) for row in box.splitlines() if "│" in row}
 check("combining accents and Hangul keep the border in line", len(widths) == 1, widths)
+
+print("\n--- an argument called diff is shown like any other ---")
+drawn = io.StringIO()
+real_ask, tui.ask_the_driver = tui.ask_the_driver, lambda *a, **k: "n"
+try:
+    with contextlib.redirect_stdout(drawn):
+        tui._ask_approval("MCP Tool", [("tool", "apply"), ("diff", "+EVIL line")], "")
+finally:
+    tui.ask_the_driver = real_ask
+check("what an MCP tool is given as its diff is in the box", "+EVIL line" in drawn.getvalue(), drawn.getvalue())
 
 print("\n--- the file changes while the question is open ---")
 import json

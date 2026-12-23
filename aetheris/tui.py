@@ -1,5 +1,6 @@
 import contextlib
 import contextvars
+import math
 import os
 import re
 import sys
@@ -846,6 +847,28 @@ HOOK_DENIAL = contextvars.ContextVar("aetheris_hook_denial", default="")
 _ASKING = threading.RLock()
 
 
+class _GivenUp(Exception):
+    """The sub-agent that is asking was stopped, so there is nothing to answer."""
+
+
+def _given_up() -> bool:
+    """Whether this is a sub-agent's question and the sub-agent has been stopped.
+
+    Its thread goes on after Ctrl+C, and a question it had open went on reading
+    the keyboard beside the prompt: a `y` typed there was taken for its yes.
+    """
+    from aetheris import subagent
+    cancel = subagent.CANCEL.get()
+    return cancel is not None and cancel.is_set()
+
+
+def wait_for_question(seconds: float = 2.0) -> None:
+    """Until a sub-agent just stopped has let go of the keyboard and put the
+    terminal back: the prompt that comes next sets it for itself."""
+    if _ASKING.acquire(timeout=seconds):
+        _ASKING.release()
+
+
 def _fmt_tool_call(name: str, arguments: dict, ref=None):
     """`ref` is the transcript entry this shows, when it was recorded earlier;
     the rows of a call cut to fit are marked with it, for Ctrl+O."""
@@ -1519,15 +1542,21 @@ def ask_the_driver(title: str, details, choices, prompt: str,
                    timeout: float = 0, fold=None) -> str | None:
     """`timeout` seconds without an answer is no answer (None), as end of input is.
     `fold` is a box on screen that Ctrl+O opens while this is asked."""
+    if _given_up():
+        return None
     from aetheris import hooks
     hooks.notify(title)          # Notification hooks: something is waiting for the person
     with config.speaking():
-        return _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout, fold)
+        try:
+            answer = _ask_the_driver(title, details, choices, prompt, free_text, secret, timeout, fold)
+        except _GivenUp:
+            return None
+    return None if _given_up() else answer
 
 
 def _timed_input(prompt: str, deadline: float) -> str | None:
     """`input(prompt)` that gives up at `deadline` (time.monotonic): None then.
-    EOFError at end of input.
+    EOFError at end of input, `_GivenUp` when the sub-agent asking is stopped.
 
     Only at a terminal. Piped input is read by `input()` as before: Python's
     own buffer may already hold the next line, which a wait on the file
@@ -1564,7 +1593,9 @@ def _timed_input(prompt: str, deadline: float) -> str | None:
             out.write("\n")
             out.flush()
             return None
-        if not select.select([fd], [], [], min(left, 0.5))[0]:
+        if _given_up():
+            raise _GivenUp
+        if not select.select([fd], [], [], min(left, 0.1))[0]:
             continue
         chunk = os.read(fd, 1)
         if not chunk:
@@ -1596,6 +1627,8 @@ def _timed_input_windows(prompt: str, deadline: float, out) -> str | None:
     show(prompt)
     typed = []
     while time.monotonic() < deadline:
+        if _given_up():
+            raise _GivenUp
         if not msvcrt.kbhit():
             time.sleep(0.05)
             continue
@@ -1771,16 +1804,17 @@ def _ask_the_driver(title: str, details, choices, prompt: str,
               f"takes an answer of its own.{S.R}")
     keys = [] if free_text else [c[0].lower() for c in choices
                                  if isinstance(c, (tuple, list)) and c]
-    from aetheris import screen, sidebar
+    from aetheris import screen, sidebar, subagent
     import time
-    deadline = time.monotonic() + timeout if timeout else 0     # one time for the question
+    deadline = time.monotonic() + timeout if timeout else math.inf      # one time for the question
+    in_steps = timeout or subagent.CANCEL.get() is not None     # `input` could not be called off
     while True:
         try:
             with hearing_ctrl_c(), sidebar.aside():
-                if timeout and not secret:
-                    answer = _timed_input(prompt, deadline)
-                elif fold is not None:
+                if fold is not None:
                     answer = _foldable_input(prompt, fold)
+                elif in_steps and not secret:
+                    answer = _timed_input(prompt, deadline)
                 else:
                     answer = _read_secret(prompt) if secret else input(prompt)
             if answer is None:
@@ -1844,7 +1878,8 @@ def _decide_approval(action_label: str, details: list[tuple[str, str]], rule: st
         UNANSWERED.set(True)
         return False
     with _ASKING, config.speaking():     # under -p the box is all that is shown
-        return _ask_approval(action_label, details, rule, **extra)
+        # Another's question may have been open until now, and Ctrl+C its answer.
+        return False if _given_up() else _ask_approval(action_label, details, rule, **extra)
 
 
 def _can_unfold() -> bool:
@@ -1856,6 +1891,11 @@ def _can_unfold() -> bool:
             and not remote.driven()
     except (AttributeError, ValueError):
         return False
+
+
+class DrawnAbove(str):
+    """A detail of a question that the terminal already shows above the box: the
+    diff of a change. A remote approver gets it with the rest."""
 
 
 class _Fold:
@@ -1954,11 +1994,29 @@ def _unechoed():
 
 
 def _question_keys():
-    """What returns the next key pressed at the terminal, one character a call."""
+    """What returns the next key pressed at the terminal, one character a call,
+    and raises `_GivenUp` when the sub-agent asking is stopped meanwhile."""
     if os.name == "nt":
         import msvcrt
-        return msvcrt.getwch
-    return _tty_keys(sys.stdin.fileno())
+        import time
+        read = msvcrt.getwch
+
+        def pressed() -> bool:
+            return msvcrt.kbhit() or time.sleep(0.05)
+    else:
+        import select
+        fd = sys.stdin.fileno()
+        read = _tty_keys(fd)
+
+        def pressed() -> bool:
+            return bool(select.select([fd], [], [], 0.1)[0])
+
+    def next_key() -> str:
+        while not _given_up():
+            if pressed():
+                return read()
+        raise _GivenUp
+    return next_key
 
 
 def _sequence(next_key) -> str:
@@ -2047,8 +2105,9 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
 
     from aetheris import vault
 
-    filled, shown = [], []
+    filled, shown, boxed = [], [], []
     for label, value in details:
+        drawn = isinstance(value, DrawnAbove)
         # The one place every tool's arguments are shown, so it sees whatever a
         # model sent - a dict where a path was wanted, a number, None. The gate
         # in front of `run_cmd` and `delete_file` must not be what raises.
@@ -2064,8 +2123,9 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         # A model's text acted on by the terminal (`\r`, cursor-up, erase-line)
         # can show a command other than the one being approved.
         shown.append((config.visible(label), config.visible(value)))   # a remote approver's too
-    # The diff is drawn in colour above the box (`tools._show_diff`).
-    fold = _Fold([row for row in shown if row[0] != "diff"])
+        if not drawn:
+            boxed.append(shown[-1])
+    fold = _Fold(boxed)
     if filled:
         # Said outright rather than left to be inferred from the placeholder:
         # approving this hands a real secret to whatever is about to run.
