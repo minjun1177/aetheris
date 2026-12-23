@@ -241,9 +241,18 @@ calls = (
     ("multi_edit", "n.txt", {"edits": "n.txt\n<<<<<<< SEARCH\ntwo\n=======\nTWO\n>>>>>>> REPLACE"}),
     ("edit_notebook", "n.ipynb", {"filepath": "n.ipynb", "cell": 0, "content": "TWO"}),
     ("write_file", "fresh.txt", {"filepath": "fresh.txt", "content": "from the model\n"}),
+    ("copy_file", "n.txt", {"src": "other.txt", "dst": "n.txt"}),
+    ("copy_file", "fresh.txt", {"src": "other.txt", "dst": "fresh.txt"}),
+    ("delete_file", "n.txt", {"filepath": "n.txt"}),
+    ("move_file", "fresh.txt", {"src": "other.txt", "dst": "fresh.txt"}),
 )
 for name, path, arguments in calls:
-    if path != "fresh.txt":
+    with open("other.txt", "w", encoding="utf-8") as f:
+        f.write("another file\n")
+    if path == "fresh.txt":
+        if os.path.exists(path):
+            os.remove(path)
+    else:
         with open(path, "w", encoding="utf-8") as f:
             f.write(NOTEBOOK if path.endswith(".ipynb") else "one\ntwo\n")
     held = (read(path) if os.path.exists(path) else "") + MINE
@@ -259,7 +268,7 @@ for name, path, arguments in calls:
     finally:
         tools._approval_prompt = real_prompt
     check(f"{name}({path}) does not write over what was saved while it asked",
-          read(path) == held, repr(read(path)[-60:]))
+          os.path.exists(path) and read(path) == held, repr(os.path.exists(path) and read(path)[-60:]))
     check("and the model is told to read it again",
           result.startswith("[Error]") and "changed" in result and "denied" not in result, result[:160])
 

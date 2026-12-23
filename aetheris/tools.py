@@ -1906,19 +1906,28 @@ def _speaking_if_asked():
     return config.speaking() if asked else contextlib.nullcontext()
 
 
-def _changed_meanwhile(path: str, was) -> str:
+def _stamp(path: str):
+    """What a file is, without reading it: it may be of any size. None when there is none."""
+    try:
+        link, file = os.lstat(path), os.stat(path) if os.path.exists(path) else None
+    except OSError:
+        return None
+    return [(each.st_ino, each.st_size, each.st_mtime_ns) for each in (link, file) if each]
+
+
+def _changed_meanwhile(path: str, was, look=checkpoint._digest) -> str:
     """The refusal when `path` is no longer what it was before the question, or "".
 
     A question stays open for as long as the person likes, and they may save the
-    file in an editor before answering it. The text to write was made from the
-    file as it stood, so writing it would take that work away - and /undo could
-    not bring it back, its copy being older still.
+    file in an editor before answering it. What was asked was about the file as
+    it stood, so going on would take that work away - and /undo could not bring
+    it back, its copy being older still.
     """
-    if checkpoint._digest(path) == was:
+    if look(path) == was:
         return ""
-    return (f"{config.TOOL_ERROR_PREFIX} Nothing was written: {path} changed while the "
-            "question was open, and this was made from what it held before. Read it "
-            "again and make the change to what is there now.")
+    return (f"{config.TOOL_ERROR_PREFIX} Nothing was done: {path} changed while the "
+            "question was open, and this call was made from what it held before. Read it "
+            "again, then make the call that fits what is there now.")
 
 
 def _approve_change(label: str, filepath: str, before: str, after: str,
@@ -2197,8 +2206,12 @@ def handle_delete_file(filepath: str) -> str:
     filepath, complaint = _as_path(filepath)
     if complaint:
         return complaint
+    was = _stamp(filepath)
     approved = _approval_prompt("Delete File", [("path", filepath)], rule=f"delete_file({filepath})")
     if not approved: return "[System] User denied file deletion."
+    changed = _changed_meanwhile(filepath, was, _stamp)
+    if changed:
+        return changed
     try:
         os.remove(filepath)
         return f"[Success] File deleted: {filepath}"
@@ -2217,8 +2230,12 @@ def handle_copy_file(src: str, dst: str) -> str:
         # Copying replaces the file there; the prompt said only "from" and "to".
         details.append(("replaces", f"the existing {dst} "
                                     f"({os.path.getsize(dst):,} bytes)"))
+    was = _stamp(dst)
     approved = _approval_prompt("Copy File", details, rule=f"copy_file({src})")
     if not approved: return "[System] User denied file copy."
+    changed = _changed_meanwhile(dst, was, _stamp)
+    if changed:
+        return changed
     try:
         shutil.copy2(src, dst)
         return f"[Success] File copied to: {dst}"
@@ -2250,6 +2267,9 @@ def handle_move_file(src: str, dst: str) -> str:
     approved = _approval_prompt("Move File", [("from", src), ("to", dst)],
                                 rule=f"move_file({src})")
     if not approved: return "[System] User denied file move."
+    changed = _changed_meanwhile(dst, None, _stamp)     # there is a file there now
+    if changed:
+        return changed
     try:
         parent = os.path.dirname(os.path.abspath(dst))
         os.makedirs(parent, exist_ok=True)
@@ -3021,6 +3041,10 @@ def _send_api_call(url: str, method: str, headers, payload) -> str:
                     body_args = {"json": json.loads(payload)}
                 except json.JSONDecodeError:
                     body_args = {"data": payload.encode("utf-8")}
+            if body_args.get("json", "") is None:       # no body at all, to requests
+                body_args = {"data": b"null"}
+                if not any(name.lower() == "content-type" for name in req_headers):
+                    req_headers["Content-Type"] = "application/json"
 
         # Streamed and capped for the same reason `get_url` is: an endpoint
         # that answers with a hundred megabytes should be an error the model

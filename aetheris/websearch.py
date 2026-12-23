@@ -406,9 +406,11 @@ def _fetch(cand):
                 return cand
             resp = requests.get(url, headers=UA, stream=True, allow_redirects=False,
                                 timeout=config.SEARCH_FETCH_TIMEOUT)
-            if not (resp.is_redirect and resp.headers.get("Location")):
+            # Through requests: it reads a `Location` sent as raw UTF-8 right.
+            target = requests.Session().get_redirect_target(resp)
+            if not target:
                 break
-            url = requests.compat.urljoin(url, resp.headers["Location"])
+            url = requests.compat.urljoin(url, target)
             resp.close()
         else:
             return cand

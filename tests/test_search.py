@@ -258,13 +258,15 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         reached.append(self.path)
-        self.send_response(302 if self.path in ("/public", "/moved") else 200)
+        self.send_response(302 if self.path in ("/public", "/moved", "/korean") else 200)
+        if self.path == "/korean":      # as many a server sends it: UTF-8, not escaped
+            self.send_header("Location", "/글".encode("utf-8").decode("latin-1"))
         if self.path == "/public":
             self.send_header("Location", "/private")
         if self.path == "/moved":
             self.send_header("Location", "/article")
         self.end_headers()
-        if self.path not in ("/public", "/moved"):
+        if self.path not in ("/public", "/moved", "/korean"):
             self.wfile.write(b"the text of the page")
 
 
@@ -279,6 +281,8 @@ try:
     check("and nothing is taken from it", page["text"] == "")
     page = websearch._fetch({"url": base + "/moved", "text": "", "title": "", "snippet": "", "source": "x"})
     check("an ordinary redirect is still followed", page["text"] == "the text of the page", page["text"])
+    websearch._fetch({"url": base + "/korean", "text": "", "title": "", "snippet": "", "source": "x"})
+    check("one to an address that is not ASCII too", reached[-1] == "/%EA%B8%80", reached[-1])
 finally:
     netguard.refusal = real_refusal
     site.shutdown()
@@ -302,7 +306,7 @@ import json                             # noqa: E402
 api = http.server.HTTPServer(("127.0.0.1", 0), Api)
 threading.Thread(target=api.serve_forever, daemon=True).start()
 for payload, wanted in (('{"a": 1}', {"a": 1}), ('[{"id": 1}, {"id": 2}]', [{"id": 1}, {"id": 2}]),
-                        ([{"id": 1}], [{"id": 1}]), ("123", 123), ("false", False), ('"a word"', "a word"),
+                        ([{"id": 1}], [{"id": 1}]), ("123", 123), ("false", False), ('"a word"', "a word"), ("null", None),
                         ([], []), ({}, {})):
     tools._send_api_call(f"http://127.0.0.1:{api.server_port}/", "POST", "", payload)
     body, kind = bodies.pop()
