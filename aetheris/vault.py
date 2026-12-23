@@ -766,6 +766,33 @@ def redact(text):
     return pattern.sub(lambda match: lookup[match.group(0)], text)
 
 
+_clean: dict = {"key": None, "seen": set()}     # what `hide_in` has been over already
+
+
+def hide_in(messages: list) -> None:
+    """Hide every known secret in a conversation, in place, before it is sent.
+
+    The one door out. Tool results are redacted as they are made, but plenty
+    else is put into a conversation - an instructions file that imports `.env`,
+    a failed test's output with its locals, a diff to review - and each of them
+    was once a way past. In place, so the session file does not keep it either.
+    """
+    hidden = {**environment_secrets(), **own()}
+    _needles()
+    key = (_needle_cache["key"], tuple(sorted(hidden.items())))
+    seen = _clean["seen"]
+    if _clean["key"] != key or len(seen) > 5000:
+        _clean["key"] = key
+        seen.clear()
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str) and hash(content) not in seen:
+            redacted = redact(content)
+            if redacted != content:
+                message["content"] = redacted
+            seen.add(hash(redacted))
+
+
 def stand_ins() -> list:
     """Every text that stands for a secret here: placeholders, and `redact`'s labels."""
     _needles()

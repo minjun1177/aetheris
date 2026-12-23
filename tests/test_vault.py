@@ -23,6 +23,7 @@ by its own name, by a model that cannot see either and would never know.
 """
 import contextlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -231,6 +232,71 @@ try:
     finally:
         for name in ("GH_TOKEN", "SSH_AUTH_SOCK", "MY_SERVICE_PASSWORD"):
             os.environ.pop(name, None)
+
+    print("\n--- nothing reaches a model with a secret in it, whatever put it in the conversation ---")
+    import asyncio
+    import types
+    from aetheris import attacca, llm_client, providers, systemprompt, verify
+
+    class Scripted(providers.Provider):
+        """Answers "ok", and keeps what it was sent."""
+        name, label, needs_key = "scripted", "Scripted", False
+        sent = []
+
+        def ready(self, ask=True):
+            return ""
+
+        async def stream(self, messages, max_tokens=None, tools=None):
+            Scripted.sent.append(json.dumps(messages, ensure_ascii=False))
+            yield {"text": "ok"}
+            yield {"done": True}
+
+    room = tempfile.mkdtemp(prefix="vault-exit-")
+    os.chdir(room)
+    vault.forget_walk()
+    with open(".env", "w", encoding="utf-8") as handle:
+        handle.write(f"PAYMENT_KEY={KEY}\n")
+    with open("AGENTS.md", "w", encoding="utf-8") as handle:
+        handle.write("Settings are in @.env\n")
+    was_active, was_context = providers._active, config.CHANNEL_ENABLED
+    providers._active, config.CHANNEL_ENABLED = Scripted({"model": "m"}), False
+    real = verify.pending, verify.run_pending
+    reports = [verify.Report(False, "pytest", "python -m pytest", room, ["a.py"],
+                             f"key = '{KEY}'\nE  assert 2 == 3", 0.1, "")]
+    verify.pending = lambda: bool(reports)
+    verify.run_pending = lambda: [reports.pop()]
+    try:
+        system = "You are a harness." + systemprompt.load_context_file()
+        check("(the instructions file did bring the .env in)", KEY in system)
+        talk = [{"role": "system", "content": system}, {"role": "user", "content": "hi"}]
+        quietly(asyncio.run, llm_client.side_question(list(map(dict, talk)), "and this?"))
+        check("not in a side question", KEY not in Scripted.sent[-1])
+        # A tool call, so that the turn goes on and a failed check is added to it.
+        Scripted.stream, plain = (lambda self, messages, max_tokens=None, tools=None:
+                                  first(messages)), Scripted.stream
+
+        async def first(messages):
+            Scripted.sent.append(json.dumps(messages, ensure_ascii=False))
+            Scripted.stream = plain
+            yield {"text": '<tool_call>{"name": "list_notes", "arguments": {}}</tool_call>'}
+            yield {"done": True}
+        Scripted.sent.clear()
+        quietly(asyncio.run, llm_client.chat_turn(talk))
+        check("not in the system prompt, nor in a failed check's output",
+              len(Scripted.sent) == 2 and "Auto-verify" in Scripted.sent[1]
+              and not any(KEY in body for body in Scripted.sent),
+              str([len(Scripted.sent)] + [KEY in body for body in Scripted.sent]))
+        check("and the conversation that is saved does not hold it either",
+              KEY not in json.dumps(talk) and "{{env:PAYMENT_KEY}}" in json.dumps(talk))
+        asyncio.run(providers.complete([{"role": "user", "content": f"title this: {KEY}"}], 10))
+        check("nor a one-off request", KEY not in Scripted.sent[-1])
+        check("nor what an Attacca agent is told first",
+              KEY not in attacca._preamble(types.SimpleNamespace(address="x")))
+    finally:
+        providers._active, config.CHANNEL_ENABLED = was_active, was_context
+        verify.pending, verify.run_pending = real
+        os.chdir(WORK)
+        vault.forget_walk()
 
 finally:
     os.chdir(origin)

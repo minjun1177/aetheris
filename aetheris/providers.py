@@ -2198,6 +2198,8 @@ async def complete(messages: list, max_tokens: int) -> str:
         # goes through the agent's session, which keeps its own context.
         raise RuntimeError(f"{provider.label} runs its own agent loop and cannot "
                            f"answer a one-off request like this one.")
+    from aetheris import vault
+    vault.hide_in(messages)
     pieces = []
     async for chunk in stream_with_retry(
             lambda: current().stream(messages, max_tokens=max_tokens)):

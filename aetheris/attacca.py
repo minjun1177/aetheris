@@ -540,7 +540,7 @@ def _preamble(live: zyris.Link) -> str:
             text = text[:PREAMBLE_CONVENTIONS] + "\n\n... (cut here - the rest was too long)"
         if text:
             parts.append(text)
-    return "\n\n".join(parts)
+    return vault.redact("\n\n".join(parts))
 
 
 def _ensure_session(live: zyris.Link, provider) -> str:

@@ -34,6 +34,7 @@ from aetheris import transcript
 from aetheris import toolspec
 from aetheris import toolspin
 from aetheris import tui
+from aetheris import vault
 from aetheris import verify
 
 
@@ -162,6 +163,7 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     `calls_out` as the same `(name, arguments)` pairs. Everything downstream -
     dispatch, display, history, session files - sees no difference.
     """
+    vault.hide_in(messages)
     if config.SUBAGENT_QUIET:
         return await _collect_reply(messages, tools, calls_out)
 
@@ -1279,6 +1281,7 @@ async def chat_turn(messages: list[dict]) -> str:
         # Text a console mangled cannot be encoded, so one bad character would
         # fail this request and every later one. Repair it before it is sent.
         config.repair_messages(messages)
+        vault.hide_in(messages)         # `stream_reply` may be sent a copy of the last one
         # `> 0` on the limit as well as on the count: `/set MAX_TOOL_CALLS 0` is
         # a number the settings accept, and dividing by it ended the turn in a
         # ZeroDivisionError rather than in an answer. Nought means no ceiling.
