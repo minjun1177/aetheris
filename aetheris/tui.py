@@ -1214,6 +1214,8 @@ def light_background() -> bool:
     found = _SAID_BACKGROUND.search(said)
     typed = _SAID_DEVICE.sub("", _SAID_BACKGROUND.sub("", said))
     if typed:
+        # A line already sent with Enter goes out as the first prompt, as it
+        # did when the terminal held it.
         _typed(typed, lambda: None)
     if found:
         red, green, blue = (int(part, 16) / (16 ** len(part) - 1) for part in found.groups())

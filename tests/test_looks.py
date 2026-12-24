@@ -108,6 +108,7 @@ else:
     check("two digits a colour, ended by a bell, in pieces",
           ask(b"\x1b]11;rg", b"b:fd/f6/e3\x07\x1b[?6", b"2c")[0] is True)
     said, took, echoing = ask(DEVICE)
+    # A wait is never shorter than the whole second, so anything under it is none.
     check("a terminal that does not say is taken as dark, without a wait",
           said is False and took < 0.95, f"{took:.2f}s")
     check("and its settings are put back", echoing)
