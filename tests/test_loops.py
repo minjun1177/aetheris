@@ -131,6 +131,11 @@ said = [failed_edit(guard, n, f"Line {n} of a.py is not what {n}:0e{n} says it i
                               f"{n}:9b{n}|x = {n}\nread_file it again") for n in (3, 4)]
 check("the same error about another line is the same problem",
       "2 times" in said[1] and "4:9b4|x = 4" in said[1], said[1])
+guard = llm_client.CallGuard()
+said = [failed_edit(guard, number, f"Cannot read file: 'src/{name}'")
+        for number, name in enumerate(("a1.py", "a2.py", "2.py", "3.py"))]
+check("another file is another problem, a number in its name or not",
+      not any("[System]" in text for text in said), str(["[System]" in text for text in said]))
 real_redact = tools.vault.redact
 tools.vault.redact = lambda text: text.replace("hunter2", "[secret]")
 guard = llm_client.CallGuard()

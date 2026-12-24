@@ -1131,7 +1131,8 @@ class CallGuard:
             return result
         reason = _tools.failure_reason(name, arguments, result)
         # Line numbers, anchors and what they quote differ; the problem does not.
-        kind = (name, re.sub(r"\d+(:[0-9a-f]{2,3})?(\|.*)?", "#", reason))
+        # A digit in a file's name stays: another file is another problem.
+        kind = (name, re.sub(r"(?<![\w./\\])\d+(:[0-9a-f]{2,3})?(\|.*)?(?!\.?\w)", "#", reason))
         if kind in self.this_reply:
             return result
         self.this_reply.add(kind)
