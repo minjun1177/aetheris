@@ -737,6 +737,7 @@ class S:
 
 def use_light_background() -> None:
     """The colours made for a dark terminal, made for a light one."""
+    S.GRAY     = "\033[38;2;124;111;100m"
     S.CODE     = "\033[38;2;156;87;69m"
     S.DEL_BG   = "\033[22;48;2;251;223;226;38;2;30;30;30m"
     S.ADD_BG   = "\033[22;48;2;220;245;225;38;2;30;30;30m"

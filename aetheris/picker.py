@@ -16,6 +16,8 @@ A question is `{"question", "header", "options": [{"label", "description"}],
 
 import re
 
+from aetheris.config import S
+
 OTHER = "Other"
 
 
@@ -249,6 +251,12 @@ STYLE = {
     "tab": "fg:#928374",
     "tab.on": "reverse bold",
 }
+
+
+def _styles() -> dict:
+    """`STYLE` with the grey in use: a light terminal has a darker one."""
+    gray = "fg:#%02x%02x%02x" % tuple(map(int, re.findall(r"\d+", S.GRAY)[-3:]))
+    return {**STYLE, "gray": gray, "tab": gray}
 
 
 def _clip(line: list, width: int) -> list:
@@ -611,7 +619,7 @@ def page(title: str, text: str, input=None, output=None) -> None:
         for _ in range(3):
             state.press("up" if up else "down")
     app = Application(layout=Layout(Window(_selectable(draw, Selection(wheel)), wrap_lines=False)),
-                      key_bindings=keys, style=Style.from_dict(STYLE),
+                      key_bindings=keys, style=Style.from_dict(_styles()),
                       full_screen=True, mouse_support=_mouse_wanted(),
                       input=input, output=output)
     try:
@@ -844,7 +852,7 @@ def _drive(state: Picker, input=None, output=None) -> Picker:
     selection = Selection(lambda up: state.press("up" if up else "down"))
     app = Application(layout=Layout(Window(_selectable(draw, selection), wrap_lines=False,
                                            dont_extend_height=True)),
-                      key_bindings=keys, style=Style.from_dict(STYLE),
+                      key_bindings=keys, style=Style.from_dict(_styles()),
                       full_screen=_tall(state, size.columns, size.rows), erase_when_done=True,
                       mouse_support=_mouse_wanted(), input=input, output=output)
     # prompt_toolkit's own 0.5s wait after Esc is kept: shorter, an arrow whose

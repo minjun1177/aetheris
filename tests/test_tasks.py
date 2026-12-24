@@ -345,7 +345,8 @@ idle = FakeSession("")
 fired, shown = quietly(app._maybe_task_turn, idle)
 check("one the turn ended before reading is sent as the next prompt",
       fired and idle.app.result == "and then the docs", str(idle.app.result))
-check("saying so", "typed while it worked" in shown, shown)
+check("saying so, and what was sent", "sending what you typed" in shown
+      and "and then the docs" in shown, shown)
 tui.steered[:] = ["wait"]
 check("never over a half-typed line", not quietly(app._maybe_task_turn, FakeSession("half"))[0]
       and tui.steered == ["wait"])

@@ -2540,7 +2540,9 @@ def _due_line() -> str:
     """
     queued = tui.take_steered()
     if queued:
-        _print_above(f"  {S.INFO}◆ sending what you typed while it worked{S.R}")
+        shown = " ".join(" ".join(queued).split())
+        shown = shown if len(shown) <= 80 else shown[:79] + "…"
+        _print_above(f"  {S.INFO}◆ sending what you typed:{S.R} {S.WHITE}{shown}{S.R}")
         return "\n".join(queued)
     if config.BACKGROUND_WAKE:
         ended = background.take_finished()

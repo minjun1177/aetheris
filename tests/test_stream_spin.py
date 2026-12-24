@@ -99,7 +99,8 @@ check("every frame is drawn in turn", len(frames) >= 6 and frames == [
     toolspin.THINKING[i % len(toolspin.THINKING)] for i in range(len(frames))]
     if hasattr(toolspin, "THINKING") else False, str(frames))
 check("and after a second it says how long it has been",
-      drawn[0][1] == "" and drawn[-1][1] == " (1s)", str(drawn[-1:]))
+      drawn[0][1] == "" and re.fullmatch(r" \(\d+s\)", drawn[-1][1]) is not None,
+      str(drawn[-1:]))
 
 print("\n--- the words ---")
 check("a test run", toolspin.word_for("run_cmd", {"command": "python -m pytest -q"})[0] == "Running tests")

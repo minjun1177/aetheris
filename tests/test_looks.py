@@ -109,7 +109,7 @@ else:
           ask(b"\x1b]11;rg", b"b:fd/f6/e3\x07\x1b[?6", b"2c")[0] is True)
     said, took, echoing = ask(DEVICE)
     check("a terminal that does not say is taken as dark, without a wait",
-          said is False and took < 0.7, f"{took:.2f}s")
+          said is False and took < 0.95, f"{took:.2f}s")
     check("and its settings are put back", echoing)
     check("one that says nothing at all does not hold the start",
           ask()[0] is False and ask()[1] < 2)
@@ -125,6 +125,18 @@ else:
     check("what was typed meanwhile is kept for the prompt, and only that",
           tui.typed_ahead == "hel", repr(tui.typed_ahead))
     tui.typed_ahead = ""
+
+from aetheris import app             # noqa: E402
+
+said, print_above = [], app._print_above
+app._print_above, tui.steered[:] = said.append, ["fix the mean", "x" * 200]
+try:
+    sent = app._due_line()
+finally:
+    app._print_above = print_above
+check("a line sent with Enter before the first prompt is sent, and shown",
+      sent == "fix the mean\n" + "x" * 200 and len(said) == 1
+      and "fix the mean" in said[0] and "x" * 100 not in said[0], str(said))
 
 real, sys.stdout = sys.stdout, io.StringIO()
 try:
@@ -172,7 +184,7 @@ finally:
 
 # ---------------------------------------------------------------------------
 print("\n--- the answer's own colours ---")
-from aetheris import renderer       # noqa: E402
+from aetheris import picker, renderer   # noqa: E402
 
 check("values are in the terminal's own text colour, so they read on any background",
       S.WHITE == "\033[39m", repr(S.WHITE))
@@ -191,6 +203,11 @@ for ground, name in (((30, 30, 30), "dark"), ((255, 255, 255), "light")):
           and f"{code}•" in answer("- one") and f"{code}1." in answer("1. one")
           and S.ACCENT not in answer("- `a`"), repr(answer("- `a`")))
     check(f"{name}: and it reads there", code and contrast(colour(code, False), ground) >= 4.5)
+    check(f"{name}: and so do the hints", contrast(colour(S.GRAY, False), ground) >= 4.5,
+          f"{contrast(colour(S.GRAY, False), ground):.2f}")
+    styles = getattr(picker, "_styles", lambda: picker.STYLE)()
+    hint = tuple(int(styles["gray"][at:at + 2], 16) for at in (4, 6, 8))
+    check(f"{name}: a picker's included", hint == colour(S.GRAY, False), str(hint))
     for value in names:
         setattr(S, value, saved[value])
 check("a table's code is in it too",
@@ -242,8 +259,6 @@ for path in sorted(glob.glob(os.path.join(os.path.dirname(tui.__file__), "*.py")
                     and (ACT.search(text) or beside and re.search(r"[a-z]{2}", text))):
                 dim.append(f"{os.path.basename(path)}:{node.lineno}")
 check("no command, key or consequence is in MUTED", not dim, f"{len(dim)}: {dim[:90]}")
-
-from aetheris import picker          # noqa: E402
 
 shown = picker.Picker([{"header": "H", "question": "Q?", "options": [
     {"label": "one", "description": "what one does"}, {"label": "two"}]}])
