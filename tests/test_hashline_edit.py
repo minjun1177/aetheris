@@ -157,6 +157,25 @@ check("the whole row copied out of the listing works too",
       result.startswith("[Success") and line_of(path, 3) == '    print("said:", answer)',
       result)
 
+# gemma4:e4b sent `210:cbb|` for a line that hashes to cbb, and was told the
+# file had changed, three times over, beside the very anchor it had sent.
+path = sample()
+result = edit(path, "3:9b2|", "    pass")
+check("an anchor that kept its `|` and quotes nothing is the anchor",
+      result.startswith("[Success") and line_of(path, 3) == "    pass", result)
+path = sample()
+result = edit(path, "3:9b2|\n4:%s|" % tools._line_hash(line_of(path, 4)), "    pass")
+check("on every line of a run", result.startswith("[Success") and line_of(path, 3) == "    pass"
+      and len(read(path).split("\n")) == 9, result)
+path = sample()
+wrong = [edit(path, "3:0ee|", "    pass"), edit(path, "3|", "    pass")]
+check("but only while the hash is there and right",
+      all(r.startswith("[Error]") for r in wrong) and read(path) == SAMPLE, str(wrong))
+path = sample()
+wrong = edit(path, "3:9b2|    print(other)", "    pass")
+check("and a quote that is there still has to match",
+      wrong.startswith("[Error]") and read(path) == SAMPLE, wrong)
+
 print("\n--- which is the case the text match could never do ---")
 path = sample()
 duplicate = edit(path, "    print(answer)", "    pass")

@@ -207,6 +207,9 @@ own, and out to a package of its own only when someone needs it there.
   as `1fa|text`, without the number, went into the file like that. Adding
   lines is explained in the prompt and in the error for an edit that names no
   place.
+- **`50:1fa|` names line 50**, as `50:1fa` does. The `|` left on the end was
+  read as a quote of an empty line, and the edit refused because "the file has
+  changed", next to the very anchor that was sent.
 - **An edit that keeps failing the same way is told so**, whatever its
   arguments: from the second time with what to send instead, and from the
   fourth it counts towards ending the turn.

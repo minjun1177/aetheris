@@ -1057,6 +1057,9 @@ def _anchor_problem(filepath: str, lines: list, reading: tuple) -> str:
     # leading whitespace is the indentation and has to match.
     for number, digest, text in checks:
         line = lines[number - 1]
+        # `50:1fa|` quotes nothing, so it is `50:1fa`: the hash decides.
+        if not (text or "").strip() and _line_hash(line) == digest:
+            continue
         if text is not None:
             if text.rstrip() == line.rstrip():
                 continue
@@ -1069,8 +1072,6 @@ def _anchor_problem(filepath: str, lines: list, reading: tuple) -> str:
             # the proof that it read the current file is untouched.
             if text.rstrip() == vault.redact(line).rstrip():
                 continue
-        elif _line_hash(line) == digest:
-            continue
         return (f"[Error] Line {number} of {filepath} is not what "
                 f"{number}{':' + digest if digest else ''}"
                 f"{'|' + text[:80] if text is not None else ''} says it "
