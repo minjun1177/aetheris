@@ -753,7 +753,7 @@ def use_light_background() -> None:
 
 
 def fg_style(code: str) -> str:
-    """A text colour of `S`, in the spelling prompt_toolkit takes: `fg:#rrggbb`."""
+    """A 24-bit text colour of `S`, in the spelling prompt_toolkit takes: `fg:#rrggbb`."""
     return "fg:#%02x%02x%02x" % tuple(map(int, code[len("\033[38;2;"):-1].split(";")))
 
 

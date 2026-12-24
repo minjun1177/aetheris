@@ -204,6 +204,7 @@ for ground, name in (((30, 30, 30), "dark"), ((255, 255, 255), "light")):
           and f"{code}•" in answer("- one") and f"{code}1." in answer("1. one")
           and S.ACCENT not in answer("- `a`"), repr(answer("- `a`")))
     check(f"{name}: and it reads there", code and contrast(colour(code, False), ground) >= 4.5)
+    # Not MUTED: it draws rails and asides, and the check below keeps it to them.
     said = {value: round(contrast(colour(getattr(S, value), False), ground), 2)
             for value in ("GRAY", "OK", "WARN", "ERR", "INFO", "PURPLE", "USER_CLR")}
     check(f"{name}: and so do the hints, and what says how it went",
@@ -296,6 +297,15 @@ check("nothing is left to fill in but the token",
 frames = re.search(r"const FRAMES = (\[.*?\]);", remote.PAGE)
 check("its star is the terminal's", frames is not None and json.loads(frames.group(1))
       == list(getattr(toolspin, "THINKING", ())))
+
+config.use_light_background()
+try:
+    sent = remote._clean("".join(getattr(S, name) + name for name in names))
+finally:
+    for name in names:
+        setattr(S, name, saved[name])
+check("the page is always dark, so a light terminal's transcript goes in the dark colours",
+      sent == "".join(saved[name] + name for name in names), repr(sent)[:300])
 
 cyan = json.loads(re.search(r"const BASIC = (\[.*?\]);", remote.PAGE, re.DOTALL).group(1))[6]
 check("a command's cyan is still cyan there",

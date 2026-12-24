@@ -292,6 +292,11 @@ def publish(text: str) -> None:
             _wake.notify_all()
 
 
+# The palette as it is before a light terminal changes it (`config.use_light_background`):
+# the page is dark whatever the terminal is.
+_DARK = {name: code for name, code in vars(config.S).items() if name.isupper()}
+
+
 def _clean(line: str) -> str:
     """One line as the remote should see it: colour kept, nothing else.
 
@@ -304,6 +309,8 @@ def _clean(line: str) -> str:
     cannot mean anything to a page.
     """
     line = _NOT_SGR.sub("", line).replace("\t", "    ").rstrip()
+    for name, code in _DARK.items():
+        line = line.replace(getattr(config.S, name), code)
     try:
         return vault.redact(line)
     except Exception:
@@ -1517,7 +1524,8 @@ async function poll() {
 poll();
 </script></body></html>
 """
-# The palette and the star are the terminal's own, written down once.
+# The palette and the star are the terminal's own, written down once. Read here
+# and not when the page is served: this is the dark palette, for a dark page.
 for _name in ("ACCENT", "OK", "WARN", "ERR", "INFO", "GRAY", "PURPLE"):
     PAGE = PAGE.replace(f"__{_name}__",
                         config.fg_style(getattr(config.S, _name)).removeprefix("fg:"))
