@@ -788,6 +788,16 @@ for label, where, at in (("an ordinary one", plain_, plain_), ("a folder in it",
     check(f"{label}: as git itself says", "new file.txt" in plainly and same.stdout == plainly
           and git_ops._git("rev-parse", "--show-toplevel").stdout == top, f"{git_ops.refusal()} {same} {plainly!r}")
     check(f"{label}: git_status too", "new file.txt" in tools.handle_git_status(), tools.handle_git_status())
+for label, text in (("no config", None), ("an empty one", ""), ("one with comments alone", "# mine\n")):
+    bare = made("bare")
+    git_ops.expose([bare])
+    os.remove(os.path.join(bare, ".git", "config"))
+    if text is not None:
+        settings(os.path.join(bare, ".git", "config"), text)
+    settings(os.path.join(bare, "new file.txt"), "x\n")
+    os.chdir(bare)
+    check(f"{label} is no reason to refuse: git does without", "new file.txt" in tools.handle_git_status(),
+          tools.handle_git_status())
 nowhere = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-nowhere-"))
 os.chdir(nowhere)
 git_ops._repo_root_cache.clear()

@@ -284,6 +284,7 @@ def _start(argv, env, kwargs) -> tuple:
     bwrap mounts after it has started, and when a mount fails it ends without
     running anything. What it runs therefore says so first, down a pipe; one that
     closes with nothing said is a command that never ran, and may be started again.
+    Nothing said for 10 s is not that: it may run yet, and must not run twice.
     (The pipe stays open in the command: `sh` cannot close a number above 9.)
     """
     shell = ["/bin/sh"]

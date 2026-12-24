@@ -162,7 +162,7 @@ def _tied(dot: str, places) -> tuple:
         path = os.path.join(where, path).replace("/", os.sep)
         # And all of the way there: a link or a folder in the project can be put elsewhere.
         return any(form not in places and any(_is_within(form, place) for place in places)
-                   and (not any(_is_within(form, dot) for dot in closed) or form in closed and os.path.islink(form))
+                   and (not any(_is_within(form, shut) for shut in closed) or form in closed and os.path.islink(form))
                    for form in (_resolved(path), *map(os.path.normcase, _steps(path))))
 
     for path in (own, *_settings_files()):
@@ -179,7 +179,10 @@ def _tied(dot: str, places) -> tuple:
         # Not a repository, for now at least, or not one git trusts: it says which.
         asked = subprocess.run(("git", *_sealed(), "rev-parse", "--git-dir"), cwd=where, capture_output=True,
                                stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT, env=environment)
-        return problem or os.fsdecode(asked.stderr).strip() or NOT_TAKEN.format(git=dot), {}
+        why = problem or os.fsdecode(asked.stderr).strip()
+        # Unless its config says nothing, or is not there: git does without one.
+        if why or asked.returncode or _settings("--file", own, cwd=where, env=environment)[0]:
+            return why or NOT_TAKEN.format(git=dot), {}
     for source in filter(None, read):
         if writable(source):
             return INCLUDES.format(config=source, path=source), {}
