@@ -177,6 +177,21 @@ own, and out to a package of its own only when someone needs it there.
   under the same process id.
 - **A sandboxed command no longer fails** because another program's socket went
   away as it started.
+- **It reads on a light terminal.** The terminal is asked for its background
+  when the app starts (`COLORFGBG` where it does not say, a Windows console
+  included). A diff's rows are near white on a light one and darker than before
+  on a dark one, with the number, the sign and the changed words marked
+  stronger; the values on the welcome screen, which nearly vanished on white,
+  take the terminal's own text colour.
+- **Code in an answer has a colour of its own.** Inline code, bullets and
+  numbers were in the accent, so a file name looked like a command to type.
+  Hints that name a command or a key are out of the dimmest colour.
+- **The thinking star breathes** instead of snapping back, and says how long the
+  model has been thinking: `thinking… (12s)`. The logo for a narrow terminal is
+  drawn in the solid blocks of the wide one.
+- **The phone shows a diff's colours.** `/remote` read a background as text
+  colours, so an added row was green on nothing and a removed one unmarked. The
+  page also has the terminal's palette now, not one of its own.
 
 ## 1.5.0 - 2026-12-14
 
