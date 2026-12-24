@@ -26,6 +26,7 @@ config.MCP_ENABLED = False
 config.SAVE_CHAT_HISTORY = False
 config.AUTO_ALLOW = True
 
+from aetheris import llm_client
 from aetheris import providers
 from aetheris import systemprompt
 from aetheris import toolspec
@@ -207,6 +208,10 @@ for label, kind, reason in (("Anthropic", providers.AnthropicProvider, "max_toke
     short = asyncio.run(drain(kind({"api_key": "k", "base_url": cut_base, "model": "m"}), SCHEMAS))[2]
     check(f"{label}: a cut reply is marked, a whole one is not",
           bool(short.get("cut")) and not whole.get("cut"), f"{short} / {whole}")
+
+check("a server that counts no tokens is not said to have hit the reply limit",
+      llm_client._finished("", True, 0, None).cut == "it ran into a token limit",
+      llm_client._finished("", True, 0, None).cut)
 
 print("\n--- Ollama decides per model, not per provider ---")
 # Keyed by (host, model): the same model name on another machine is another

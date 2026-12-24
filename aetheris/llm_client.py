@@ -172,7 +172,8 @@ def _finished(text: str, cut: bool, used: int, calls_out: list | None) -> Reply:
     reply = Reply(text)
     if cut:
         window, _source = providers.context_window()
-        reply.cut = (f"the context window of {window:,} tokens is full" if used >= window else
+        reply.cut = ("it ran into a token limit" if not used else      # the server counted nothing
+                     f"the context window of {window:,} tokens is full" if used >= window else
                      f"it reached the limit of {int(config.NUM_PREDICT):,} tokens for one reply")
         if calls_out:
             calls_out[-1]["error"] = f"your reply was cut off in the middle of it - {reply.cut}. {_SMALLER}"
@@ -1067,7 +1068,8 @@ class CallGuard:
 
     def __init__(self):
         self.seen: dict = {}
-        self.failed: dict = {}          # (tool, reason) -> times, for `same_failure`
+        self.failed: dict = {}          # (tool, reason) -> replies, for `same_failure`
+        self.this_reply: set = set()    # the ones already counted in the reply being run
         self.refusals = 0
         self.nudged = False
 
@@ -1111,19 +1113,29 @@ class CallGuard:
                     f"arguments or the approach.")
         return result
 
+    def next_reply(self) -> None:
+        """A new reply's calls follow, written after the last one's errors were read."""
+        self.this_reply = set()
+
     def same_failure(self, name: str, arguments: dict, result):
         """An edit's error, and from the second time for one reason, that it is.
 
         `screen` compares arguments, and a stuck model varies them: gemma4:e4b
         sent seven different multi_edits with the same line missing. Only the
-        edits - five greps that find nothing fail alike and are no loop.
+        edits - five greps that find nothing fail alike and are no loop. Once
+        a reply: seven bad edits sent together are one mistake, not seven.
         """
         if (name not in ("edit_file", "multi_edit", "write_file")
                 or not isinstance(result, str)
                 or not result.startswith(config.TOOL_ERROR_PREFIX)):
             return result
         reason = _tools.failure_reason(name, arguments, result)
-        times = self.failed[name, reason] = self.failed.get((name, reason), 0) + 1
+        # Line numbers, anchors and what they quote differ; the problem does not.
+        kind = (name, re.sub(r"\d+(:[0-9a-f]{2,3})?(\|.*)?", "#", reason))
+        if kind in self.this_reply:
+            return result
+        self.this_reply.add(kind)
+        times = self.failed[kind] = self.failed.get(kind, 0) + 1
         if times < 2:
             return result
         instead = ("Make one small edit_file instead: old_content holds one anchor from "
@@ -1465,6 +1477,7 @@ async def chat_turn(messages: list[dict]) -> str:
             return stored
 
         parse_failures = 0
+        guard.next_reply()
 
         stop_after_tools = False
         together = _hired_together(parsed)

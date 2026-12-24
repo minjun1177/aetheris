@@ -3977,8 +3977,8 @@ def _name_the_failure(function_name: str, arguments: dict, result):
 
 def failure_reason(function_name: str, arguments: dict, result: str) -> str:
     """What a failed call said, without the call `_name_the_failure` put before it."""
-    call = _describe_call(function_name, _settle_paths(
-        function_name, _arguments_read(function_name, arguments)))
+    call = vault.redact(_describe_call(function_name, _settle_paths(
+        function_name, _arguments_read(function_name, arguments))))
     return result.removeprefix(f"{_ERROR_PREFIX} {call}: ").removeprefix(_ERROR_PREFIX).strip()
 
 

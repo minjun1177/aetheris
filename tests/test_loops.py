@@ -111,6 +111,7 @@ print("\n--- an edit that fails the same way with other arguments each time ---"
 def failed_edit(guard, number, why="no <<<<<<< SEARCH blocks were found", name="multi_edit"):
     arguments = {"edits": f"a.py\n{number}:abc|x"}
     said = tools._name_the_failure(name, arguments, f"[Error] Nothing was written: {why}")
+    guard.next_reply()
     return guard.note(name, arguments, said)
 
 
@@ -126,6 +127,22 @@ guard = llm_client.CallGuard()
 said = [failed_edit(guard, 1), failed_edit(guard, 2, "the last block is not closed")]
 check("another error is another problem", "[System]" not in said[1], said[1])
 guard = llm_client.CallGuard()
+said = [failed_edit(guard, n, f"Line {n} of a.py is not what {n}:0e{n} says it is. It now reads "
+                              f"{n}:9b{n}|x = {n}\nread_file it again") for n in (3, 4)]
+check("the same error about another line is the same problem",
+      "2 times" in said[1] and "4:9b4|x = 4" in said[1], said[1])
+real_redact = tools.vault.redact
+tools.vault.redact = lambda text: text.replace("hunter2", "[secret]")
+guard = llm_client.CallGuard()
+said = []
+for number in (1, 2):
+    arguments = {"edits": f"a.py\n{number}:abc|key = 'hunter2'"}
+    guard.next_reply()
+    said.append(guard.note("multi_edit", arguments, tools.vault.redact(
+        tools._name_the_failure("multi_edit", arguments, "[Error] no blocks"))))
+tools.vault.redact = real_redact
+check("a secret in the call does not hide that it is", "2 times" in said[1], said[1])
+guard = llm_client.CallGuard()
 failed_edit(guard, 1)
 guard.note("write_file", {"filepath": "/x/a.py", "content": "y"}, "[Success] File written: /x/a.py")
 check("a write in between starts the count again", "[System]" not in failed_edit(guard, 2))
@@ -136,6 +153,48 @@ said = [guard.note("run_cmd", {"command": f"grep {word} a.py"},
         for word in ("one", "two", "three", "four", "five")]
 check("commands that each find nothing are looking, not looping",
       not any("[System]" in s for s in said), said[-1])
+
+print("\n--- several bad edits in one reply are one mistake ---")
+batch_file = os.path.join(tempfile.mkdtemp(prefix="loops-batch-"), "b.txt")
+with open(batch_file, "w", encoding="utf-8") as handle:
+    handle.write("v = 0\n")
+
+
+class Batch(providers.Provider):
+    """Seven edits that name no place, all sent before any error could be read."""
+    name = label = "batch"
+    needs_key = False
+    supports_native_tools = True
+    asked = 0
+
+    def ready(self, ask=True):
+        return ""
+
+    async def stream(self, messages, max_tokens=None, tools=None):
+        Batch.asked += 1
+        if Batch.asked < 3:
+            for number in range(7):
+                yield {"tool_call": {"name": "edit_file", "id": str(number), "arguments": {
+                    "filepath": batch_file, "new_content": f"w = {number}"}}}
+        else:
+            yield {"text": "Done."}
+        yield {"done": True, "prompt_tokens": 1, "completion_tokens": 1,
+               "total_seconds": 0.0, "eval_seconds": 0.0}
+
+
+saved, real_out = providers._active, sys.stdout
+providers._active, sys.stdout = Batch({"model": "b"}), io.StringIO()
+talk = [{"role": "system", "content": "s"}, {"role": "user", "content": "go"}]
+try:
+    asyncio.run(llm_client.chat_turn(talk))
+finally:
+    providers._active, sys.stdout = saved, real_out
+told = [m["content"] for m in talk if m["content"].startswith("[Tool Result")]
+check("the first reply's are only errors",
+      len(told) == 14 and not any("[System]" in t for t in told[:7]), str([t[-80:] for t in told[:7]]))
+check("a second reply like it is told once", sum("2 times" in t for t in told[7:]) == 1)
+check("and nobody is told to stop calling tools",
+      not any(m["content"].startswith("[System]") for m in talk))
 
 print("\n--- a turn that reads the same file over and over ---")
 work = tempfile.mkdtemp(prefix="loops-")
