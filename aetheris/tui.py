@@ -96,8 +96,8 @@ def _get_mcp_info() -> str:
     return mcp_client.status_summary()
 
 # "AETHERIS" fits on one line in this face, at 64 columns. On a terminal too
-# narrow even for that, a three-row face carries the same name rather than
-# wrapping into nonsense.
+# narrow even for that, a two-row face carries the same name in the same solid
+# blocks rather than wrapping into nonsense.
 _LOGO_WIDE = """\
      █████╗ ███████╗████████╗██╗  ██╗███████╗██████╗ ██╗███████╗
     ██╔══██╗██╔════╝╚══██╔══╝██║  ██║██╔════╝██╔══██╗██║██╔════╝
@@ -107,9 +107,8 @@ _LOGO_WIDE = """\
     ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝╚══════╝"""
 
 _LOGO_NARROW = """\
-    ╔═╗╔═╗╔╦╗╦ ╦╔═╗╦═╗╦╔═╗
-    ╠═╣║╣  ║ ╠═╣║╣ ╠╦╝║╚═╗
-    ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╩╚═╩╚═╝"""
+    ▄▀█ █▀▀ ▀█▀ █ █ █▀▀ █▀█ █ █▀
+    █▀█ ██▄  █  █▀█ ██▄ █▀▄ █ ▄█"""
 
 # Derived rather than written down. It was a literal 66 until the rename
 # narrowed the face to 64, and a threshold that outlives the art it measures
