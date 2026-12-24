@@ -86,6 +86,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from aetheris import config
+from aetheris import toolspin
 from aetheris import vault
 
 FORMAT = 1
@@ -1133,8 +1134,8 @@ PAGE = """<!doctype html>
 <title>Aetheris</title>
 <style>
 :root { color-scheme: dark; --bg:#141414; --panel:#1c1c1c; --line:#2c2c2c;
-        --text:#e8e4dc; --muted:#8b8b8b; --accent:#d3a04a; --ok:#98c379;
-        --warn:#e5b567; --err:#e06c75; }
+        --text:#e8e4dc; --muted:__GRAY__; --accent:__ACCENT__; --ok:__OK__;
+        --warn:__WARN__; --err:__ERR__; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5
        ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -1282,48 +1283,59 @@ function atBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight
 // tool call in grey say as much as the words do. Only `ESC [ … m` reaches the
 // browser - everything else was taken out before it was sent - and the text
 // itself only ever goes in as textContent, so nothing here can be markup.
-const BASIC = ["#1c1c1c", "#e06c75", "#98c379", "#e5b567", "#61afef", "#c678dd",
-               "#56b6c2", "#e8e4dc"];
+const BASIC = ["#1c1c1c", "__ERR__", "__OK__", "__WARN__", "__INFO__", "__PURPLE__",
+               "__CODE__", "#e8e4dc"];
 
 // Colour outlives a line on a terminal: the banner opens with one escape and
 // closes four lines later, and every line between them is painted by a state
 // nothing on that line mentions. Publishing by the line would lose all of it -
 // the logo came out white - so the state carries, exactly as it does there.
-let carried = [null, false];
+let carried = [null, false, null];
 
 function paint(target, text, keep) {
   const parts = text.split(/\\x1b\\[([0-9;]*)m/);
-  let [colour, bold] = carried;
+  let [colour, bold, ground] = carried;
   for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 1) { [colour, bold] = sgr(parts[i], colour, bold); continue; }
+    if (i % 2 === 1) {
+      [colour, bold, ground] = sgr(parts[i], colour, bold, ground);
+      continue;
+    }
     if (!parts[i]) continue;
     const span = document.createElement("span");
     span.textContent = parts[i];
     if (colour) span.style.color = colour;
+    if (ground) span.style.background = ground;
     if (bold) span.style.fontWeight = "600";
     target.appendChild(span);
   }
   // The tail is the line being written and is redrawn from the same state
   // every poll, so it must not advance it.
-  if (keep !== false) carried = [colour, bold];
+  if (keep !== false) carried = [colour, bold, ground];
 }
 
-function sgr(codes, colour, bold) {
+function sgr(codes, colour, bold, ground) {
   const n = codes.split(";").map(x => parseInt(x || "0", 10));
   for (let i = 0; i < n.length; i++) {
-    if (n[i] === 0) { colour = null; bold = false; }
+    if (n[i] === 0) { colour = null; bold = false; ground = null; }
     else if (n[i] === 1) bold = true;
     else if (n[i] === 22) bold = false;
     else if (n[i] === 39) colour = null;
-    else if (n[i] === 38 && n[i + 1] === 2) {
-      const [r, g, b] = [n[i + 2] | 0, n[i + 3] | 0, n[i + 4] | 0];
-      colour = `rgb(${r & 255},${g & 255},${b & 255})`; i += 4;
+    else if (n[i] === 49) ground = null;
+    else if (n[i] === 38 || n[i] === 48) {
+      // What follows belongs to this code: read on its own, a background's
+      // 34 or 92 is a text colour, and an added row came out as green text.
+      let set = null;
+      if (n[i + 1] === 2) {
+        const [r, g, b] = [n[i + 2] | 0, n[i + 3] | 0, n[i + 4] | 0];
+        set = `rgb(${r & 255},${g & 255},${b & 255})`;
+      }
+      if (n[i] === 38) colour = set; else ground = set;
+      i += n[i + 1] === 2 ? 4 : 2;
     }
-    else if (n[i] === 38 && n[i + 1] === 5) { colour = null; i += 2; }
     else if (n[i] >= 30 && n[i] <= 37) colour = BASIC[n[i] - 30];
     else if (n[i] >= 90 && n[i] <= 97) colour = BASIC[n[i] - 90];
   }
-  return [colour, bold];
+  return [colour, bold, ground];
 }
 
 function add(text, cls) {
@@ -1439,7 +1451,7 @@ const spin = document.getElementById("spin");
 // The frames the terminal turns while it waits, turned here too. The mirrored
 // line says `thinking…` in the transcript; this says the same thing where the
 // eye already is, which on a phone is the box rather than the last line.
-const FRAMES = ["\\u00b7", "\\u2722", "*", "\\u2736", "\\u273b", "\\u273d"];
+const FRAMES = __FRAMES__;
 let spinAt = 0, spinTimer = null;
 
 function turn(busy) {
@@ -1451,7 +1463,7 @@ function turn(busy) {
       const word = document.createElement("b");
       word.textContent = "working";
       spin.append(word);
-    }, 260);
+    }, 120);
   } else if (!busy && spinTimer) {
     clearInterval(spinTimer); spinTimer = null; spin.textContent = "";
   }
@@ -1505,3 +1517,8 @@ async function poll() {
 poll();
 </script></body></html>
 """
+# The palette and the star are the terminal's own, written down once.
+for _name in ("ACCENT", "OK", "WARN", "ERR", "INFO", "GRAY", "PURPLE", "CODE"):
+    _rgb = getattr(config.S, _name).removeprefix("\033[38;2;").rstrip("m").split(";")
+    PAGE = PAGE.replace(f"__{_name}__", "#%02x%02x%02x" % tuple(map(int, _rgb)))
+PAGE = PAGE.replace("__FRAMES__", json.dumps(toolspin.THINKING))

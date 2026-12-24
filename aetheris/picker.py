@@ -319,7 +319,7 @@ def _option_rows(p: Picker, width: int = 10_000) -> tuple[list, int]:
             rows.append([("class:accent", "  ❯ " if here else "    "),
                          ("class:accent" if here else "", option["label"])])
             if option.get("description"):
-                rows.append([("class:muted", f"      {option['description']}")])
+                rows.append([("class:gray", f"      {option['description']}")])
         return rows, at
     for i, option in enumerate(q["options"]):
         here = i == p.cursor
@@ -331,7 +331,7 @@ def _option_rows(p: Picker, width: int = 10_000) -> tuple[list, int]:
                      ("class:accent" if here else "", f"{i + 1}. {box}{option['label']}"),
                      ("class:ok", " ✔" if picked and not multi else "")])
         if option.get("description"):
-            rows.append([("class:muted", f"       {option['description']}")])
+            rows.append([("class:gray", f"       {option['description']}")])
         if i in p.expanded:
             for detail in option.get("details") or ():
                 for piece in _wrapped(detail, max(10, width - 9)):
@@ -397,7 +397,7 @@ def render(p: Picker, width: int, height: int) -> list:
     if not p.on_submit and len(p.questions) > 1 and not p.tabs:
         keys += " · ←→ tabs"
     bottom = [[], [("class:err", f"  {p.error}")]] if p.error else [[]]
-    bottom.append([("class:muted", _fit_keys(f"  {keys}", width))])
+    bottom.append([("class:gray", _fit_keys(f"  {keys}", width))])
     # A list taller than the terminal scrolls, keeping the cursor row and the
     # description under it on screen.
     room = max(2, height - len(top) - len(bottom))
@@ -557,7 +557,7 @@ def render_page(p: Pager, title: str, width: int, height: int) -> list:
     # How to get out comes first: a narrow terminal cuts the line from the end.
     keys = f"  q/Esc close · lines {p.top + 1}-{end} / {len(rows)} · ↑↓ PgUp/PgDn Home/End"
     lines = ([[("class:accent bold", f"  {title}")]] + shown
-             + [[]] * (p.page - len(shown)) + [[], [("class:muted", _fit_keys(keys, width))]])
+             + [[]] * (p.page - len(shown)) + [[], [("class:gray", _fit_keys(keys, width))]])
     out = []
     for i, line in enumerate(lines):
         if i:
@@ -658,7 +658,7 @@ class Selection:
                 if part:
                     lines[-1].append((style, part))
         if self.note:
-            lines[-1] = [("class:muted", f"  {self.note}")]
+            lines[-1] = [("class:gray", f"  {self.note}")]
         self.lines = ["".join(text for _, text in line) for line in lines]
         out = []
         for row, line in enumerate(lines):

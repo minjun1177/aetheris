@@ -243,6 +243,65 @@ for path in sorted(glob.glob(os.path.join(os.path.dirname(tui.__file__), "*.py")
                 dim.append(f"{os.path.basename(path)}:{node.lineno}")
 check("no command, key or consequence is in MUTED", not dim, f"{len(dim)}: {dim[:90]}")
 
+from aetheris import picker          # noqa: E402
+
+shown = picker.Picker([{"header": "H", "question": "Q?", "options": [
+    {"label": "one", "description": "what one does"}, {"label": "two"}]}])
+drawn = [part[:2] for part in picker.render(shown, 80, 24)]
+check("nor a picker's keys, nor what an option does",
+      [style for style, text in drawn if "what one does" in text or "Enter choose" in text]
+      == ["class:gray", "class:gray"], str(drawn))
+
+# ---------------------------------------------------------------------------
+print("\n--- the phone draws the terminal's colours ---")
+import json                         # noqa: E402
+import shutil                       # noqa: E402
+import subprocess                   # noqa: E402
+from aetheris import remote, toolspin   # noqa: E402
+
+
+def css(code):
+    return "#%02x%02x%02x" % colour(code, False)
+
+
+for name, value in (("accent", S.ACCENT), ("ok", S.OK), ("warn", S.WARN), ("err", S.ERR),
+                    ("muted", S.GRAY)):
+    check(f"--{name} is the terminal's", f"--{name}:{css(value)};" in remote.PAGE)
+check("nothing is left to fill in but the token",
+      set(re.findall(r"__[A-Z]+__", remote.PAGE)) == {"__TOKEN__"},
+      str(set(re.findall(r"__[A-Z]+__", remote.PAGE))))
+frames = re.search(r"const FRAMES = (\[.*?\]);", remote.PAGE)
+check("its star is the terminal's", frames is not None and json.loads(frames.group(1))
+      == list(getattr(toolspin, "THINKING", ())))
+
+node = shutil.which("node")
+if node is None:
+    print("  [skip] no node to run the page's script with")
+else:
+    script = remote.PAGE[remote.PAGE.index("const BASIC"):remote.PAGE.index("function add(")]
+    row = "".join(tools._diff_row(2, "+", f"a {S.ADD_WORD}b{S.ADD_BG}", 1, S.ADD_BG, 12))
+    script += """
+    const spans = [];
+    global.document = { createElement: () => ({ style: {} }) };
+    paint({ appendChild: s => spans.push(s) }, process.argv[1]);
+    paint({ appendChild: s => spans.push(s) }, "\\x1b[48;5;20mx\\x1b[38;5;34my\\x1b[41;32mz");
+    console.log(JSON.stringify(spans.map(
+        s => [s.textContent, s.style.color || "", s.style.background || "", s.style.fontWeight || ""])));
+    """
+    ran = subprocess.run([node, "-e", script, row], capture_output=True, text=True,
+                         encoding="utf-8", timeout=60)
+    spans = {part[0].strip(): part[1:] for part in json.loads(ran.stdout or "[]")}
+
+    def painted(code):
+        return ["rgb(%d,%d,%d)" % colour(code, False), "rgb(%d,%d,%d)" % colour(code, True)]
+
+    check("an added row has its background there, and its words theirs",
+          spans.get("a") == painted(S.ADD_BG) + [""]
+          and spans.get("b") == painted(S.ADD_WORD) + ["600"], str(spans) + ran.stderr[-300:])
+    check("a colour of 256 is not read as three others",
+          spans.get("x") == ["", "", ""] and spans.get("y") == ["", "", ""]
+          and spans.get("z") == [css(S.OK), "", ""], str(spans))
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")
