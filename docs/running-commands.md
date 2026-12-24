@@ -193,7 +193,7 @@ confined.
 | | |
 |---|---|
 | Reads | anywhere |
-| Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) - except a repository's `.git/config` and `.git/hooks`, which stay read-only |
+| Writes | the project, every `/add-dir` directory, and a per-session scratch dir that stands in for `/tmp` (`TMP` on Windows) - except the project's `.git`, which stays read-only |
 | Network | blocked on Linux and macOS unless `SANDBOX_NETWORK` is on. **Not blocked on Windows** |
 | Local sockets | on Linux and macOS, the socket files there are when a command starts - under `/run` and `/var/run`, `SSH_AUTH_SOCK`, a unix `DOCKER_HOST`, and Docker's, Colima's, OrbStack's and GnuPG's in your home - are masked, with `SANDBOX_NETWORK` on too: through the Docker socket a command is root on the machine, through an agent it signs as you. So `ssh` and `docker` do not work in the sandbox. A socket in the project itself is left alone. **macOS is checked by CI only** |
 
@@ -208,16 +208,18 @@ auto-verify is confined. **Hooks, MCP stdio servers and linters (diagnostics)
 run outside the sandbox**, with your full access.
 
 The harness's own git (auto-commit, `git_status`, the status line) also runs
-outside it. So a sandboxed command cannot write `.git/config` or `.git/hooks` -
-either would be run by that git later, unconfined - nor remove or rename `.git`
-to put another in its place (Linux and macOS). While the sandbox is on, the
-harness's git ignores the repository's hooks and `core.fsmonitor`, and will
+outside it, and so does yours. Either would run what a sandboxed command put in
+`.git/config` or `.git/hooks`. So the whole `.git` of the project is read-only
+in the sandbox, and cannot be removed or renamed to put another in its place
+(Linux and macOS). `git status`, `git diff` and `git log` work there;
+**`git add`, `git commit` and the rest that change the repository do not**: the
+model has to ask for `sandbox: false`, and you are asked. Auto-commit goes on
+without a question, as the harness makes those commits. While the sandbox is on,
+the harness's git ignores the repository's hooks and `core.fsmonitor`, and will
 not run in a repository whose `.git` holds a `commondir` - a file that points
 git at another directory's config, which only a linked worktree's git dir
-should have. A repository with no `.git/hooks` gets an empty one, so there is
-a read-only directory where a sandboxed command would otherwise plant a hook
-for your own `git commit`. `git commit` and the like still work inside the
-sandbox; `git config` does not.
+should have. Your own git is protected in the project's `.git` alone: do not
+trust a repository that a sandboxed command made further down.
 
 A sandboxed command can still `git init` a repository of its own - in a
 project that is not one, or in a subdirectory - and write that repository's
@@ -229,7 +231,7 @@ This also covers Windows, where `.git` itself is not pinned and could be
 swapped. **If you `git init` such a directory yourself** after the sandbox has
 run there, delete `sandbox-git.json` and start aetheris again.
 
-Only the project's own `.git` is read-only in there. A repository further down -
+A repository further down -
 a submodule, a nested clone - keeps a config that a sandboxed command can write,
 so with the sandbox on the harness's git does not run in one: a change there is
 not committed, and `/undo` takes it back from a copy. `git_status` and the

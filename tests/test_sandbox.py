@@ -77,20 +77,16 @@ print("\n--- the project's git controls stay read-only ---")
 # The harness's own git runs outside the sandbox (auto-commit, git_status,
 # the status line), so a hook or a config line written from inside it would be
 # run unconfined: a way out of the sandbox.
-guarded = [("pin", "/w/.git"), ("ro", "/w/.git/config"), ("ro", "/w/.git/hooks")]
+guarded = [("ro", "/w/.git")]
 argv = sandbox.linux_argv("x", ["/w"], "/s", network=False, protected=guarded)
-check("git's config and hooks are bound read-only, after the writable project",
-      all(argv[argv.index(p) - 1] == "--ro-bind" and argv[argv.index(p) + 1] == p
-          and argv.index(p) > argv.index("/w") for _, p in guarded[1:]), str(argv))
-check(".git itself is bound onto itself first, so it cannot be renamed and replaced",
-      argv[argv.index("/w/.git") - 1:argv.index("/w/.git") + 2] == ["--bind", "/w/.git", "/w/.git"]
-      and argv.index("/w/.git") < argv.index("/w/.git/config"), str(argv))
+check("the whole of .git is bound read-only, after the writable project",
+      argv[argv.index("/w/.git") - 1:argv.index("/w/.git") + 2] == ["--ro-bind", "/w/.git", "/w/.git"]
+      and argv.index("/w/.git") > argv.index("/w"), str(argv))
 profile = sandbox.sbpl_profile(["/w"], "/s", network=False, protected=guarded)
 denied = profile[profile.rfind("(deny file-write*"):]
 check("macOS denies writing them after the allow",
       profile.rfind("(deny file-write*") > profile.find('(subpath "/w")')
-      and '(subpath "/w/.git/config")' in denied and '(subpath "/w/.git/hooks")' in denied, profile)
-check("and denies removing or renaming .git itself", '(deny file-write-unlink (literal "/w/.git"))' in profile, profile)
+      and '(subpath "/w/.git")' in denied, profile)
 repo = tempfile.mkdtemp(prefix="sandbox-repo-")
 os.makedirs(os.path.join(repo, ".git", "hooks"))
 os.makedirs(os.path.join(repo, ".git", "worktrees", "wt"))
@@ -100,11 +96,8 @@ plain = tempfile.mkdtemp(prefix="sandbox-plain-")
 linked = tempfile.mkdtemp(prefix="sandbox-linked-")
 open(os.path.join(linked, ".git"), "w").close()
 dot = os.path.join(repo, ".git")
-check("protected_paths pins .git and finds its config, hooks and worktree pointers",
-      sandbox.protected_paths([repo, plain, linked])
-      == [("pin", dot), ("ro", os.path.join(dot, "config")), ("ro", os.path.join(dot, "config.worktree")),
-          ("ro", os.path.join(dot, "hooks")),
-          ("ro", os.path.join(dot, "worktrees", "wt", "commondir")), ("ro", os.path.join(linked, ".git"))],
+check("protected_paths finds each .git, a folder or a worktree's pointer",
+      sandbox.protected_paths([repo, plain, linked]) == [("ro", dot), ("ro", os.path.join(linked, ".git"))],
       str(sandbox.protected_paths([repo, plain, linked])))
 
 masked = sandbox.linux_argv(["true"], ["/w"], "/s", False, [("mask", "/run/docker.sock")])
@@ -170,12 +163,11 @@ sandbox.PLATFORM = "win32"
 os.chdir(repo)
 extra = sandbox.wrap("echo hi")[1]
 os.chdir(PROJECT)
-check("Windows is told which git files to keep at Medium, not .git itself",
-      extra.get("protected") == [p for kind, p in sandbox.protected_paths([os.path.realpath(repo)]) if kind == "ro"],
-      str(extra))
+check("Windows is told to keep .git at Medium",
+      extra.get("protected") == [os.path.join(os.path.realpath(repo), ".git")], str(extra))
 set_to = []
-winsandbox.protect(["/r/.git/config"], set=lambda p, v: set_to.append((p, v)))
-check("and protect labels them Medium", set_to == [("/r/.git/config", "M")], str(set_to))
+winsandbox.protect(["/r/.git", "/s/.git"], get={"/r/.git": "L", "/s/.git": "M"}.get, set=lambda p, v: set_to.append((p, v)))
+check("and protect labels it so, once: it is a walk over all that is in it", set_to == [("/r/.git", "M")], str(set_to))
 sandbox.PLATFORM = real_platform
 config.SANDBOX = False
 
@@ -396,8 +388,6 @@ check("one kept elsewhere is not", not git_ops.redirected(outside_store), git_op
 
 sparse = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-sparse-"))
 subprocess.run(["git", "init", "-q", sparse], check=True)
-check("a worktree's own config is read-only as well, there or not",
-      ("ro", os.path.join(sparse, ".git", "config.worktree")) in sandbox.protected_paths([sparse]))
 subprocess.run(["git", "-C", sparse, "config", "extensions.worktreeConfig", "true"], check=True)
 subprocess.run(["git", "-C", sparse, "config", "--worktree", "core.sparseCheckout", "true"], check=True)
 git_ops.expose([sparse])
@@ -537,10 +527,9 @@ config.ADDED_DIRS.append(bent)
 check("a linked worktree with its repository in reach as well is used", git_ops.refusal(beside) == "",
       git_ops.refusal(beside))
 subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
-check("until it takes settings of its own from there", "config.worktree" in git_ops.refusal(beside),
+check("with settings of its own there as well: all of that .git is read-only", git_ops.refusal(beside) == "",
       git_ops.refusal(beside))
 config.ADDED_DIRS.remove(bent)
-check("which only matters where they are in reach", git_ops.refusal(beside) == "", git_ops.refusal(beside))
 
 print("\n--- what changes between the look at a repository and git's own ---")
 # A sandboxed command that goes on running has all the time it wants to hit that
@@ -686,9 +675,6 @@ inner_dir = os.path.join(bent, ".git", "worktrees", "linked")
 twin = evil_twin(bent)
 between(race, lambda: settings(os.path.join(inner_dir, "commondir"), twin + "\n"),
         "a linked worktree sent to another repository")
-settings(os.path.join(inner_dir, "commondir"), "../..\n")
-subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
-between(race, lambda: set_trap(os.path.join(inner_dir, "config.worktree")), "a linked worktree given settings")
 config.ADDED_DIRS.remove(bent)
 
 if os.name != "nt":
@@ -760,9 +746,15 @@ check("and all of the work is, as `git add -A` would have it", got == wanted and
 
 subprocess.run(["git", "-C", taken, "config", "extensions.worktreeConfig", "true"], check=True)
 tree, why = worktree.create()
+settings(os.path.join(tree.path, "work.txt"), "the sub-agent's\n")
+said = worktree.finish(tree)
+check("in a sparse checkout, too, its work is committed", "on branch" in said and "changed no files" not in said, said)
+tree, why = worktree.create()
 if tree:
     settings(os.path.join(tree.path, "work.txt"), "the sub-agent's\n")
+    settings(mine, f"[include]\n\tpath = {taken}/made.inc\n")
     said = worktree.finish(tree)
+    os.remove(mine)
     check("work that git may not look at is left, not deleted", os.path.exists(os.path.join(tree.path, "work.txt"))
           and tree.path in said and "changed no files" not in said, said)
     shutil.rmtree(tree.path)
@@ -1068,6 +1060,19 @@ else:
                       capture_output=True, text=True, timeout=30, cwd=PROJECT)
     check("and an allowed one returns its output", "ok" in res.stdout, str(res))
 
+    closed = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-closed-"))
+    subprocess.run(["git", "init", "-q", closed], check=True)
+    os.chdir(closed)
+    own_config = os.path.join(closed, ".git", "config")
+    before = open(own_config).read()
+    result = tools.safe_run_cmd(f'echo x >> "{own_config}"')
+    made_in_it = tools.safe_run_cmd(f'echo x > "{os.path.join(closed, ".git", "commondir")}"')
+    check("nothing in .git is a sandboxed command's to write", open(own_config).read() == before
+          and not os.path.exists(os.path.join(closed, ".git", "commondir")), result + made_in_it)
+    result = tools.safe_run_cmd("echo free > beside.txt")
+    check("while the project around it is", os.path.exists(os.path.join(closed, "beside.txt")), result)
+    os.chdir(PROJECT)
+
     if not WINDOWS:
         print("\n--- no way out through git ---")
         from aetheris import git_ops
@@ -1090,8 +1095,27 @@ else:
               "fsmonitor" not in open(os.path.join(repo, ".git", "config")).read())
         tools.safe_run_cmd("mv .git .gitx")
         check("nor move .git aside to put another in its place", os.path.isdir(os.path.join(repo, ".git", "objects")))
-        result = tools.safe_run_cmd("echo 2 > f.txt && git add f.txt && git commit -qm two && echo committed")
-        check("while git itself still works in the project", "committed" in result, result)
+        tools.safe_run_cmd("mv .git/HEAD .git/HEAD.off; echo ../evil > .git/commondir")
+        check("nor make it another repository", os.path.exists(os.path.join(repo, ".git", "HEAD"))
+              and not os.path.exists(os.path.join(repo, ".git", "commondir")))
+        # git outside puts a new config in the old one's place, which takes away
+        # a mount made over that one file: the job that runs on must not get at it.
+        job = sandbox.popen("while [ ! -e go ]; do sleep 0.05; done; echo '[x]' >> .git/config; rm go",
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        subprocess.run(["git", "config", "branch.main.description", "mine"], check=True)
+        open("go", "w").close()
+        said = job.communicate(timeout=30)[0]
+        written = open(os.path.join(repo, ".git", "config")).read()
+        check("nor one that was running while git changed it outside", "[x]" not in written and "mine" in written, said)
+        result = tools.safe_run_cmd("echo 2 > f.txt && git status --short && git diff --stat && git log --oneline && echo looked")
+        check("while it can look at the repository", "looked" in result and "f.txt" in result and "init" in result, result)
+        result = tools.safe_run_cmd("git commit -qam two")
+        check("and is told how to change it", "[Error]" in result and "\"sandbox\": false" in result
+              and "git commit" in sandbox.HINT, result)
+        config.POLICY_AUTO_ALLOW, tui.ask_the_driver = True, lambda *a, **k: "y"
+        result = tools.safe_run_cmd("git commit -qam two && echo committed", "", "", False)
+        config.POLICY_AUTO_ALLOW, tui.ask_the_driver = False, real_driver
+        check("which works, once the user says yes", "committed" in result, result)
         # .git/commondir points git at another directory's config; a real
         # top-level .git never has one, so the harness's git will not run there.
         elsewhere = os.path.join(outside, "elsewhere")
@@ -1136,7 +1160,7 @@ else:
         subprocess.run(["git", "init", "-q", "--template=", made], check=True)
         os.chdir(made)
         tools.safe_run_cmd("mkdir -p .git/hooks && printf '#!/bin/sh\\n' > .git/hooks/post-commit")
-        check("a repository with no hooks dir gets a read-only one, not one the sandbox fills",
+        check("a repository with no hooks dir gets none from the sandbox either",
               not os.path.exists(os.path.join(made, ".git", "hooks", "post-commit")))
         os.chdir(here)
     config.SANDBOX = False

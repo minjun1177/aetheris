@@ -147,8 +147,8 @@ def _tied(dot: str, places) -> tuple:
     A sandboxed command may still be running, and change what it can between this
     look and git's own. So nothing it can change may matter: git is told which
     repository it is in instead of finding it, and a settings file that one of
-    `places` could hold is refused whether it is there or not. The project's own
-    config is not, being read-only in the sandbox (`sandbox.protected_paths`).
+    `places` could hold is refused whether it is there or not. One in the project's
+    `.git` is not, being read-only in the sandbox (`sandbox.protected_paths`).
 
     git itself is asked for the settings: it follows an include wherever it leads,
     and runs nothing to say so.
@@ -156,17 +156,14 @@ def _tied(dot: str, places) -> tuple:
     where = os.path.dirname(dot)
     git_dir, common = _git_dirs(dot)
     own = os.path.join(common, "config")
-    # What it can write in but not put elsewhere, and the two files kept read-only in there.
-    fixed = {*places, *(os.path.join(place, ".git") for place in places)}
-    kept = {_resolved(os.path.join(place, ".git", name)) for place in places
-            for name in ("config", "config.worktree")}
+    closed = [os.path.join(place, ".git") for place in places]
 
     def writable(path: str) -> bool:
         path = os.path.join(where, path).replace("/", os.sep)
         # And all of the way there: a link or a folder in the project can be put elsewhere.
-        way = [step for step in map(os.path.normcase, _steps(path)) if step not in fixed or os.path.islink(step)]
-        return any(form not in kept and any(_is_within(form, place) for place in places)
-                   for form in (_resolved(path), *way))
+        return any(form not in places and any(_is_within(form, place) for place in places)
+                   and (not any(_is_within(form, dot) for dot in closed) or form in closed and os.path.islink(form))
+                   for form in (_resolved(path), *map(os.path.normcase, _steps(path))))
 
     for path in (own, *_settings_files()):
         if writable(path):
@@ -226,8 +223,7 @@ def _looked_at(cwd: str = None) -> tuple:
     """(why the harness's git must not run for `cwd`, or ""; the environment to run it with).
 
     Refused only with the sandbox on. A top-level `.git` that `commondir` sends
-    elsewhere (`REDIRECTED`) - the sandbox keeps `.git/config` read-only and
-    `.git` in place, but `commondir` is a new file it cannot stop; a `.git` a
+    elsewhere (`REDIRECTED`), which only a linked worktree's has; a `.git` a
     sandboxed command could have made (`UNKNOWN_GIT`, see `expose`); one further
     down (`NESTED`); and settings from any file it could write (`INCLUDES`).
     """
@@ -415,9 +411,8 @@ def _sealed() -> tuple:
     the harness's git while the sandbox is on.
 
     This git runs outside the sandbox; a hook a sandboxed command managed to
-    leave would run here unconfined. `sandbox.protected_paths` keeps the
-    existing hooks dir and config read-only; this covers a repository that had
-    no hooks dir for it to protect.
+    leave would run here unconfined. `sandbox.protected_paths` keeps the project's
+    `.git` read-only; this covers one that was written in before it did.
     """
     if not _cfg("SANDBOX"):
         return ()

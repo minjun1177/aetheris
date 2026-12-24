@@ -179,8 +179,8 @@ From the audit of 2026-12-23
 * [x] A new file follows the umask
 * [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another). Left on purpose: a kept answer and a check without git were both tried on 2026-12-24, and each let a sandboxed command out (`tests/test_sandbox.py`, "What git says can be bent")
 * [x] A sandboxed command still running could change the repository between `git_ops.refusal` and git itself; git is tied to the one that was looked at
-* [ ] **A sandboxed command that is still running can get to write `.git/config`.** It is a read-only mount, and Linux takes that away when a git outside (`git config`, `push -u`, `remote add`) renames a new file over it. The harness's git then runs what the command put there, and so does your own. Checks around it do not end this; running the harness's git inside the sandbox as well would (20 ms a call on a Raspberry Pi 5, 3 now), except on Windows, and for your own git the config has to be watched
-* [ ] Windows: `.git` is not pinned in the sandbox, so a command still running can swap the whole of it between the look (its file id is checked) and git's own
+* [x] A sandboxed command still running could write `.git/config` once git outside had replaced it; the whole of `.git` is read-only in there
+* [ ] Windows: nothing in `.git` can be written in the sandbox, but the folder itself may be renamed and another put in its place (not tried); the harness's git checks its file id, a moment before it runs, and your own does not
 * [ ] `/remote on lan` with a door already open on loopback changes nothing and does not say so
 * [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 

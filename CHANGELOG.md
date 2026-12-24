@@ -151,9 +151,15 @@ own, and out to a package of its own only when someone needs it there.
   the sandbox. git is now tied to the repository that was checked, and refused
   where such a command could still make a settings file, there yet or not. Nor
   does a commit of a sub-agent's work run git inside its submodules any more.
+- **The project's `.git` is read-only in the sandbox, all of it.** Only its
+  config and hooks were, and that protection was gone as soon as you ran
+  `git config` or `git push -u` yourself: a sandboxed command still running
+  could then put a program in the config, for the harness's git and yours to
+  run. **`git add` and `git commit` by the model now need `sandbox: false`**, so
+  you are asked; auto-commit works as before.
 - **A sub-agent's work is not deleted when git may not look at it.** With the
   sandbox on and a sparse checkout, its worktree was reported as unchanged and
-  removed; it is now left where it is, and you are told where.
+  removed. It is committed now, and left in place wherever git cannot be asked.
 - **`git.exe` out of a project is not run on Windows.** The harness looks for
   its own programs on PATH alone.
 - **`search_web` checks every redirect** before it follows it, `call_api`

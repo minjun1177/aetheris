@@ -232,12 +232,14 @@ class Process:
         return results.get("out"), results.get("err")
 
 
-def protect(paths, set=_set_label) -> None:
-    """Put `paths` (a repository's git hooks and config) back to Medium inside a
-    low-labelled project, so a Low process cannot write them. See
-    `sandbox.protected_paths`; the restore of the project puts them back too."""
+def protect(paths, get=_get_label, set=_set_label) -> None:
+    """Put `paths` (a repository's `.git`) back to Medium inside a low-labelled
+    project, so a Low process cannot write in them; what is made in there later
+    inherits it. See `sandbox.protected_paths`; the restore of the project puts
+    them back too. One that is Medium is left: this is a walk over every object."""
     for path in paths:
-        set(path, MEDIUM)
+        if get(path) != MEDIUM:
+            set(path, MEDIUM)
 
 
 def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None,

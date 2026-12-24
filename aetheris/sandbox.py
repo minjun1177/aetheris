@@ -77,42 +77,18 @@ def writable_dirs(extra=()) -> list:
 # -- the three builders ------------------------------------------------------
 
 def protected_paths(writable) -> list:
-    """`(kind, path)` for the git control files inside the writable dirs.
+    """`("ro", path)` for the `.git` at the top of each writable dir: a folder, or
+    a linked worktree's pointer file.
 
-    The harness's own git runs outside the sandbox - auto-commit, `git_status`,
-    the status line - and runs what a repository's hooks name and obeys what
-    its config says (`core.fsmonitor`, filter and diff drivers). Writable, they
-    would be a way out of the sandbox. `"ro"` paths are kept read-only; a
-    `"pin"` is a `.git` dir that may be written in but not removed or renamed,
-    or a fresh `.git` with a config of its own could take its place. A
-    worktree's `commondir` names where its config lives, so it is `"ro"`; a
-    top-level `.git` has none, and `git_ops` refuses one that has.
-    A repository further down, a submodule among them, keeps a config the sandbox
+    git outside the sandbox - the harness's own and the person's - runs what a
+    repository's hooks name and obeys what its config says (`core.fsmonitor`,
+    filter and diff drivers), so writable they would be a way out. All of `.git`
+    and not those files alone: a mount over one file is gone as soon as git
+    outside puts a new one in its place, which is how it writes its config.
+    A repository further down, a submodule among them, keeps a `.git` the sandbox
     can write; `git_ops.refusal` keeps the harness's git out of those instead.
     """
-    found = []
-    for directory in writable:
-        dot = os.path.join(directory, ".git")
-        if os.path.isfile(dot):                 # a linked worktree's pointer
-            found.append(("ro", dot))
-            continue
-        if not os.path.isdir(dot):
-            continue
-        found.append(("pin", dot))
-        try:
-            # Made if missing, so there is something to keep read-only: a hooks
-            # dir the sandbox could create is a hook your own `git commit` runs,
-            # and a config.worktree is read once `git sparse-checkout` turns it on.
-            os.makedirs(os.path.join(dot, "hooks"), exist_ok=True)
-            for name in ("config", "config.worktree"):
-                if not os.path.exists(os.path.join(dot, name)):
-                    open(os.path.join(dot, name), "a").close()
-        except OSError:
-            pass
-        found += [("ro", os.path.join(dot, name)) for name in ("config", "config.worktree", "hooks")
-                  if os.path.exists(os.path.join(dot, name))]
-        found += [("ro", path) for path in sorted(glob.glob(os.path.join(dot, "worktrees", "*", "commondir")))]
-    return found
+    return [("ro", dot) for dot in (os.path.join(directory, ".git") for directory in writable) if os.path.exists(dot)]
 
 
 # -- local sockets ----------------------------------------------------------
@@ -187,9 +163,7 @@ def linux_argv(command, writable, scratch_dir: str, network: bool, protected=())
         if kind == "mask":              # a socket: /dev/null over it, nothing to connect to
             argv += ["--ro-bind", "/dev/null", path]
             continue
-        # Bound onto itself, a dir is a mount point: it stays writable, and
-        # cannot be renamed or removed.
-        argv += ["--bind" if kind == "pin" else "--ro-bind", path, path]
+        argv += ["--ro-bind", path, path]       # a mount point: nor can it be renamed or removed
     if not network:
         argv.append("--unshare-net")
     argv += ["--unshare-pid", "--die-with-parent", "--new-session", "--"]
@@ -211,9 +185,6 @@ def sbpl_profile(writable, scratch_dir: str, network: bool, protected=()) -> str
     read_only = [p for kind, p in protected if kind == "ro"]
     if read_only:
         profile += "(deny file-write* " + " ".join(f"(subpath {_quoted(p)})" for p in read_only) + ")"
-    for kind, path in protected:
-        if kind == "pin":
-            profile += f"(deny file-write-unlink (literal {_quoted(path)}))"
     if not network:
         profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
     masked = [p for kind, p in protected if kind == "mask"]
@@ -299,7 +270,6 @@ def wrap(command, writable=None) -> tuple:
     protected += [("mask", path) for path in local_sockets(directories + [place]) if os.path.exists(path)]
     if PLATFORM == "win32":
         return command, {"low_integrity": True, "writable": directories + [place],
-                         # a pin is left out: a Medium .git would take git's own writes there away
                          "protected": [p for kind, p in protected if kind == "ro"], "env_add": {"TEMP": place, "TMP": place}}
     if PLATFORM == "darwin":
         argv = mac_argv(command, directories, place, bool(config.SANDBOX_NETWORK), protected)
@@ -399,9 +369,10 @@ _SIGNS = ("read-only file system", "permission denied", "operation not permitted
           "temporary failure in name resolution", "errno 30", "errno 13", "errno 101",
           "access is denied", "winerror 5", "connection refused", "no route to host")
 
-HINT = ("[Sandbox] This may be the sandbox: commands here can write only in the project and "
-        "cannot reach the network. If it really has to write elsewhere or go online, call "
-        "run_cmd again with \"sandbox\": false - the user is asked first.")
+HINT = ("[Sandbox] This may be the sandbox: commands here can write only in the project, not in "
+        "its .git, and cannot reach the network. If it really has to write elsewhere, change the "
+        "repository (git add, git commit) or go online, call run_cmd again with \"sandbox\": false "
+        "- the user is asked first.")
 
 
 def failure_hint(output: str) -> str:
