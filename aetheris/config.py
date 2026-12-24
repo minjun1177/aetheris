@@ -724,11 +724,22 @@ class S:
     PURPLE    = "\033[38;2;211;134;155m"
 
     # A diff's rows: a line removed or added gets a background across the
-    # whole row, and the words that changed inside it a stronger one.
-    DEL_BG    = "\033[48;2;122;41;54m"
-    ADD_BG    = "\033[48;2;34;92;43m"
-    DEL_WORD  = "\033[48;2;179;89;107m"
-    ADD_WORD  = "\033[48;2;56;166;96m"
+    # whole row; its number, its sign and the words that changed inside it a
+    # stronger one. Each names its text colour too, or a row would take the
+    # terminal's. The dark greens keep red and blue low: a terminal of 256
+    # colours turns them grey otherwise.
+    DEL_BG    = "\033[22;48;2;96;20;32;38;2;235;219;178m"
+    ADD_BG    = "\033[22;48;2;16;72;28;38;2;235;219;178m"
+    DEL_WORD  = "\033[1;48;2;166;44;68;38;2;255;255;255m"
+    ADD_WORD  = "\033[1;48;2;31;125;58;38;2;255;255;255m"
+
+
+def use_light_background() -> None:
+    """The colours made for a dark terminal, made for a light one."""
+    S.DEL_BG   = "\033[22;48;2;251;223;226;38;2;30;30;30m"
+    S.ADD_BG   = "\033[22;48;2;220;245;225;38;2;30;30;30m"
+    S.DEL_WORD = "\033[1;48;2;243;166;177;38;2;0;0;0m"
+    S.ADD_WORD = "\033[1;48;2;147;221;166;38;2;0;0;0m"
 
 
 # CSI and OSC sequences, for `HeadlessOutput` writing to a file. Its own name:

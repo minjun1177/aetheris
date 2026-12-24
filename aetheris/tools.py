@@ -1716,7 +1716,8 @@ def _diff_row(number, sign: str, text: str, digits: int, bg: str, width: int) ->
         used = sum(config.cell_width(c) for c in config._TERMINAL_CODES.sub("", row))
         lead = gutter if index == 0 else " " * len(gutter)
         if bg:
-            rows.append(f"  {bg}{lead}{row}{bg}{' ' * max(0, room - used)}{S.R}")
+            mark = S.DEL_WORD if sign == "-" else S.ADD_WORD
+            rows.append(f"  {mark}{lead}{bg}{row}{bg}{' ' * max(0, room - used)}{S.R}")
         else:
             rows.append(f"  {S.MUTED}{lead}{S.R}{row}")
     return rows

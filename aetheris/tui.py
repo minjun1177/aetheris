@@ -1170,6 +1170,59 @@ def _watch_console(loop, on_ctrl_o, on_escape):
     return lambda: handle[0].cancel()
 
 
+_SAID_BACKGROUND = re.compile(r"\x1b\]11;rgba?:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)"
+                              r"[^\x07\x1b]*(?:\x07|\x1b\\)")
+_SAID_DEVICE = re.compile(r"\x1b\[\?[0-9;]*c")
+
+
+def light_background() -> bool:
+    """Whether the terminal's background is light, as the terminal says (OSC 11).
+
+    `\\033[c`, which every terminal answers, is asked right behind it, so one
+    that does not know the first question is not waited for. What was typed
+    meanwhile is kept for the prompt. Where the terminal does not say,
+    `COLORFGBG` is believed, and without that it is dark.
+    """
+    # shortcut: a Windows console is never asked, only COLORFGBG read; ask it
+    # through msvcrt when someone uses a light one.
+    said = ""
+    try:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            import select
+            import termios
+            import time
+            fd = sys.stdin.fileno()
+            before, quiet = termios.tcgetattr(fd), termios.tcgetattr(fd)
+            quiet[3] &= ~(termios.ICANON | termios.ECHO)
+            quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+            data, give_up = b"", time.monotonic() + 1
+            termios.tcsetattr(fd, termios.TCSANOW, quiet)
+            try:
+                sys.stdout.write("\033]11;?\033\\\033[c")
+                sys.stdout.flush()
+                while not _SAID_DEVICE.search(data.decode("utf-8", "ignore")):
+                    if not select.select([fd], [], [], max(0, give_up - time.monotonic()))[0]:
+                        break
+                    more = os.read(fd, 1024)
+                    if not more:
+                        break
+                    data += more
+            finally:
+                termios.tcsetattr(fd, termios.TCSANOW, before)
+            said = data.decode("utf-8", "ignore")
+    except Exception:
+        pass                  # no terminal to ask is not a failure
+    found = _SAID_BACKGROUND.search(said)
+    typed = _SAID_DEVICE.sub("", _SAID_BACKGROUND.sub("", said))
+    if typed:
+        _typed(typed, lambda: None)
+    if found:
+        red, green, blue = (int(part, 16) / (16 ** len(part) - 1) for part in found.groups())
+        return 0.299 * red + 0.587 * green + 0.114 * blue > 0.5
+    ground = os.environ.get("COLORFGBG", "").rpartition(";")[2]
+    return ground == "7" or (ground.isdigit() and 9 <= int(ground) <= 15)
+
+
 def watch_keys(on_ctrl_o, on_escape=None):
     """Read the keyboard while a reply streams; returns the call that stops it.
 

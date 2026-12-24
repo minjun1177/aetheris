@@ -5614,6 +5614,8 @@ async def main(resume_id: str = "") -> None:
     if config.CURRENT_OS == "Windows":
         os.system("")
 
+    if tui.light_background():
+        config.use_light_background()
     screen.install()
     sidebar.start()
     sidebar.hold()
