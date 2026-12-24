@@ -87,7 +87,7 @@ def _apply_inline_md(line: str) -> str:
     # Strikethrough: ~~...~~
     line = re.sub(r'~~(.+?)~~', f'{S.DIM}{S.MUTED}\\1{S.R}', line)
     # Inline code: `...`
-    line = re.sub(r'`([^`]+)`', f'{S.ACCENT}\\1{S.R}', line)
+    line = re.sub(r'`([^`]+)`', f'{S.CODE}\\1{S.R}', line)
 
     return line
 
@@ -192,8 +192,8 @@ def _render_line(line: str, in_code: bool, in_latex_block: bool = False) -> tupl
     line = _apply_inline_md(line)
 
     # 불릿·순서 목록
-    line = re.sub(r'^(\s*)[-*]\s', f'\\1{S.ACCENT}•{S.R} ', line)
-    line = re.sub(r'^(\s*)(\d+\.)\s', f'\\1{S.ACCENT}\\2{S.R} ', line)
+    line = re.sub(r'^(\s*)[-*]\s', f'\\1{S.CODE}•{S.R} ', line)
+    line = re.sub(r'^(\s*)(\d+\.)\s', f'\\1{S.CODE}\\2{S.R} ', line)
 
     return f"  {line}", in_code, in_latex_block
 
@@ -324,7 +324,7 @@ def _format_table(lines: list[str]) -> list[str]:
                     wrapped_cells.append(_wrap_plain_text(c_clean, tgt_w))
                 else:
                     c_styled = re.sub(r'\*\*(.+?)\*\*', f'{S.BOLD}\\1{S.R}', c)
-                    c_styled = re.sub(r'`([^`]+)`', f'{S.ACCENT}\\1{S.R}', c_styled)
+                    c_styled = re.sub(r'`([^`]+)`', f'{S.CODE}\\1{S.R}', c_styled)
                     wrapped_cells.append([c_styled])
                     
             max_lines = max((len(c) for c in wrapped_cells), default=1)

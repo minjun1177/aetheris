@@ -255,7 +255,7 @@ def _pair(provider, url: str, qr) -> bool:
         if where and qr.fits(where):
             print(qr.render(where, colour=bool(S.R)))
         print(f"  {S.MUTED}Approve every scope it asks for: {', '.join(SCOPES)}.{S.R}")
-        print(f"  {S.MUTED}⟳ waiting for approval… (Ctrl+C to cancel){S.R}")
+        print(f"  {S.GRAY}⟳ waiting for approval… (Ctrl+C to cancel){S.R}")
         interval = _clamp(grant.get("interval"))
         deadline = time.time() + float(grant.get("expires_in") or 600)
         while time.time() < deadline:
@@ -627,7 +627,7 @@ def plans_here() -> bool:
     if not _plan_scope_said:
         _plan_scope_said = True
         print(f"  {S.WARN}◆ Attacca's own plan mode needs the {PLAN_SCOPE} scope, "
-              f"which this pairing was not granted.{S.MUTED} /connect forget attacca "
+              f"which this pairing was not granted.{S.GRAY} /connect forget attacca "
               f"and pair again to get it; until then the plan is asked for through "
               f"this machine's submit_plan_for_approval.{S.R}")
     return False
@@ -1055,7 +1055,7 @@ def answer(steps: list):
         reply = tui.ask_the_driver(
             "Attacca asks", [("question", step["question"])],
             [o["label"] for o in step["options"]],
-            f"  {S.INFO}›{S.R} {S.MUTED}({hint}your own answer; blank skips){S.R} ",
+            f"  {S.INFO}›{S.R} {S.GRAY}({hint}your own answer; blank skips){S.R} ",
             free_text=True)
         if reply is None:
             return None
@@ -1088,7 +1088,7 @@ def decide(markdown: str) -> str:
     opening = " ".join(markdown.split())[:160]
     reply = tui.ask_the_driver(
         "Attacca's plan", [("plan", opening)], [("approve", "Approve the plan")],
-        f"  {S.INFO}›{S.R} {S.MUTED}(Enter approves; or say what to change){S.R} ",
+        f"  {S.INFO}›{S.R} {S.GRAY}(Enter approves; or say what to change){S.R} ",
         free_text=True)
     if reply is None:
         return PLAN_LEFT
@@ -1739,14 +1739,14 @@ def _artifact_note(made: dict) -> str:
     """The lines under the call: what was made, and how to read it."""
     if not _readable(made):
         return (f"\n    {S.ACCENT}▤{S.R} {S.WHITE}{made['title']}{S.R} "
-                f"{S.MUTED}- /artifacts open shows it in the browser{S.R}")
+                f"{S.GRAY}- /artifacts open shows it in the browser{S.R}")
     lines = made["content"].strip().splitlines()
     rail = f"    {S.MUTED}│{S.R} "
     shown = [rail + S.GRAY + row + S.R for line in lines[:ARTIFACT_PREVIEW]
              for row in config.wrap_cells(line, max(20, config.tw() - 8), by_word=True)]
     more = len(lines) - ARTIFACT_PREVIEW
     return (f"\n    {S.ACCENT}▤{S.R} {S.WHITE}{made['title']}{S.R} "
-            f"{S.MUTED}- {len(lines)} lines; /artifacts shows it all{S.R}\n"
+            f"{S.GRAY}- {len(lines)} lines; /artifacts shows it all{S.R}\n"
             + "\n".join(shown[:ARTIFACT_PREVIEW])
             + (f"\n{rail}{S.MUTED}… {more} more{S.R}" if more > 0 else ""))
 
@@ -1832,7 +1832,7 @@ def show_artifacts(argument: str = "") -> None:
                     else "opens in the browser")
             print(f"  {S.ACCENT}{index:3}.{S.R} {S.WHITE}{made['title']}{S.R} "
                   f"{S.MUTED}{size}{S.R}")
-        print(f"  {S.MUTED}/artifacts <number> shows one; /artifacts open <number> "
+        print(f"  {S.GRAY}/artifacts <number> shows one; /artifacts open <number> "
               f"opens it in the browser.{S.R}\n")
         return
     made = found[int(number) - 1] if number else found[-1]

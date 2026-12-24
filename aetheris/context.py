@@ -119,9 +119,9 @@ def _warn_window_too_small(fixed: int, budget: int) -> None:
           f"{S.MUTED}the system prompt and tools alone come to ~{fixed:,} tokens, "
           f"and a {window:,}-token window leaves {budget:,} before compacting. "
           f"Compressing the conversation cannot make room for that.{S.R}")
-    print(f"  {S.MUTED}Raise it to {window_needed(fixed):,} or more: "
-          f"{S.GRAY}/context {window_needed(fixed)}{S.MUTED} for this model, "
-          f"or {S.GRAY}/set NUM_CTX {window_needed(fixed)}{S.MUTED} for every "
+    print(f"  {S.GRAY}Raise it to {window_needed(fixed):,} or more: "
+          f"{S.ACCENT}/context {window_needed(fixed)}{S.GRAY} for this model, "
+          f"or {S.ACCENT}/set NUM_CTX {window_needed(fixed)}{S.GRAY} for every "
           f"local one.{S.R}\n")
 
 

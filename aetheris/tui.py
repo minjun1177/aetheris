@@ -614,7 +614,7 @@ def _declined_claude_skills() -> None:
     from aetheris import claudesetup
     off = [item.name for item in claudesetup.items("skill") if claudesetup.decision(item) is False]
     if off:
-        print(f"\n  {S.MUTED}Claude Code skills you said no to: {', '.join(off)} - "
+        print(f"\n  {S.GRAY}Claude Code skills you said no to: {', '.join(off)} - "
               f"/skills enable <name> turns one on.{S.R}")
 
 
@@ -656,7 +656,7 @@ def _show_secret_grants() -> None:
     grants = permissions.secret_grants()
     if not grants:
         return
-    print(f"\n  {S.INFO}secrets{S.R} {S.MUTED}(where a .env value may be sent - /secrets rules){S.R}")
+    print(f"\n  {S.INFO}secrets{S.R} {S.GRAY}(where a .env value may be sent - /secrets rules){S.R}")
     for name, host, where in grants:
         print(f"  {S.MUTED}│{S.R}  {S.WHITE}{name}{S.R} → {host} "
               f"{S.MUTED}{'(this session)' if where == 'this session' else ''}{S.R}")
@@ -718,7 +718,7 @@ def _show_perms():
 
     state = "OFF" if config.AUTO_ALLOW else "ON"
     print(f"\n  {S.GRAY}Approval prompts are {state}"
-          f"{S.MUTED} (/automode toggles them for everything at once){S.R}\n")
+          f"{S.GRAY} (/automode toggles them for everything at once){S.R}\n")
 
 
 def _plural(n: int, noun: str) -> str:
@@ -812,7 +812,7 @@ def _show_mcp(detail: str = "", only: str = ""):
         elif server.state == "failed" and not only:
             # The overview stays one line a server; `/mcp <name>` has the rest.
             print(f"  {S.MUTED}│{S.R}  {S.ERR}{mcp_client.short_error(server.error)}{S.R}"
-                  f"  {S.MUTED}/mcp {server.name} for details{S.R}")
+                  f"  {S.GRAY}/mcp {server.name} for details{S.R}")
         elif server.state == "failed":
             # Asked about by name: this is where somebody comes *because* it
             # failed, so the reason is all here - an HTML error page read as
@@ -922,7 +922,7 @@ def _draw_tool_call(name: str, arguments: dict):
             for row in rows[1:]:
                 print(f"  {S.MUTED}{rail}{S.R}  {' ' * len(lead)}{row}")
         if cut:
-            print(f"     {S.MUTED}cut to fit - Ctrl+O at the prompt shows it whole{S.R}")
+            print(f"     {S.GRAY}cut to fit - Ctrl+O at the prompt shows it whole{S.R}")
 
 
 # Lines of a `!` command's output shown under it - live, redrawn or loaded;
@@ -1510,7 +1510,7 @@ def btw_panel(question: str, answer: str, reached=(), dismiss: bool = True) -> l
                     rows.append(boxed(row))
             in_code = out_code
     if reached:
-        rows.append(boxed(f"{S.MUTED}◆ It reached for {', '.join(reached)} - "
+        rows.append(boxed(f"{S.GRAY}◆ It reached for {', '.join(reached)} - "
                           f"/btw runs no tools.{S.R}"))
     foot = f" {BTW_DISMISS} " if dismiss else " not kept in the conversation "
     rows.append(f"  {edge}╰─{S.MUTED}{foot}{S.R}{edge}"
@@ -2194,12 +2194,12 @@ def _ask_approval(action_label: str, details: list[tuple[str, str]], rule: str =
         # A rule as long as the command it allows only says the box again.
         named = (config.visible(rule) if len(rule) <= 60 and "\n" not in rule
                  else f"{config.visible(rule.split('(', 1)[0])}(…) for exactly what is above")
-        print(f"  {S.MUTED}a = always allow {S.GRAY}{named}{S.MUTED} (saved to .permissions.json){S.R}")
+        print(f"  {S.GRAY}a = always allow {S.WHITE}{named}{S.GRAY} (saved to .permissions.json){S.R}")
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}/{S.INFO}a{S.MUTED}]{S.R}"
     else:
         choices = f"{S.MUTED}[{S.OK}y{S.MUTED}/{S.ERR}n{S.MUTED}]{S.R}"
     if hunks:
-        print(f"  {S.MUTED}h = choose which hunks to keep{S.R}")
+        print(f"  {S.GRAY}h = choose which hunks to keep{S.R}")
         choices = choices.replace(f"{S.MUTED}]", f"{S.MUTED}/{S.INFO}h{S.MUTED}]")
 
     offered = [("y", "Allow"), ("n", "Deny")]

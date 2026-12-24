@@ -170,6 +170,79 @@ finally:
     for name in names:
         setattr(S, name, saved[name])
 
+# ---------------------------------------------------------------------------
+print("\n--- the answer's own colours ---")
+from aetheris import renderer       # noqa: E402
+
+check("values are in the terminal's own text colour, so they read on any background",
+      S.WHITE == "\033[39m", repr(S.WHITE))
+
+
+def answer(text):
+    return renderer._render_line(text, False)[0]
+
+
+for ground, name in (((30, 30, 30), "dark"), ((255, 255, 255), "light")):
+    if name == "light":
+        config.use_light_background()
+    code = getattr(S, "CODE", "")
+    check(f"{name}: inline code, bullets and numbers share a colour that is not the accent",
+          code and code != S.ACCENT and f"{code}stats.py" in answer("see `stats.py`")
+          and f"{code}•" in answer("- one") and f"{code}1." in answer("1. one")
+          and S.ACCENT not in answer("- `a`"), repr(answer("- `a`")))
+    check(f"{name}: and it reads there", code and contrast(colour(code, False), ground) >= 4.5)
+    for value in names:
+        setattr(S, value, saved[value])
+check("a table's code is in it too",
+      f"{getattr(S, 'CODE', '-')}x" in "\n".join(
+          renderer._format_table(["| a | b |", "|---|---|", "| `x` | y |"])))
+check("a heading keeps the accent", S.ACCENT in answer("## What changed"))
+
+# ---------------------------------------------------------------------------
+print("\n--- nothing a person must act on is drawn in the dimmest colour ---")
+import ast                          # noqa: E402
+import glob                         # noqa: E402
+
+# A command, a key, or what an answer will do.
+ACT = re.compile(r"(?<![\w.<>*])/[a-z][a-z-]+\b(?!/)|\bCtrl\+|\b[Ss]hift\+|\bEnter\b|\bEsc\b"
+                 r"|blank (?:to|skips)|always allow|choose which|Usage:|saved to \.perm")
+# These say what happened; there is nothing in them to do.
+SAID = ("/rewind: nothing", "/plugin - closed", "◆ /init - ", "↳ /btw ", "◆ /tdd lifted",
+        "◆ /deepthink is for", "(/add-dir)")
+
+
+def drawn_runs(node):
+    """An f-string as (colour name, text) runs."""
+    runs = [["", ""]]
+    for part in node.values:
+        value = getattr(part, "value", None)
+        if isinstance(part, ast.Constant):
+            runs[-1][1] += str(value)
+        elif (isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name)
+              and value.value.id == "S"):
+            runs.append([value.attr, ""])
+        else:
+            runs[-1][1] += "{}"
+    return runs
+
+
+dim = []
+for path in sorted(glob.glob(os.path.join(os.path.dirname(tui.__file__), "*.py"))):
+    with open(path, encoding="utf-8") as file:
+        tree = ast.parse(file.read())
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        runs = drawn_runs(node)
+        for index, (name, text) in enumerate(runs):
+            # The words around a command in another colour are its sentence.
+            beside = any(ACT.match(other) and shade in ("GRAY", "ACCENT")
+                         for shade, other in runs[max(0, index - 1):index + 2])
+            if (name == "MUTED" and not text.strip().startswith(SAID)
+                    and (ACT.search(text) or beside and re.search(r"[a-z]{2}", text))):
+                dim.append(f"{os.path.basename(path)}:{node.lineno}")
+check("no command, key or consequence is in MUTED", not dim, f"{len(dim)}: {dim[:90]}")
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

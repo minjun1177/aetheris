@@ -1152,7 +1152,7 @@ async def side_question(messages: list[dict], question: str,
     if reached and reached_out is not None:
         reached_out.extend(reached)
     elif reached:
-        print(f"  {S.MUTED}◆ It reached for {', '.join(reached)} - /btw runs no "
+        print(f"  {S.GRAY}◆ It reached for {', '.join(reached)} - /btw runs no "
               f"tools. Ask in the conversation for that.{S.R}")
     return re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", text, flags=re.DOTALL).strip()
 

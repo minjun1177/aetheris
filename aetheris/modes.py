@@ -113,4 +113,4 @@ def status_line() -> str:
     """The line under the prompt: the mode, and how to change it."""
     label, colour = _SHOWN[current()]
     return (f"  {_vi_state()}{getattr(S, colour)}{label}{S.R}"
-            f"{S.MUTED} (shift+tab to cycle){S.R}")
+            f"{S.GRAY} (shift+tab to cycle){S.R}")

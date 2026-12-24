@@ -4272,7 +4272,7 @@ def _ask_secret_now(title: str, shown: str, names: list, question: str,
 
 def _secret_refused(function_name: str, arguments: dict, names: list, why: str) -> str:
     number = vault.skip(function_name, arguments, names, why)
-    print(f"  {S.WARN}✗ not run: {why}{S.R}  {S.MUTED}/secrets run {number} runs it later{S.R}")
+    print(f"  {S.WARN}✗ not run: {why}{S.R}  {S.GRAY}/secrets run {number} runs it later{S.R}")
     return (f"{config.TOOL_REFUSAL_PREFIX} '{function_name}' was not run: it uses "
             f"{', '.join(names)} from .env, and {why}. It is listed for the user, who "
             "can run it later with /secrets. Do not retry it, and do not look for "

@@ -134,7 +134,7 @@ def thought_note(seconds: float = 0.0, lines: int = 0) -> str:
         what = f"thought for {_took(seconds)}"
     else:
         what = f"thought - {lines} line{'s' if lines != 1 else ''}"
-    return f"  {S.MUTED}✻ {what} · Ctrl+O shows it{S.R}"
+    return f"  {S.GRAY}✻ {what} · Ctrl+O shows it{S.R}"
 
 
 def said(text: str) -> None:
@@ -282,12 +282,12 @@ def show(full: bool | None = None) -> None:
     from aetheris import screen
     full = expanded if full is None else full
     if not _turns:
-        print(f"\n  {S.MUTED}Ctrl+O: nothing to show yet - once there is a turn "
+        print(f"\n  {S.GRAY}Ctrl+O: nothing to show yet - once there is a turn "
               f"it switches between everything in full and the usual view.{S.R}\n")
         return
     if full:
         print(f"  {S.PURPLE}◆ expanded - every thought and tool output in full"
-              f"{S.R}  {S.MUTED}Ctrl+O collapses it{S.R}\n")
+              f"{S.R}  {S.GRAY}Ctrl+O collapses it{S.R}\n")
     if _dropped:
         print(f"  {S.MUTED}… {_dropped} earlier turn{'s' if _dropped != 1 else ''} "
               f"not kept{S.R}\n")
@@ -305,7 +305,7 @@ def show(full: bool | None = None) -> None:
         for aside in waiting:
             _draw_aside(aside)
     if not full:
-        print(f"  {S.MUTED}Ctrl+O expands every thought and tool output{S.R}\n")
+        print(f"  {S.GRAY}Ctrl+O expands every thought and tool output{S.R}\n")
 
 
 def full_rows(ref: tuple) -> "list | None":

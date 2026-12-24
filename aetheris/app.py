@@ -169,9 +169,9 @@ def _rewind(messages: list, arg: str, session_id):
                   f"{'change' if changes == 1 else 'changes'}.{S.R}")
             if problem:
                 print(f"  {S.MUTED}│ {problem}{S.R}")
-                print(f"  {S.MUTED}╰─ /undo takes back the newest of the rest, one at a time{S.R}")
+                print(f"  {S.GRAY}╰─ /undo takes back the newest of the rest, one at a time{S.R}")
         else:
-            print(f"  {S.MUTED}╰─ /undo takes back the newest, one at a time{S.R}")
+            print(f"  {S.GRAY}╰─ /undo takes back the newest, one at a time{S.R}")
     print()
     return session_id
 
@@ -285,7 +285,7 @@ def _copy(messages: list, arg: str) -> None:
     if took:
         print(f"  {S.OK}⧉ Copied {size}.{S.R}\n")
     elif asked:
-        print(f"  {S.OK}⧉ Sent {size} to the terminal's clipboard.{S.R} {S.MUTED}"
+        print(f"  {S.OK}⧉ Sent {size} to the terminal's clipboard.{S.R} {S.GRAY}"
               f"Whether it arrives is the terminal's decision; /copy {nth} <file> "
               f"writes it out instead.{S.R}\n")
     else:
@@ -349,7 +349,7 @@ def _context(arg: str) -> None:
         print(f"  {S.MUTED}A local model gets NUM_CTX unless it is given its own "
               f"here: the window is what the GPU has room for.{S.R}")
     if not arg:
-        print(f"  {S.MUTED}/context <tokens> sets it for this model only - "
+        print(f"  {S.GRAY}/context <tokens> sets it for this model only - "
               f"/context default takes it back.{S.R}")
     elif source == "model" and provider.name != "ollama":
         print(f"  {S.MUTED}Every request carries the conversation, so a larger "
@@ -633,7 +633,7 @@ def _pick_session(current: str, query: str = "", verb: str = "Open") -> str:
                   f"letters of a title find them{S.R}")
         print()
         answer = connect._ask(
-            f"  {S.INFO}{verb}{S.R} {S.MUTED}(1~{len(shown)}, or words from a title or the chat; "
+            f"  {S.INFO}{verb}{S.R} {S.GRAY}(1~{len(shown)}, or words from a title or the chat; "
             f"Enter to stay){S.R} {S.INFO}›{S.R} ",
             title="Saved sessions",
             options=[(str(n), title or sid) for n, (sid, title, _) in enumerate(shown, 1)])
@@ -1080,7 +1080,7 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
         if index in picked:
             print(f"  {S.OK}✓ {label}{S.R}")
         elif index < len(newcomers):
-            print(f"  {S.MUTED}✗ {label} - /plugin enable {newcomers[index].name} turns it on{S.R}")
+            print(f"  {S.GRAY}✗ {label} - /plugin enable {newcomers[index].name} turns it on{S.R}")
         elif index >= first_borrowed:
             print(f"  {S.MUTED}✗ {label} - "
                   f"{_claude_enable_hint(borrowed[index - first_borrowed])} turns it on{S.R}")
@@ -1137,7 +1137,7 @@ def _ask_plugin(plugin) -> bool:
     trusted = (answer or "").strip().lower() in ("y", "yes")
     problem = trust.remember_plugin(plugin.key, trusted)
     print(f"  {S.OK}✓ plugin on{S.R}" if trusted else
-          f"  {S.MUTED}✗ plugin off - /plugin enable {plugin.name} turns it on{S.R}")
+          f"  {S.GRAY}✗ plugin off - /plugin enable {plugin.name} turns it on{S.R}")
     if problem:
         print(f"  {S.ERR}✗ {problem}{S.R}")
     return trusted
@@ -1228,7 +1228,7 @@ def _directory_allowed() -> bool:
         print(f"  {S.ERR}✗ {error}{S.R}")
     print(f"  {S.OK}✓ plugin directory on{S.R}" if accepted else
           f"  {S.MUTED}✗ plugin directory off{S.R}")
-    print(f"  {S.MUTED}/plugin directory on|off changes it.{S.R}")
+    print(f"  {S.GRAY}/plugin directory on|off changes it.{S.R}")
     return accepted
 
 
@@ -1326,7 +1326,7 @@ def _search_plugins(text: str) -> None:
                   f"{config.visible(marketplace.listing_label(listing))}{S.R}")
             if summary:
                 print(f"    {S.GRAY}{config.visible(summary)}{S.R}")
-    print(f"  {S.MUTED}/plugin install <name>@<marketplace> or <directory name> installs one.{S.R}")
+    print(f"  {S.GRAY}/plugin install <name>@<marketplace> or <directory name> installs one.{S.R}")
     print()
 
 
@@ -1415,7 +1415,7 @@ def _install_listing(listing: dict) -> None:
                 print(f"  {S.WARN}{', '.join(servers)} already in "
                       f"{mcp_client.USER_CONFIG_FILE}{S.R}")
             if added:
-                print(f"  {S.MUTED}/mcp login <name> signs in where it asks.{S.R}")
+                print(f"  {S.GRAY}/mcp login <name> signs in where it asks.{S.R}")
                 mcp_client.load_servers(force=True)
             print()
             return
@@ -1779,7 +1779,7 @@ def _plugin_command(rest: str) -> None:
         if answer is None:
             _directory_allowed()
         else:
-            print(f"  plugin directory {'on' if answer else 'off'} {S.MUTED}(unofficial API: "
+            print(f"  plugin directory {'on' if answer else 'off'} {S.GRAY}(unofficial API: "
                   f"{marketplace.DIRECTORY_URL}) - /plugin directory on|off{S.R}")
         print()
         return
@@ -1888,7 +1888,7 @@ def _mcp_switch_server(chat, enable: bool, names: list) -> None:
                 changed = True
             server.close()
             server.state, server.error = "disabled", ""     # an old failure is not why it is off
-            print(f"  {S.OK}✓ {server.name} off{S.R} {S.MUTED}(/mcp enable {server.name} "
+            print(f"  {S.OK}✓ {server.name} off{S.R} {S.GRAY}(/mcp enable {server.name} "
                   f"turns it back on){S.R}")
     if changed:
         ok, where = config.set_setting("MCP_DISABLED", listed)
@@ -1994,7 +1994,7 @@ def _connect_mcp_servers() -> list:
         return []
 
     plural = "s" if len(pending) != 1 else ""
-    sys.stdout.write(f"  {S.MUTED}⟳ connecting {len(pending)} MCP server{plural}… Ctrl+C skips{S.R}")
+    sys.stdout.write(f"  {S.GRAY}⟳ connecting {len(pending)} MCP server{plural}… Ctrl+C skips{S.R}")
     sys.stdout.flush()
     try:
         mcp_client.connect_all()
@@ -2018,7 +2018,7 @@ def _finish_mcp_startup(messages: list) -> None:
     # (which is kept, and was keeping the escape that erases this).
     out = sys.__stdout__ or sys.stdout
     if waiting:
-        out.write(f"  {S.MUTED}⟳ waiting for the MCP servers… Ctrl+C skips{S.R}")
+        out.write(f"  {S.GRAY}⟳ waiting for the MCP servers… Ctrl+C skips{S.R}")
         out.flush()
     try:
         servers = mcp_client.finish_startup()
@@ -2049,8 +2049,8 @@ def _report_mcp_problems(failed: list, config_errors: bool = True) -> None:
         # `/mcp <name>` (named below) shows the whole reason.
         print(f"  {S.WARN}⚠ {server.name} mcp:{S.R} {S.MUTED}{mcp_client.short_error(server.error)}{S.R}")
     if failed:
-        print(f"  {S.MUTED}  {S.ACCENT}/mcp <name>{S.MUTED} for details · "
-              f"{S.ACCENT}/mcp reload{S.MUTED} to retry{S.R}\n")
+        print(f"  {S.MUTED}  {S.ACCENT}/mcp <name>{S.GRAY} for details · "
+              f"{S.ACCENT}/mcp reload{S.GRAY} to retry{S.R}\n")
 
 
 def _say_login(text: str) -> None:
@@ -2070,7 +2070,7 @@ def _ask_mcp_keys(server, names: list) -> bool:
     """
     if remote.driven() and any(mcp_oauth.is_secret(name) for name in names):
         # `connect._ask` would refuse too, but with advice about /connect.
-        print(f"  {S.WARN}⚠ An API key is only ever typed at the keyboard.{S.MUTED} "
+        print(f"  {S.WARN}⚠ An API key is only ever typed at the keyboard.{S.GRAY} "
               f"Run /mcp login {server.name} from the terminal.{S.R}\n")
         return False
     print(f"\n  {S.INFO}'{server.name}' asks for {len(names)} value(s).{S.R} "
@@ -2078,7 +2078,7 @@ def _ask_mcp_keys(server, names: list) -> bool:
           f"by a tool.{S.R}\n")
     values = {}
     for name in names:
-        value = connect._ask(f"  {S.INFO}{name}{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+        value = connect._ask(f"  {S.INFO}{name}{S.R} {S.GRAY}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                              title=f"{server.name}: {name}",
                              keyboard_only=mcp_oauth.is_secret(name))
         if not value:
@@ -2117,8 +2117,8 @@ def _report_keyring() -> None:
     if not why:
         return
     print(f"  {S.WARN}⚠ Keyring skipped: {why}.{S.R}")
-    print(f"  {S.MUTED}  Keys stay in {providers.CONFIG_PATH} (owner-only) this run. "
-          f"{S.ACCENT}/set KEYRING_ENABLED off{S.MUTED} (or "
+    print(f"  {S.GRAY}  Keys stay in {providers.CONFIG_PATH} (owner-only) this run. "
+          f"{S.ACCENT}/set KEYRING_ENABLED off{S.GRAY} (or "
           f"{S.ACCENT}{keystore.ENV_VAR}=off{S.MUTED}) stops asking it.{S.R}\n")
 
 
@@ -2148,7 +2148,7 @@ def _report_agents(agent_id: str) -> None:
         print(f"  {S.GRAY}•{S.R} {S.WHITE}{record['id']}{S.R} "
               f"{S.MUTED}{record.get('label') or 'unknown model'}"
               f"{'  holding ' + holds if holds else ''}{S.R}")
-    print(f"  {S.MUTED}  They can see you too. {S.GRAY}/agents{S.MUTED} for the "
+    print(f"  {S.GRAY}  They can see you too. {S.ACCENT}/agents{S.GRAY} for the "
           f"board.{S.R}\n")
 
 
@@ -2157,7 +2157,7 @@ def _toolbar() -> str:
     line = statusline.current()
     status = modes.status_line()
     if transcript.expanded:
-        status += f"  {S.MUTED}◆ expanded · Ctrl+O collapses{S.R}"
+        status += f"  {S.GRAY}◆ expanded · Ctrl+O collapses{S.R}"
     return f"  {line}\n{status}" if line else status
 
 
@@ -2321,7 +2321,7 @@ def _refused_from_remote(cmd: str) -> bool:
     print(f"  {S.WARN}◆ {cmd} is not taken from the remote.{S.MUTED} Closing the "
           f"session from a phone leaves the phone with nothing to reconnect to - "
           f"and this terminal with a prompt nobody asked to leave.{S.R}")
-    print(f"  {S.MUTED}Type it at the keyboard, or {S.GRAY}/remote off{S.MUTED} "
+    print(f"  {S.GRAY}Type it at the keyboard, or {S.ACCENT}/remote off{S.GRAY} "
           f"to hand the session back to it.{S.R}\n")
     return True
 
@@ -2467,7 +2467,7 @@ def _maybe_auto_turn(session_pt, arrived: list) -> bool:
         # situation where the reminder would repeat until it was noise.
         if config.CHANNEL_AUTO_TURN and not _auto_spent_said:
             _auto_spent_said = True
-            print(f"  {S.MUTED}↪ {_auto_cap()} turns answered without you and "
+            print(f"  {S.GRAY}↪ {_auto_cap()} turns answered without you and "
                   f"nothing done in any of them; this one waits. Press Enter to "
                   f"take it.{S.R}")
         # Dropped rather than held: the person has it on screen now, and the
@@ -3551,7 +3551,7 @@ def _agents_command(rest: str) -> None:
             return
         body = notes.handle_read_note(note_id)
         if body.startswith("[Error") or body.startswith("[No note"):
-            print(f"  {S.WARN}⚠ No shared plan yet.{S.R} {S.MUTED}"
+            print(f"  {S.WARN}⚠ No shared plan yet.{S.R} {S.GRAY}"
                   f"/agents plan <what everybody here is working towards>{S.R}\n")
         else:
             print(f"  {S.BOLD}{S.ACCENT}The plan every agent here shares{S.R}")
@@ -3615,7 +3615,7 @@ def _switch(command: str, argument: str, now: bool, label: str, what: str,
     argument = (argument or "").strip().lower()
     # One of the switches `/set` now owns: still answered, and pointed there.
     setting = tui.SWITCHES.get(command)
-    hint = (f"  {S.MUTED}↪ {command} is /set {setting} on|off now - that also keeps "
+    hint = (f"  {S.GRAY}↪ {command} is /set {setting} on|off now - that also keeps "
             f"it for the next session; {command} changes this one only.{S.R}"
             if setting else "")
     if argument in ("on", "off"):
@@ -3634,7 +3634,7 @@ def _switch(command: str, argument: str, now: bool, label: str, what: str,
           f"{S.MUTED} - {what}{S.R}")
     for line in extra:
         print(f"  {S.MUTED}{line}{S.R}")
-    print(f"  {S.MUTED}Usage: {f'/set {setting} <on/off>' if setting else f'{command} <on/off>'}{S.R}")
+    print(f"  {S.GRAY}Usage: {f'/set {setting} <on/off>' if setting else f'{command} <on/off>'}{S.R}")
     print()
     return None
 
@@ -3879,8 +3879,8 @@ def _show_remote_qr() -> None:
     reach, which is the whole point of pointing a phone at it.
     """
     if not remote.running():
-        print(f"  {S.ERR}✗ Nothing is open to scan.{S.MUTED} {S.GRAY}/remote on"
-              f"{S.MUTED} first.{S.R}\n")
+        print(f"  {S.ERR}✗ Nothing is open to scan.{S.MUTED} {S.ACCENT}/remote on"
+              f"{S.GRAY} first.{S.R}\n")
         return
     link = remote.status()["urls"][-1]
     if not qr.fits(link):
@@ -3977,7 +3977,7 @@ def _vm_command(rest: str) -> None:
     print(f"  {S.GRAY}per call:{S.R} {config.VM_TIMEOUT}s, "
           f"{config.VM_OUTPUT_CHARS} chars of output"
           + (f", {config.VM_MEMORY_MB}MB" if os.name != "nt" else ""))
-    print(f"  {S.MUTED}/vm reset{S.R} {S.GRAY}empties it, {S.MUTED}/vm stop{S.GRAY} "
+    print(f"  {S.ACCENT}/vm reset{S.R} {S.GRAY}empties it, {S.ACCENT}/vm stop{S.GRAY} "
           f"ends the process{S.R}\n")
 
 
@@ -3985,7 +3985,7 @@ def _show_agents() -> None:
     """The board: who is here, what they are holding, and what has been said."""
     if not config.CHANNEL_ENABLED:
         print(f"  {S.WARN}⚠ The agent channel is off.{S.MUTED} "
-              f"{S.GRAY}/agents on{S.MUTED} turns it back on.{S.R}\n")
+              f"{S.ACCENT}/agents on{S.GRAY} turns it back on.{S.R}\n")
         return
     here = channel.agents()
     mine = channel.me()
@@ -4008,7 +4008,7 @@ def _show_agents() -> None:
         for entry in recent:
             print(f"  {S.MUTED}{channel.ago(entry.get('at')):>8}{S.R} "
                   f"{S.GRAY}{channel.describe(entry)}{S.R}")
-    print(f"\n  {S.MUTED}/agents say <text> to talk to them, /agents release "
+    print(f"\n  {S.GRAY}/agents say <text> to talk to them, /agents release "
           f"<path> to take a file back.{S.R}\n")
 
 
@@ -4151,7 +4151,7 @@ def _delete_saved(chat, query: str) -> None:
         return
     shown = _session_title(picked) or picked
     if picked == chat.session_id:
-        print(f"  {S.WARN}⚠ '{shown}' is the conversation you are in.{S.MUTED} "
+        print(f"  {S.WARN}⚠ '{shown}' is the conversation you are in.{S.GRAY} "
               f"/clear or /load another one first; deleting it here would only "
               f"have it saved again with the next message.{S.R}\n")
         return
@@ -4179,7 +4179,7 @@ def _rename_saved(chat, query: str) -> None:
         return
     shown = _session_title(picked) or picked
     wanted = connect._ask(
-        f"  {S.INFO}New title for{S.R} {S.WHITE}{shown}{S.R} {S.MUTED}(Enter "
+        f"  {S.INFO}New title for{S.R} {S.WHITE}{shown}{S.R} {S.GRAY}(Enter "
         f"keeps it){S.R} {S.INFO}›{S.R} ", title="Rename a saved session")
     if not tidy_title(wanted):
         if not isinstance(wanted, connect.Cancelled):
@@ -4220,7 +4220,7 @@ async def _cmd_sessions(chat, user_input: str, cmd: str):
 async def _cmd_load(chat, user_input: str, cmd: str):
     parts = user_input.split(" ", 1)
     if len(parts) < 2 or not parts[1].strip():
-        print(f"  {S.ERR}✗ Usage: /load <id or title>{S.MUTED} - or /sessions "
+        print(f"  {S.ERR}✗ Usage: /load <id or title>{S.GRAY} - or /sessions "
               f"to pick from the list{S.R}\n")
         return _HANDLED
     query = parts[1].strip()
@@ -4253,7 +4253,7 @@ async def _cmd_title(chat, user_input: str, cmd: str):
         shown = config.SESSION_TITLE or f"{S.GRAY}(untitled){S.R}"
         print(f"\n  {S.GRAY}title{S.R}  {S.WHITE}{shown}{S.R}")
         print(f"  {S.GRAY}id{S.R}     {S.WHITE}{chat.session_id or '(not saved yet)'}{S.R}")
-        print(f"  {S.MUTED}Rename with /title <new title>{S.R}\n")
+        print(f"  {S.GRAY}Rename with /title <new title>{S.R}\n")
         return _HANDLED
     if not tidy_title(new_title):
         print(f"  {S.ERR}✗ That title is empty.{S.R}\n")
@@ -4291,8 +4291,8 @@ async def _cmd_fork(chat, user_input: str, cmd: str):
     chat.session_id = save_session(chat.messages, None)
     shown = config.SESSION_TITLE or chat.session_id
     print(f"  {S.OK}✓ Forked:{S.R} {S.WHITE}now in {shown}{S.R} {S.MUTED}({chat.session_id}){S.R}")
-    print(f"  {S.MUTED}The original is saved as it was - {S.GRAY}/load {original_id}"
-          f"{S.MUTED} goes back to it. Files on disk are shared, not copied.{S.R}\n")
+    print(f"  {S.GRAY}The original is saved as it was - {S.ACCENT}/load {original_id}"
+          f"{S.GRAY} goes back to it. Files on disk are shared, not copied.{S.R}\n")
     return _HANDLED
 
 
@@ -4510,11 +4510,11 @@ async def _cmd_mode(chat, user_input: str, cmd: str):
         return _HANDLED
     now = modes.current()
     print(f"  {S.INFO}Mode is {S.BOLD}{now}{S.R}"
-          f"{S.MUTED} - Shift+Tab at the prompt moves to the next one{S.R}")
+          f"{S.GRAY} - Shift+Tab at the prompt moves to the next one{S.R}")
     for name in modes.MODES:
         mark = f"{S.OK}●{S.R}" if name == now else f"{S.MUTED}○{S.R}"
         print(f"  {mark} {S.WHITE}{name:<13}{S.R}{S.MUTED}{modes.ABOUT[name]}{S.R}")
-    print(f"  {S.MUTED}Usage: /mode <name> - for this session only{S.R}\n")
+    print(f"  {S.GRAY}Usage: /mode <name> - for this session only{S.R}\n")
     return _HANDLED
 
 
@@ -4693,7 +4693,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
     if sub == "run":
         item = vault.forget_skipped(number) if number else None
         if not item:
-            print(f"  {S.ERR}✗ Usage: /secrets run <n>{S.MUTED} - /secrets lists them{S.R}\n")
+            print(f"  {S.ERR}✗ Usage: /secrets run <n>{S.GRAY} - /secrets lists them{S.R}\n")
             return _HANDLED
         print(f"  {S.MUTED}◆ running {item['tool']}: {_shown_call(item)}{S.R}")
         vault.approve_once(item["tool"], item["arguments"])
@@ -4708,7 +4708,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
             # A rule, a guard or a hook refused it before it ran.
             if len(vault.skipped()) == waiting:
                 vault.put_back(number, item)
-            print(f"  {S.MUTED}It did not run, and is still in /secrets.{S.R}\n")
+            print(f"  {S.GRAY}It did not run, and is still in /secrets.{S.R}\n")
             return _HANDLED
         chat.messages.append({"role": "user", "content": (
             f"[System] Earlier, {item['tool']} was not run because it uses "
@@ -4717,7 +4717,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
         return _HANDLED
     if sub == "allow":
         if len(parts) < 4:
-            print(f"  {S.ERR}✗ Usage: /secrets allow <NAME> <host>{S.MUTED} - e.g. "
+            print(f"  {S.ERR}✗ Usage: /secrets allow <NAME> <host>{S.GRAY} - e.g. "
                   f"/secrets allow STRIPE_KEY api.stripe.com{S.R}\n")
             return _HANDLED
         if parts[2] not in vault.known():
@@ -4742,7 +4742,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
         for name, host, where in grants:
             print(f"  {S.WHITE}{name}{S.R} → {host}  {S.MUTED}{where}{S.R}")
         if not grants:
-            print(f"  {S.MUTED}Nowhere yet: each use is asked about. Answer s or a there, or "
+            print(f"  {S.GRAY}Nowhere yet: each use is asked about. Answer s or a there, or "
                   f"/secrets allow <NAME> <host>.{S.R}")
         for rule in config.SECRET_RULES or []:
             problem = tools.secret_rule_problem(rule)
@@ -4783,7 +4783,7 @@ async def _cmd_secrets(chat, user_input: str, cmd: str):
     for index, item in enumerate(waiting, 1):
         print(f"  {S.ACCENT}{index:3}.{S.R} {S.WHITE}{item['tool']}{S.R} {_shown_call(item)}")
         print(f"       {S.MUTED}{', '.join(item['names'])} - {item['why']}{S.R}")
-    print(f"  {S.MUTED}/secrets run <n> runs one · /secrets forget [n] drops one or all{S.R}\n")
+    print(f"  {S.GRAY}/secrets run <n> runs one · /secrets forget [n] drops one or all{S.R}\n")
     return _HANDLED
 
 
@@ -4805,7 +4805,7 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
         _mcp_listing(sub, args[0] if args else "")
     elif sub in ("reload", "refresh"):
         _settle_trust()
-        sys.stdout.write(f"  {S.MUTED}⟳ reloading MCP servers… Ctrl+C skips{S.R}")
+        sys.stdout.write(f"  {S.GRAY}⟳ reloading MCP servers… Ctrl+C skips{S.R}")
         sys.stdout.flush()
         mcp_client.reconnect()
         sys.stdout.write("\r\033[K")
@@ -4858,7 +4858,7 @@ async def _cmd_mcp(chat, user_input: str, cmd: str):
                     mcp_oauth.login(url, (server.spec or {}).get("oauth") or {},
                                     server.www_authenticate, say=_say_login,
                                     ask=lambda: connect._ask(
-                                        f"  {S.INFO}address{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+                                        f"  {S.INFO}address{S.R} {S.GRAY}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                                         title=f"{server.name}: the address the login ended on"))
             except (mcp_oauth.OAuthError, OSError) as error:
                 if str(error).startswith("cancelled"):
@@ -5101,7 +5101,7 @@ def _show_diff(argument: str) -> None:
             counts = (f"{S.OK}+{added}{S.R} {S.ERR}-{removed}{S.R}"
                       if added is not None and removed is not None else f"{S.GRAY}binary{S.R}")
             print(f"       {counts} {S.GRAY}{path}{S.R}")
-    print(f"  {S.MUTED}/diff <n> shows one, /diff all the net change, /undo takes the "
+    print(f"  {S.GRAY}/diff <n> shows one, /diff all the net change, /undo takes the "
           f"newest back.{S.R}\n")
 
 
@@ -5242,7 +5242,7 @@ async def _cmd_tdd(chat, user_input: str, cmd: str):
         return _HANDLED
     if not rest:
         _arm_tdd()
-        print(f"  {S.MUTED}Send your request now, or /tdd off to lift "
+        print(f"  {S.GRAY}Send your request now, or /tdd off to lift "
               f"it.{S.R}")
         print()
         return _HANDLED
@@ -5388,7 +5388,7 @@ def _show_tasks() -> None:
         colour = S.INFO if job.running else (S.ERR if job.code else S.GRAY)
         print(f"  {S.ACCENT}{job.id:>4}{S.R}  {S.WHITE}$ {job.command[:68]}{S.R}")
         print(f"        {colour}{job.state()}{S.R}")
-    print(f"  {S.MUTED}/tasks stop <id> ends one; /tasks stop all ends every one.{S.R}\n")
+    print(f"  {S.GRAY}/tasks stop <id> ends one; /tasks stop all ends every one.{S.R}\n")
 
 
 def _stop_tasks(which: str) -> None:
@@ -5428,7 +5428,7 @@ async def _cmd_loop(chat, user_input: str, cmd: str):
         return _HANDLED
     every, prompt = scheduler.split_interval(rest)
     if every <= 0 or not prompt.strip():
-        print(f"  {S.ERR}✗ Usage: /loop <interval> <prompt>{S.MUTED} - e.g. /loop 5m "
+        print(f"  {S.ERR}✗ Usage: /loop <interval> <prompt>{S.GRAY} - e.g. /loop 5m "
               f"check the CI run and fix what fails{S.R}\n")
         return _HANDLED
     if not _schedulable(prompt):
@@ -5438,7 +5438,7 @@ async def _cmd_loop(chat, user_input: str, cmd: str):
                if every < scheduler.MIN_INTERVAL else "")
     print(f"  {S.OK}✓ Loop {task.id}:{S.R} {S.WHITE}{task.prompt}{S.R}")
     print(f"  {S.MUTED}Now, then every {scheduler.every_text(task.every)} the prompt is "
-          f"free{clamped}{S.MUTED}. /tasks stop {task.id} ends it.{S.R}\n")
+          f"free{clamped}{S.GRAY}. /tasks stop {task.id} ends it.{S.R}\n")
     return _HANDLED
 
 
@@ -5452,17 +5452,17 @@ async def _cmd_schedule(chat, user_input: str, cmd: str):
         return _HANDLED
     due, prompt = scheduler.split_when(rest)
     if due <= 0:
-        print(f"  {S.ERR}✗ {prompt}.{S.MUTED} Usage: /schedule <when> <prompt>{S.R}\n")
+        print(f"  {S.ERR}✗ {prompt}.{S.GRAY} Usage: /schedule <when> <prompt>{S.R}\n")
         return _HANDLED
     if not prompt.strip():
-        print(f"  {S.ERR}✗ What should be sent then?{S.MUTED} /schedule <when> <prompt>{S.R}\n")
+        print(f"  {S.ERR}✗ What should be sent then?{S.GRAY} /schedule <when> <prompt>{S.R}\n")
         return _HANDLED
     if not _schedulable(prompt):
         return _HANDLED
     task = scheduler.add_once(due, prompt)
     at = time.strftime("%Y-%m-%d %H:%M", time.localtime(task.due))
     print(f"  {S.OK}✓ Scheduled {task.id}:{S.R} {S.WHITE}{task.prompt}{S.R}")
-    print(f"  {S.MUTED}At {at} ({scheduler.until(task)}), once the prompt is free. "
+    print(f"  {S.GRAY}At {at} ({scheduler.until(task)}), once the prompt is free. "
           f"Only while this session is open. /tasks stop {task.id} drops it.{S.R}\n")
     return _HANDLED
 
@@ -5827,9 +5827,9 @@ async def main(resume_id: str = "") -> None:
                 # price of never letting one through.
                 names = ", ".join(vault.used_in({"v": hidden}))
                 if names:
-                    print(f"  {S.MUTED}◆ {names} from .env {'is' if names.count(',') == 0 else 'are'} "
-                          f"hidden in the copy the model gets. {S.GRAY}/set SECRET_REDACT off"
-                          f"{S.MUTED} stops that.{S.R}\n")
+                    print(f"  {S.GRAY}◆ {names} from .env {'is' if names.count(',') == 0 else 'are'} "
+                          f"hidden in the copy the model gets. {S.ACCENT}/set SECRET_REDACT off"
+                          f"{S.GRAY} stops that.{S.R}\n")
                 if vault.hide_own(kept) != kept:
                     print(f"  {S.MUTED}◆ an API key this harness uses is hidden in the "
                           f"copy the model gets.{S.R}\n")

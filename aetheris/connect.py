@@ -58,7 +58,7 @@ def _ask(prompt: str, title: str = "", options=(), keyboard_only: bool = False) 
         print(f"  {S.WARN}⚠ An API key is only ever typed at the keyboard.{S.MUTED} "
               f"This link is plain HTTP; a key sent over it crosses the network "
               f"in the clear.{S.R}")
-        print(f"  {S.MUTED}Set {S.GRAY}/connect{S.MUTED} again from the terminal, "
+        print(f"  {S.GRAY}Set {S.ACCENT}/connect{S.GRAY} again from the terminal, "
               f"or put the key in the environment.{S.R}\n")
         return ""
     try:
@@ -222,7 +222,7 @@ def _ensure_key(name: str) -> bool:
     print(f"  {S.MUTED}Set {' or '.join(provider.key_env)} in the environment to keep it "
           f"out of a file, or paste it here to save it to{S.R}")
     print(f"  {S.MUTED}{providers.key_home()}.{S.R}\n")
-    key = _ask(f"  {S.INFO}API key{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+    key = _ask(f"  {S.INFO}API key{S.R} {S.GRAY}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                title=f"{provider.label} API key", keyboard_only=True)
     if not key:
         if not isinstance(key, Cancelled):
@@ -251,12 +251,12 @@ def _pick_model(name: str) -> str:
                       f"/connect again.{S.R}")
                 return ""
         _print_problem("Could not list models", error)
-        return _ask(f"  {S.INFO}Model id{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+        return _ask(f"  {S.INFO}Model id{S.R} {S.GRAY}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                     title=f"Which {provider.label} model?")
     print("\r\033[K", end="")
 
     if not models:
-        return _ask(f"  {S.INFO}Model id{S.R} {S.MUTED}(blank to cancel){S.R} {S.INFO}›{S.R} ",
+        return _ask(f"  {S.INFO}Model id{S.R} {S.GRAY}(blank to cancel){S.R} {S.INFO}›{S.R} ",
                     title=f"Which {provider.label} model?")
 
     def render(entry):
