@@ -93,8 +93,9 @@ def finish(tree: Worktree) -> str:
         return git_ops._git(*arguments, cwd=tree.path)
 
     status = git("status", "--porcelain")
-    if status.returncode == 0 and status.stdout.strip():
-        git("add", "-A")
+    # Also when git will not say, as where the sandbox could write its settings.
+    if status.stdout.strip() or (status.returncode != 0 and os.path.isdir(tree.path)):
+        git_ops.stage(tree.path)
         # As `git_ops.auto_commit` commits: unsigned and past the hooks, since
         # this is a checkpoint on a branch nobody has looked at yet.
         committed = git("-c", "commit.gpgsign=false", "commit", "--no-verify", "-q",

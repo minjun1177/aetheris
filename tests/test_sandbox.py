@@ -691,6 +691,86 @@ subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"
 between(race, lambda: set_trap(os.path.join(inner_dir, "config.worktree")), "a linked worktree given settings")
 config.ADDED_DIRS.remove(bent)
 
+if os.name != "nt":
+    race = trapped(made("race"))
+    git_ops.expose([race])
+    os.makedirs(os.path.join(race, "d"))
+    os.makedirs(os.path.join(race, "deep", "deeper"))
+    beyond = os.path.basename(library)
+    os.symlink(os.path.join(race, "d", "..", "..", beyond, "far.inc"), mine)
+    settings(os.path.join(library, "far.inc"), "[alias]\n\tst = status\n")
+    set_trap(os.path.join(race, beyond, "far.inc"))
+
+    def dug():
+        os.rmdir(os.path.join(race, "d"))
+        os.symlink(os.path.join(race, "deep", "deeper"), os.path.join(race, "d"))
+
+    between(race, dug, "a folder of the project, on the way to settings outside it")
+    os.remove(mine)
+
+print("\n--- what a sub-agent leaves in its worktree ---")
+from aetheris import worktree  # noqa: E402
+taken = made("taken")
+for key, value in (("user.name", "t"), ("user.email", "t@t")):
+    subprocess.run(["git", "-C", taken, "config", key, value], check=True)
+for name in ("changed.txt", "gone.txt", "run.sh", "dir/x.txt"):
+    os.makedirs(os.path.dirname(os.path.join(taken, name)), exist_ok=True)
+    settings(os.path.join(taken, name), "1\n")
+subprocess.run(["git", "-C", taken, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib"],
+               check=True)
+subprocess.run(["git", "-C", taken, "add", "-A"], check=True)
+subprocess.run(["git", "-C", taken, "commit", "-qm", "x"], check=True)
+git_ops.expose([taken])
+
+
+def leave(where):
+    """What a sub-agent does there: one of each kind of change."""
+    settings(os.path.join(where, "changed.txt"), "2\n")
+    os.remove(os.path.join(where, "gone.txt"))
+    if os.name != "nt":
+        os.chmod(os.path.join(where, "run.sh"), 0o755)
+    shutil.rmtree(os.path.join(where, "dir"))
+    settings(os.path.join(where, "dir"), "a file now\n")
+    os.makedirs(os.path.join(where, "새 폴더"))
+    settings(os.path.join(where, "새 폴더", "a b.txt"), "new\n")
+
+
+os.chdir(taken)
+git_ops._repo_root_cache.clear()
+tree, why = worktree.create()
+check("(a worktree is made)", tree is not None, why)
+plainly = os.path.join(tempfile.mkdtemp(prefix="sandbox-plainly-"), "copy")
+subprocess.run(["git", "clone", "-q", taken, plainly], check=True)
+leave(plainly)
+subprocess.run(["git", "-C", plainly, "add", "-A"], check=True)
+wanted = subprocess.run(["git", "-C", plainly, "write-tree"], capture_output=True, text=True).stdout
+leave(tree.path)
+subprocess.run(["git", "-C", tree.path, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init"],
+               check=True)
+subprocess.run(["git", "-C", os.path.join(tree.path, "lib"), "config", "filter.x.clean", filter_cmd], check=True)
+settings(os.path.join(tree.path, "lib", ".gitattributes"), "*.txt filter=x\n")
+settings(os.path.join(tree.path, "lib", "a.txt"), "9\n")
+os.utime(os.path.join(tree.path, "lib", "a.txt"), (time.time() + 5, time.time() + 5))
+if os.path.exists(escaped):
+    os.remove(escaped)
+said = worktree.finish(tree)
+check("a submodule's filter is not run as its work is committed", not os.path.exists(escaped), said)
+got = subprocess.run(["git", "-C", taken, "rev-parse", f"{tree.branch}^{{tree}}"], capture_output=True, text=True).stdout
+check("and all of the work is, as `git add -A` would have it", got == wanted and "on branch" in said, f"{got} {wanted} {said}")
+
+subprocess.run(["git", "-C", taken, "config", "extensions.worktreeConfig", "true"], check=True)
+tree, why = worktree.create()
+if tree:
+    settings(os.path.join(tree.path, "work.txt"), "the sub-agent's\n")
+    said = worktree.finish(tree)
+    check("work that git may not look at is left, not deleted", os.path.exists(os.path.join(tree.path, "work.txt"))
+          and tree.path in said and "changed no files" not in said, said)
+    shutil.rmtree(tree.path)
+    check("a checkout that is gone is not said to be there", "left as they are" not in worktree.finish(tree))
+else:
+    check("(a worktree where git keeps settings for each)", False, why)
+os.chdir(sparse)
+
 print("\n--- and every kind of repository still works with the sandbox on ---")
 super_ = made("super")
 subprocess.run(["git", "-C", super_, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib"],

@@ -241,6 +241,8 @@ config includes, however indirectly or on another branch, a git directory kept
 in a folder of it, or your `~/.gitconfig` when the project is your home folder.
 A command that is still running could otherwise make one just before git reads
 it - so git is also told which repository it is in, and never looks for one.
+It is told by `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE`, which a filter of
+your own inherits: one that runs git in *another* repository has to unset them.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

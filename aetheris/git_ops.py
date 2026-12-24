@@ -97,19 +97,26 @@ def _git_dirs(dot: str) -> tuple:
         return git_dir, git_dir
 
 
-def _links(path: str) -> list:
-    """Every link on the way to `path`, by where it is."""
-    found, path = [], os.path.abspath(path)
-    for _ in range(40):
-        parts = path.split(os.sep)
-        for end in range(2, len(parts) + 1):
-            here = os.sep.join(parts[:end])
-            if os.path.islink(here):
-                found.append(here)
-                path = os.path.normpath(os.path.join(os.path.dirname(here), os.readlink(here), *parts[end:]))
-                break
-        else:
-            break
+def _steps(path: str) -> list:
+    """Every file, folder and link that opening `path` goes through, `..` taken as
+    the system takes it: from where a link led, not from how the path is written."""
+    drive, rest = os.path.splitdrive(path)
+    at, ahead, found = drive + os.sep, rest.split(os.sep)[::-1], []
+    while ahead and len(found) < 1000:
+        part = ahead.pop()
+        if part == "..":
+            at = os.path.dirname(at)
+        if part in ("", ".", ".."):
+            continue
+        here = os.path.join(at, part)
+        found.append(here)
+        if not os.path.islink(here):
+            at = here
+            continue
+        drive, rest = os.path.splitdrive(os.readlink(here).replace("/", os.sep))
+        if rest.startswith(os.sep):
+            at = (drive or os.path.splitdrive(at)[0]) + os.sep
+        ahead += rest.split(os.sep)[::-1]
     return found
 
 
@@ -149,14 +156,17 @@ def _tied(dot: str, places) -> tuple:
     where = os.path.dirname(dot)
     git_dir, common = _git_dirs(dot)
     own = os.path.join(common, "config")
+    # What it can write in but not put elsewhere, and the two files kept read-only in there.
+    fixed = {*places, *(os.path.join(place, ".git") for place in places)}
     kept = {_resolved(os.path.join(place, ".git", name)) for place in places
             for name in ("config", "config.worktree")}
 
     def writable(path: str) -> bool:
-        path = os.path.join(where, path)
-        # And each link on the way: one in the project can be pointed elsewhere.
+        path = os.path.join(where, path).replace("/", os.sep)
+        # And all of the way there: a link or a folder in the project can be put elsewhere.
+        way = [step for step in map(os.path.normcase, _steps(path)) if step not in fixed or os.path.islink(step)]
         return any(form not in kept and any(_is_within(form, place) for place in places)
-                   for form in (_resolved(path), *map(os.path.normcase, _links(path))))
+                   for form in (_resolved(path), *way))
 
     for path in (own, *_settings_files()):
         if writable(path):
@@ -445,6 +455,28 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(arguments, 1, "", str(error))
 
 
+def stage(root: str, *paths) -> bool:
+    """`git add -A` of `paths`, or of everything, in the working tree at `root`.
+
+    With the sandbox on by way of `update-index`: `add` runs git in each submodule
+    that has changes, with that submodule's config, which a sandboxed command can
+    write - and no option stops it.
+    """
+    if not _cfg("SANDBOX"):
+        return _git("add", "-A", *(("--", *paths) if paths else ()), cwd=root).returncode == 0
+    changed = _git_bytes("status", "--porcelain", "-z", "--untracked-files=all", "--no-renames",
+                         *(("--", *paths) if paths else ()), cwd=root)
+    argv, environment = command("update-index", "--add", "--remove", "--replace", "-z", "--stdin", cwd=root)
+    if changed is None or argv is None:
+        return False
+    try:
+        return subprocess.run(argv, cwd=root, env=environment, capture_output=True, timeout=GIT_TIMEOUT,
+                              input=b"".join(line[3:] + b"\0" for line in changed.split(b"\0") if line)
+                              ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _git_bytes(*arguments, cwd: str = None) -> bytes | None:
     """Run git for its raw output - a blob, which need not be text. None on failure."""
     why, environment = _looked_at(cwd)
@@ -701,7 +733,7 @@ def auto_commit(paths: list, tool: str, summary: str = "") -> str:
     # A file in conflict is the person's to call resolved, and `git add` does.
     if _git("ls-files", "--unmerged", "--", *known, cwd=root).stdout:
         return ""
-    if present and _git("add", "-A", "--", *present, cwd=root).returncode != 0:
+    if present and not stage(root, *present):
         return ""
     if not _git("diff", "--cached", "--quiet", "--", *known, cwd=root).returncode:
         return ""            # nothing actually changed; a rewrite of the same bytes

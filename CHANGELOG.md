@@ -149,7 +149,11 @@ own, and out to a package of its own only when someone needs it there.
   It could change `.git` between the check and git itself - a `commondir`, a
   `HEAD` moved away, a new `.git` - and have a program of its choice run outside
   the sandbox. git is now tied to the repository that was checked, and refused
-  where such a command could still make a settings file, there yet or not.
+  where such a command could still make a settings file, there yet or not. Nor
+  does a commit of a sub-agent's work run git inside its submodules any more.
+- **A sub-agent's work is not deleted when git may not look at it.** With the
+  sandbox on and a sparse checkout, its worktree was reported as unchanged and
+  removed; it is now left where it is, and you are told where.
 - **`git.exe` out of a project is not run on Windows.** The harness looks for
   its own programs on PATH alone.
 - **`search_web` checks every redirect** before it follows it, `call_api`
