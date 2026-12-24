@@ -12,7 +12,6 @@ import contextvars
 import itertools
 import threading
 import time
-import random
 from aetheris import config
 from aetheris.config import S
 from aetheris.tui import (_fmt_tool_call, _fmt_tool_result, _fmt_tokens,
@@ -171,18 +170,10 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     # What the spinner says: thinking, until a tool call starts to arrive and
     # it can say which (`toolspin.partial_call`), or a retry is waited out.
     spin = {"word": "", "frames": (), "detail": ""}
+    asked = time.time()
 
     async def spinner():
-        """· ✢ ✳ ✶ ✻ ✽"""
-        frames = [
-            f"{S.ACCENT}·{S.R}",
-            f"{S.ACCENT}✢\uFE0E{S.R}",
-            f"{S.ACCENT}*\uFE0E{S.R}",
-            f"{S.ACCENT}✶\uFE0E{S.R}",
-            f"{S.ACCENT}✻\uFE0E{S.R}",
-            f"{S.ACCENT}✽\uFE0E{S.R}",
-        ]
-        cycle = itertools.cycle(frames)
+        cycle = itertools.cycle(toolspin.THINKING)
         try:
             # Into a pipe or a log - `aetheris -p` sends this to stderr - every
             # frame would be a line of its own, hundreds of them per answer.
@@ -200,10 +191,11 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
                     sys.stdout.flush()
                     await asyncio.sleep(toolspin.INTERVAL)
                     continue
-                frame = next(cycle)
-                sys.stdout.write(f'\r  {frame} {S.GRAY}thinking…{S.R}  ')
+                took = toolspin.elapsed(time.time() - asked)
+                sys.stdout.write(f"\r  {S.ACCENT}{next(cycle)}{S.R} {S.GRAY}thinking…"
+                                 f"{f' ({took})' if took else ''}{S.R}\033[K")
                 sys.stdout.flush()
-                await asyncio.sleep(random.randint(2, 4) * 0.1)
+                await asyncio.sleep(toolspin.INTERVAL)
         except asyncio.CancelledError:
             sys.stdout.write('\r\033[K')
             sys.stdout.flush()

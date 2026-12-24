@@ -72,7 +72,36 @@ def run(steps, **kw):
     return answer, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", screen.getvalue())
 
 
-print("--- the words ---")
+print("--- while it thinks ---")
+order = "·✢*✶✻✽"
+sizes = [order.index(frame[0]) for frame in getattr(toolspin, "THINKING", ("·", "✽"))]
+check("the star grows and shrinks a step at a time, the end of the loop included",
+      set(sizes) == set(range(6))
+      and all(abs(a - b) == 1 for a, b in zip(sizes, sizes[1:] + sizes[:1])), str(sizes))
+
+
+class Slow(Scripted):
+    async def stream(self, messages, max_tokens=None, tools=None):
+        await asyncio.sleep(1.5)
+        yield {"text": "Done."}
+        yield {"done": True}
+
+
+provider, screen, real = Slow([]), Terminal(), sys.stdout
+saved, providers._active, sys.stdout = providers._active, provider, screen
+try:
+    asyncio.run(llm_client.stream_reply([{"role": "user", "content": "hi"}]))
+finally:
+    sys.stdout, providers._active = real, saved
+drawn = re.findall(r"(\S+) thinking…( \(\d+s\))?", re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", screen.getvalue()))
+frames = [frame for frame, _ in drawn]
+check("every frame is drawn in turn", len(frames) >= 6 and frames == [
+    toolspin.THINKING[i % len(toolspin.THINKING)] for i in range(len(frames))]
+    if hasattr(toolspin, "THINKING") else False, str(frames))
+check("and after a second it says how long it has been",
+      drawn[0][1] == "" and drawn[-1][1] == " (1s)", str(drawn[-1:]))
+
+print("\n--- the words ---")
 check("a test run", toolspin.word_for("run_cmd", {"command": "python -m pytest -q"})[0] == "Running tests")
 check("a build", toolspin.word_for("run_cmd", {"command": "make -j4"})[0] == "Compiling")
 check("anything else runs", toolspin.word_for("run_cmd", {"command": "ls -la"})[0] == "Running")

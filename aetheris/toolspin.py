@@ -36,6 +36,11 @@ KINDS = {
     "other": ("Working", ("◐", "◓", "◑", "◒")),
 }
 
+# While the model thinks (`llm_client.stream_reply`, and the phone's page): a
+# star that grows and shrinks again. \uFE0E keeps it text where it could be an emoji.
+THINKING = ("·", "✢\uFE0E", "*\uFE0E", "✶\uFE0E", "✻\uFE0E", "✽\uFE0E",
+            "✻\uFE0E", "✶\uFE0E", "*\uFE0E", "✢\uFE0E")
+
 _KIND_OF = {
     **dict.fromkeys(("search_web", "find_files", "search_in_file", "find_symbol", "lsp",
                      "query_ast_node", "get_code_skeleton"), "search"),
