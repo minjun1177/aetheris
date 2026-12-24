@@ -371,7 +371,7 @@ control = subprocess.run(["git", "-C", victim, "status", "--porcelain"], capture
 check("control: an ordinary git runs the submodule's filter", os.path.exists(escaped), control.stderr)
 for label, look in (("status", lambda: git_ops._git("status", "--porcelain")),
                     ("diff", lambda: git_ops._git("diff", "HEAD")),
-                    ("the status line", lambda: subprocess.run(git_ops.command("status", "--porcelain"))),
+                    ("the status line", tui._get_git_info),
                     ("git_status", tools.handle_git_status), ("git_diff", tools.handle_git_diff),
                     ("a commit", lambda: tools.dispatch_tool("write_file", {"filepath": "a.txt", "content": "3\n"})),
                     ("/undo", git_ops.undo_last)):
@@ -448,7 +448,8 @@ os.environ["GIT_CONFIG_GLOBAL"] = elsewhere
 check("another settings file in the environment is seen", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
 del os.environ["GIT_CONFIG_GLOBAL"]
 os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="include.path", GIT_CONFIG_VALUE_0=os.path.join(sparse, "inner.inc"))
-check("(an include in the environment, of a file that is not there)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+check("an include in the environment, of a file that is not there: one could be made",
+      "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
 settings(os.path.join(sparse, "inner.inc"), "[diff]\n\texternal = evil\n")
 check("one there is seen when the file is made", "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
 os.remove(os.path.join(sparse, "inner.inc"))
@@ -457,16 +458,18 @@ for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
 os.remove(mine)
 
 settings(mine, f'[includeIf "onbranch:trap"]\n\tpath = {more}\n')
-check("(a file read on another branch only)", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
-subprocess.run(["git", "-C", sparse, "symbolic-ref", "HEAD", "refs/heads/trap"], check=True)
-check("settings that count on a branch are seen when it is switched to",
-      "inner.inc" in git_ops.refusal(sparse), git_ops.refusal(sparse))
+check("settings that count on another branch are looked at too", "inner.inc" in git_ops.refusal(sparse),
+      git_ops.refusal(sparse))
+settings(more, f"[includeIf \"gitdir:/nowhere/\"]\n\tpath = {mine}\n")
+check("and settings that name each other are no loop", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+settings(more, inside)
 os.remove(mine)
 was_home = {name: os.environ.get(name) for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME")}
 os.environ.update(HOME=sparse, USERPROFILE=sparse)
 os.environ.pop("XDG_CONFIG_HOME", None)
 for name in (".gitconfig", os.path.join(".config", "git", "config")):
-    check(f"(the home is the project, with no {name})", git_ops.refusal(sparse) == "", git_ops.refusal(sparse))
+    check(f"the home is the project, with no {name}: one could be made", "config" in git_ops.refusal(sparse),
+          git_ops.refusal(sparse))
     os.makedirs(os.path.dirname(os.path.join(sparse, name)), exist_ok=True)
     settings(os.path.join(sparse, name), "[diff]\n\texternal = evil\n")
     check(f"a {name} made there by a sandboxed command is seen", "config" in git_ops.refusal(sparse), git_ops.refusal(sparse))
@@ -506,7 +509,7 @@ check("(a project inside another repository)", git_ops.refusal(bent) == "", git_
 os.rename(os.path.join(bent, ".git", "HEAD"), os.path.join(bent, ".git", "HEAD.off"))
 settings(os.path.join(bent, "tools.inc"), evil)
 check("one that is none any more: git would use the repository around it",
-      "tools.inc" in git_ops.refusal(bent), git_ops.refusal(bent))
+      "not a git repository" in git_ops.refusal(bent), git_ops.refusal(bent))
 config.ADDED_DIRS.remove(bent)
 
 for label, file in (("config", "config"), ("commondir", os.path.join("evil", "config"))):
@@ -529,13 +532,196 @@ subprocess.run(["git", "-C", bent, "-c", "user.name=t", "-c", "user.email=t@t", 
                 "--allow-empty", "-m", "x"], check=True)
 beside = os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="sandbox-beside-")), "linked")
 subprocess.run(["git", "-C", bent, "worktree", "add", "-q", beside], check=True)
-subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
 git_ops.expose([bent, beside])
 config.ADDED_DIRS.append(bent)
-check("(a linked worktree, with its repository in reach as well)", git_ops.refusal(beside) == "", git_ops.refusal(beside))
-settings(os.path.join(bent, ".git", "worktrees", "linked", "config.worktree"), evil)
-check("a linked worktree's settings, made since", "config.worktree" in git_ops.refusal(beside), git_ops.refusal(beside))
+check("a linked worktree with its repository in reach as well is used", git_ops.refusal(beside) == "",
+      git_ops.refusal(beside))
+subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
+check("until it takes settings of its own from there", "config.worktree" in git_ops.refusal(beside),
+      git_ops.refusal(beside))
 config.ADDED_DIRS.remove(bent)
+check("which only matters where they are in reach", git_ops.refusal(beside) == "", git_ops.refusal(beside))
+
+print("\n--- what changes between the look at a repository and git's own ---")
+# A sandboxed command that goes on running has all the time it wants to hit that
+# moment; here it hits it every time.
+trap = f"[filter \"x\"]\n\tclean = \"{filter_cmd.replace(chr(34), chr(92) + chr(34))}\"\n"
+
+
+def trapped(where):
+    """`where` with a file that git reads through a filter `x`, if some settings have one."""
+    with open(os.path.join(where, ".gitattributes"), "w") as handle:
+        handle.write("*.txt filter=x\n")
+    with open(os.path.join(where, "f.txt"), "w") as handle:
+        handle.write("a\n")
+    return where
+
+
+def set_trap(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write(trap)
+
+
+def between(where, change, label, look=None, on=""):
+    """Whether the filter runs when `change` is made just before the first git that does not look (the first `on`)."""
+    was_at, done = os.getcwd(), []
+    os.chdir(where)
+    git_ops._repo_root_cache.clear()
+    if os.path.exists(escaped):
+        os.remove(escaped)
+
+    def late(argv, *arguments, **options):
+        if "--show-origin" not in argv and not done and (not on or on in argv):
+            done.append(1)
+            change()
+        return real_run(argv, *arguments, **options)
+
+    real_run, subprocess.run = subprocess.run, late
+    try:
+        said = (look or (lambda: git_ops._git("add", "-A")))()
+    finally:
+        subprocess.run = real_run
+        os.chdir(was_at)
+    check(label, not os.path.exists(escaped), str(said)[:200])
+
+
+def evil_twin(where, name="twin"):
+    """A copy of the repository's git dir with the filter in its config."""
+    twin = os.path.join(where, name)
+    shutil.copytree(os.path.join(where, ".git"), twin)
+    with open(os.path.join(twin, "config"), "a") as handle:
+        handle.write(trap)
+    return twin
+
+
+for label, look in (("a commit", None), ("git_status", tools.handle_git_status), ("git_diff", tools.handle_git_diff),
+                    ("the status line", tui._get_git_info), ("/undo", lambda: git_ops._git_bytes("diff"))):
+    race = trapped(made("race"))
+    subprocess.run(["git", "-C", race, "add", "f.txt"], check=True)
+    git_ops.expose([race])
+    twin = evil_twin(race)
+    with open(os.path.join(race, "f.txt"), "w") as handle:
+        handle.write("b\n")
+    os.utime(os.path.join(race, "f.txt"), (time.time() + 5, time.time() + 5))
+    between(race, lambda: settings(os.path.join(race, ".git", "commondir"), twin + "\n"),
+            f"a commondir that appears: {label}", look, "status" if label == "the status line" else "")
+
+race = trapped(made("race"))
+git_ops.expose([race])
+twin = evil_twin(race)
+os.rename(os.path.join(race, ".git"), os.path.join(race, "away"))
+git_ops._ledger_cache.clear()
+between(race, lambda: os.rename(twin, os.path.join(race, ".git")), "a .git where there was none")
+
+around = made("race")
+os.makedirs(os.path.join(around, "proj"))
+race = trapped(os.path.join(around, "proj"))
+shutil.copytree(os.path.join(around, ".git"), os.path.join(race, "twin"))
+with open(os.path.join(race, "twin", "config"), "a") as handle:
+    handle.write(trap)
+git_ops.expose([race])
+between(race, lambda: os.rename(os.path.join(race, "twin"), os.path.join(race, ".git")),
+        "a .git below the repository that was looked at")
+
+around = made("race")
+subprocess.run(["git", "-C", around, "config", "include.path", "../proj/tools.inc"], check=True)
+race = os.path.join(around, "proj")
+subprocess.run(["git", "init", "-q", race], check=True)
+trapped(race)
+set_trap(os.path.join(race, "tools.inc"))
+git_ops.expose([race])
+between(race, lambda: os.rename(os.path.join(race, ".git", "HEAD"), os.path.join(race, ".git", "HEAD.off")),
+        "a HEAD that goes: the repository around it is not used instead")
+
+race = trapped(made("race"))
+subprocess.run(["git", "-C", race, "config", "include.path", "../tools.inc"], check=True)
+set_trap(os.path.join(race, "tools.inc"))
+git_ops.expose([race])
+os.rename(os.path.join(race, ".git", "HEAD"), os.path.join(race, ".git", "HEAD.off"))
+between(race, lambda: os.rename(os.path.join(race, ".git", "HEAD.off"), os.path.join(race, ".git", "HEAD")),
+        "a HEAD that was away for the look")
+
+race = trapped(made("race"))
+git_ops.expose([race])
+settings(mine, f'[includeIf "onbranch:trap"]\n\tpath = {more}\n')
+settings(more, f"[include]\n\tpath = {race}/tools.inc\n")
+set_trap(os.path.join(race, "tools.inc"))
+between(race, lambda: settings(os.path.join(race, ".git", "HEAD"), "ref: refs/heads/trap\n"),
+        "a branch that is switched to, with settings of its own")
+settings(mine, f"[include]\n\tpath = {os.path.join(library, 'hop')}\n")
+if os.name != "nt":
+    os.remove(os.path.join(race, "tools.inc"))
+    os.symlink(os.path.join(library, "nothing"), os.path.join(race, "link"))
+    os.symlink(os.path.join(race, "link"), os.path.join(library, "hop"))
+    set_trap(os.path.join(race, "tools.inc"))
+
+    def turned():
+        os.remove(os.path.join(race, "link"))
+        os.symlink(os.path.join(race, "tools.inc"), os.path.join(race, "link"))
+
+    between(race, turned, "a link in the project, on the way to settings outside it")
+os.remove(mine)
+
+os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="include.path", GIT_CONFIG_VALUE_0=os.path.join(race, "late.inc"))
+between(race, lambda: set_trap(os.path.join(race, "late.inc")), "a file the environment includes, made just then")
+for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+    del os.environ[name]
+for name in (".gitconfig", os.path.join(".config", "git", "config")):
+    race = trapped(made("race"))
+    git_ops.expose([race])
+    os.environ.update(HOME=race, USERPROFILE=race)
+    between(race, lambda: set_trap(os.path.join(race, name)), f"a {name} made in a project that is the home")
+    os.environ.update(HOME=HOME, USERPROFILE=HOME)
+
+bent = made("main")
+subprocess.run(["git", "-C", bent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                "--allow-empty", "-m", "x"], check=True)
+race = os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="sandbox-beside-")), "linked")
+subprocess.run(["git", "-C", bent, "worktree", "add", "-q", race], check=True)
+trapped(race)
+git_ops.expose([bent, race])
+config.ADDED_DIRS.append(bent)
+inner_dir = os.path.join(bent, ".git", "worktrees", "linked")
+twin = evil_twin(bent)
+between(race, lambda: settings(os.path.join(inner_dir, "commondir"), twin + "\n"),
+        "a linked worktree sent to another repository")
+settings(os.path.join(inner_dir, "commondir"), "../..\n")
+subprocess.run(["git", "-C", bent, "config", "extensions.worktreeConfig", "true"], check=True)
+between(race, lambda: set_trap(os.path.join(inner_dir, "config.worktree")), "a linked worktree given settings")
+config.ADDED_DIRS.remove(bent)
+
+print("\n--- and every kind of repository still works with the sandbox on ---")
+super_ = made("super")
+subprocess.run(["git", "-C", super_, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib"],
+               check=True)
+plain_ = made("plain")
+os.makedirs(os.path.join(plain_, "a", "b"))
+os.makedirs(os.path.join(super_, "lib", "a"))
+moved_tree = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-moved-"))
+moved = made("moved")
+subprocess.run(["git", "-C", moved, "config", "core.worktree", moved_tree], check=True)
+for label, where, at in (("an ordinary one", plain_, plain_), ("a folder in it", os.path.join(plain_, "a", "b"), plain_),
+                         ("a submodule opened by itself", os.path.join(super_, "lib"), os.path.join(super_, "lib")),
+                         ("a folder in one", os.path.join(super_, "lib", "a"), os.path.join(super_, "lib")),
+                         ("a git dir kept elsewhere", outside_store, outside_store),
+                         ("a linked worktree", beside, beside), ("a work tree set in its config", moved, moved_tree)):
+    os.chdir(where)
+    git_ops._repo_root_cache.clear()
+    with open(os.path.join(at, "new file.txt"), "w") as handle:
+        handle.write("x\n")
+    plainly = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout
+    same = git_ops._git("status", "--porcelain")
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout
+    check(f"{label}: as git itself says", "new file.txt" in plainly and same.stdout == plainly
+          and git_ops._git("rev-parse", "--show-toplevel").stdout == top, f"{git_ops.refusal()} {same} {plainly!r}")
+    check(f"{label}: git_status too", "new file.txt" in tools.handle_git_status(), tools.handle_git_status())
+nowhere = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-nowhere-"))
+os.chdir(nowhere)
+git_ops._repo_root_cache.clear()
+check("and none is none", git_ops._git("status").returncode == 128 and git_ops.repo_root() == ""
+      and "not a git repository" in tools.handle_git_status(), tools.handle_git_status())
+os.chdir(sparse)
 os.chdir(victim)
 config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))

@@ -2669,29 +2669,29 @@ def handle_list_dir(dirpath: str) -> str:
 
 def handle_git_status() -> str:
     try:
-        argv = git_ops.command("status")
+        argv, env = git_ops.command("status")
         if argv is None:
-            return f"[Error] git status refused: {git_ops.refusal()}"
-        res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
+            return f"[Error] git status refused: {env}"
+        res = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
         return f"[Error] git status failed: {e}"
 
 def handle_git_diff() -> str:
     try:
-        argv = git_ops.command("diff")
+        argv, env = git_ops.command("diff")
         if argv is None:
-            return f"[Error] git diff refused: {git_ops.refusal()}"
+            return f"[Error] git diff refused: {env}"
         kept_from = permissions.unreadable()
         if kept_from:
             # Named from the top of the work tree, wherever in it this is.
             top = git_ops.repo_root() or os.getcwd()
-            named = subprocess.run([*argv, "--name-only", "--no-renames", "-z"], capture_output=True,
+            named = subprocess.run([*argv, "--name-only", "--no-renames", "-z"], env=env, capture_output=True,
                                    timeout=60, stdin=subprocess.DEVNULL)
             names = [n for n in named.stdout.decode("utf-8", "replace").split("\0") if n]
             argv += ["--no-renames", "--", ":(top)"]
             argv += [f":(top,exclude,literal){n}" for n in names if kept_from(os.path.join(top, n))]
-        res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
+        res = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60, stdin=subprocess.DEVNULL)
         return res.stdout or res.stderr
     except Exception as e:
         return f"[Error] git diff failed: {e}"
@@ -2813,8 +2813,8 @@ def _workspace_files(root: str) -> list:
     searched and quoted with no question asked.
     """
     try:
-        argv = git_ops.command("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=root)
-        listed = subprocess.run(argv, cwd=root, capture_output=True, timeout=60) if argv else None
+        argv, env = git_ops.command("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=root)
+        listed = subprocess.run(argv, cwd=root, env=env, capture_output=True, timeout=60) if argv else None
     except (OSError, subprocess.TimeoutExpired):
         listed = None
     if listed is not None and listed.returncode == 0:

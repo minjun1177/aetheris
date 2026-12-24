@@ -68,45 +68,135 @@ NESTED = ("{git} is a repository inside this project ({place}), and a sandboxed 
           "copy instead. To use it, start aetheris in that folder - if it was opened together "
           "with {place} before, delete {ledger} first.")
 
-INCLUDES = ("git reads settings for this repository from {path}, a file of this project that a "
-            "sandboxed command can write - and git runs what a setting names, outside the sandbox. "
-            "With the sandbox on, the harness's own git does not run here. It is named in {config}: "
-            "keep it outside the project.")
+INCLUDES = ("git takes settings for this repository from {path}, there or not, which a sandboxed "
+            "command can write - and git runs what a setting names, outside the sandbox. With the "
+            "sandbox on, the harness's own git does not run here. Keep it outside the project "
+            "(where it comes from: {config}).")
+
+NOT_TAKEN = ("git did not take {git} for a repository when it was looked at, so with the sandbox on the "
+             "harness's own git does not run there.")
 
 
-def _writable_config(dot: str, places) -> tuple:
-    """(config, file) for a file in one of `places` that git would take settings
-    from in this repository, or ("", "").
+NO_REPOSITORY = "fatal: not a git repository (or any of the parent directories): .git"
 
-    git itself is asked: it follows an include wherever it leads, knows where a
-    `.git` file points, and runs nothing to say so. The project's own config is
-    left out, being read-only in the sandbox (`sandbox.protected_paths`).
+
+def _git_dirs(dot: str) -> tuple:
+    """(git dir, common dir) of a `.git`: itself, or where its pointer file leads."""
+    if os.path.isdir(dot):
+        return dot, dot
+    try:
+        with open(dot, encoding="utf-8", errors="surrogateescape") as handle:
+            said = handle.read().removeprefix("gitdir:").strip()
+        git_dir = os.path.realpath(os.path.join(os.path.dirname(dot), said))
+    except (OSError, ValueError):
+        return dot, dot                 # git says what is wrong with it
+    try:
+        with open(os.path.join(git_dir, "commondir"), encoding="utf-8", errors="surrogateescape") as handle:
+            return git_dir, os.path.realpath(os.path.join(git_dir, handle.read().strip()))
+    except (OSError, ValueError):
+        return git_dir, git_dir
+
+
+def _links(path: str) -> list:
+    """Every link on the way to `path`, by where it is."""
+    found, path = [], os.path.abspath(path)
+    for _ in range(40):
+        parts = path.split(os.sep)
+        for end in range(2, len(parts) + 1):
+            here = os.sep.join(parts[:end])
+            if os.path.islink(here):
+                found.append(here)
+                path = os.path.normpath(os.path.join(os.path.dirname(here), os.readlink(here), *parts[end:]))
+                break
+        else:
+            break
+    return found
+
+
+def _settings_files() -> list:
+    """Where git looks for the person's and the machine's settings, there or not."""
+    look = os.environ.get
+    found = [look("GIT_CONFIG_SYSTEM"), look("GIT_CONFIG_GLOBAL")]
+    if not found[1]:
+        homes = [look("HOME"), look("USERPROFILE"), look("HOMEDRIVE", "") + look("HOMEPATH", "")]
+        found += [os.path.join(home, *name) for home in homes if home
+                  for name in ((".gitconfig",), (".config", "git", "config"))]
+        found += [look("XDG_CONFIG_HOME") and os.path.join(look("XDG_CONFIG_HOME"), "git", "config")]
+    return [path for path in found if path]
+
+
+def _settings(*options, cwd: str, env: dict) -> tuple:
+    """([(file or "", "key\\nvalue")], what git complained of) from `git config --list`."""
+    done = subprocess.run(("git", *_sealed(), "config", *options, "--list", "--show-origin", "-z"), cwd=cwd,
+                          capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT, env=env)
+    said = os.fsdecode(done.stdout).split("\0")
+    return [(os.path.join(cwd, origin.removeprefix("file:")) if origin.startswith("file:") else "", setting)
+            for origin, setting in zip(said[::2], said[1::2])], os.fsdecode(done.stderr).strip()
+
+
+def _tied(dot: str, places) -> tuple:
+    """(why git must not run here, the environment that ties it to this repository).
+
+    A sandboxed command may still be running, and change what it can between this
+    look and git's own. So nothing it can change may matter: git is told which
+    repository it is in instead of finding it, and a settings file that one of
+    `places` could hold is refused whether it is there or not. The project's own
+    config is not, being read-only in the sandbox (`sandbox.protected_paths`).
+
+    git itself is asked for the settings: it follows an include wherever it leads,
+    and runs nothing to say so.
     """
     where = os.path.dirname(dot)
-    try:
-        said = subprocess.run(("git", *_sealed(), "config", "--list", "--show-origin", "-z"), cwd=where,
-                              capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT,
-                              env=_environment()).stdout
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return "", ""                   # no git: nothing is run either
+    git_dir, common = _git_dirs(dot)
+    own = os.path.join(common, "config")
     kept = {_resolved(os.path.join(place, ".git", name)) for place in places
             for name in ("config", "config.worktree")}
-    said = os.fsdecode(said).split("\0")
-    for origin, setting in zip(said[::2], said[1::2]):
-        if not origin.startswith("file:"):
-            continue
-        source = os.path.join(where, origin.removeprefix("file:"))
-        named = [source]
+
+    def writable(path: str) -> bool:
+        path = os.path.join(where, path)
+        # And each link on the way: one in the project can be pointed elsewhere.
+        return any(form not in kept and any(_is_within(form, place) for place in places)
+                   for form in (_resolved(path), *map(os.path.normcase, _links(path))))
+
+    for path in (own, *_settings_files()):
+        if writable(path):
+            return INCLUDES.format(config="git looks there by itself", path=path), {}
+    environment = _environment()
+    environment.pop("GIT_DIR", None)
+    environment.pop("GIT_WORK_TREE", None)
+    environment["GIT_COMMON_DIR"] = common
+    environment["GIT_CEILING_DIRECTORIES"] = os.path.dirname(where)     # no repository around it instead
+    settings, problem = _settings(cwd=where, env=environment)
+    read = {source for source, _ in settings}
+    if _resolved(own) not in map(_resolved, filter(None, read)):
+        # Not a repository, for now at least, or not one git trusts: it says which.
+        asked = subprocess.run(("git", *_sealed(), "rev-parse", "--git-dir"), cwd=where, capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT, env=environment)
+        return problem or os.fsdecode(asked.stderr).strip() or NOT_TAKEN.format(git=dot), {}
+    for source in filter(None, read):
+        if writable(source):
+            return INCLUDES.format(config=source, path=source), {}
+    # Said, as git leaves a `core.worktree` out when it is given the common dir. (A
+    # linked worktree's is its own folder.)
+    trees = [setting.partition("\n")[2] for _, setting in settings if setting.startswith("core.worktree\n")]
+    tree = os.path.join(git_dir, trees[-1]) if trees and git_dir == common else where
+    while settings:
+        source, setting = settings.pop()
         key, _, value = setting.partition("\n")
-        if key == "include.path" or (key.startswith("includeif.") and key.endswith(".path")):
-            # Named and not there yet, or not in use on this branch: it can be made.
-            named.append(os.path.join(os.path.dirname(source), os.path.expanduser(value)))
-        for path in named:
-            # As it is written too: a link in the project can be pointed elsewhere.
-            for form in (os.path.normcase(os.path.abspath(path)), _resolved(path)):
-                if form not in kept and any(_is_within(form, place) for place in places):
-                    return source, form
-    return "", ""
+        if key == "extensions.worktreeconfig" and writable(os.path.join(git_dir, "config.worktree")):
+            path = os.path.join(git_dir, "config.worktree")
+            return INCLUDES.format(config=source, path=path), {}
+        if key != "include.path" and not (key.startswith("includeif.") and key.endswith(".path")):
+            continue
+        named = os.path.join(os.path.dirname(source), os.path.expanduser(value))
+        if writable(named):
+            return INCLUDES.format(config=source or "the environment", path=named), {}
+        if named not in read and os.path.isfile(named):
+            # Not read as things are, on another branch perhaps - which can be switched to.
+            read.add(named)
+            settings += [(named, each) for _, each in _settings("--file", named, cwd=where, env=environment)[0]]
+    environment.update(GIT_DIR=git_dir, GIT_WORK_TREE=tree)
+    return "", environment
 
 
 def _governing(cwd: str = None) -> str:
@@ -122,34 +212,34 @@ def _governing(cwd: str = None) -> str:
         here = parent
 
 
-def refusal(cwd: str = None) -> str:
-    """Why the harness's git must not run for `cwd`, or "" when it may.
+def _looked_at(cwd: str = None) -> tuple:
+    """(why the harness's git must not run for `cwd`, or ""; the environment to run it with).
 
-    Only with the sandbox on. A top-level `.git` that `commondir` sends
+    Refused only with the sandbox on. A top-level `.git` that `commondir` sends
     elsewhere (`REDIRECTED`) - the sandbox keeps `.git/config` read-only and
     `.git` in place, but `commondir` is a new file it cannot stop; a `.git` a
     sandboxed command could have made (`UNKNOWN_GIT`, see `expose`); one further
     down (`NESTED`); and settings from any file it could write (`INCLUDES`).
     """
     if not _cfg("SANDBOX"):
-        return ""
+        return "", _environment()
     dot = _governing(cwd)
     if not dot:
-        return ""
+        return NO_REPOSITORY, {}        # nor in one that is made a moment later
     if os.path.isdir(dot) and os.path.exists(os.path.join(dot, "commondir")):
-        return REDIRECTED
+        return REDIRECTED, {}
     where = _resolved(os.path.dirname(dot))
     ledger = _ledger()
     if ledger is None:
         return (f"{_ledger_file()}, the record of which .git entries were there before the "
                 "sandbox, cannot be read, so no .git can be told apart from one a sandboxed "
-                "command made. Delete it and start aetheris again.")
+                "command made. Delete it and start aetheris again."), {}
     for place, entry in ledger.items():
         if _is_within(where, place):
             if _identity(dot) not in [list(i) for i in entry.get("git", [])]:
-                return UNKNOWN_GIT.format(git=dot, place=place, ledger=_ledger_file())
+                return UNKNOWN_GIT.format(git=dot, place=place, ledger=_ledger_file()), {}
             if where != place:
-                return NESTED.format(git=dot, place=place, ledger=_ledger_file())
+                return NESTED.format(git=dot, place=place, ledger=_ledger_file()), {}
             break
     # What a sandboxed command can write now, and the place this repository is
     # in - not every place one ever could: `~/.gitconfig` is often a link into a
@@ -157,8 +247,17 @@ def refusal(cwd: str = None) -> str:
     from aetheris import sandbox
     places = {_resolved(place) for place in sandbox.writable_dirs()}
     places.update(place for place in ledger if _is_within(where, place))
-    config, path = _writable_config(dot, places)
-    return INCLUDES.format(config=config, path=path) if path else ""
+    try:
+        return _tied(dot, places)
+    except FileNotFoundError:
+        return "git is not installed", {}
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return f"git's settings could not be looked at: {error}", {}
+
+
+def refusal(cwd: str = None) -> str:
+    """Why the harness's git must not run for `cwd`, or "" when it may (`_looked_at`)."""
+    return _looked_at(cwd)[0]
 
 
 def redirected(cwd: str = None) -> bool:
@@ -269,12 +368,14 @@ def expose(directories) -> None:
         print(f"[sandbox] could not record this project's .git: {error}", file=sys.stderr)
 
 
-def command(*arguments, cwd: str = None) -> list | None:
-    """The argv for the harness's own git, or None when `redirected` - for the
-    callers that run it themselves (the status line, `git_status`)."""
-    if redirected(cwd):
-        return None
-    return ["git", *_sealed(), *_spelled(arguments)]
+def command(*arguments, cwd: str = None) -> tuple:
+    """(argv, environment) of the harness's own git, or (None, why not) - for the
+    callers that run it themselves (the status line, `git_status`). It is to be
+    run with both: the environment is what ties it to the repository looked at."""
+    why, environment = _looked_at(cwd)
+    if why:
+        return None, why
+    return ["git", *_sealed(), *_spelled(arguments)], environment
 
 
 # What these are given after `--` are names to them, not patterns.
@@ -330,13 +431,13 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
         # plain ASCII - a Korean file name - comes back as an octal-escaped,
         # quoted string, and `/undo` then "removed" a name that is no file
         # while the real one kept the AI's version.
-        why = refusal(cwd)
+        why, environment = _looked_at(cwd)
         if why:
             return subprocess.CompletedProcess(("git",) + arguments, 128, "", why)
         return subprocess.run(("git", "-c", "core.quotePath=false") + _sealed() + _spelled(arguments),
                               cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
                               text=True, encoding="utf-8", errors="replace",
-                              timeout=GIT_TIMEOUT, env=_environment())
+                              timeout=GIT_TIMEOUT, env=environment)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(arguments, 1, "",
                                            f"git did not finish in {GIT_TIMEOUT}s")
@@ -346,12 +447,13 @@ def _git(*arguments, cwd: str = None) -> subprocess.CompletedProcess:
 
 def _git_bytes(*arguments, cwd: str = None) -> bytes | None:
     """Run git for its raw output - a blob, which need not be text. None on failure."""
-    if redirected(cwd):
+    why, environment = _looked_at(cwd)
+    if why:
         return None
     try:
         done = subprocess.run(("git",) + _sealed() + _spelled(arguments), cwd=cwd, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT,
-                              env=_environment())
+                              env=environment)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None

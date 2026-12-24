@@ -21,12 +21,14 @@ from aetheris import transcript
 
 def _get_git_info() -> str:
     from aetheris import git_ops
-    if git_ops.redirected():
-        return "none"
     try:
-        branch = subprocess.check_output(git_ops.command("branch", "--show-current"), stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", shell=False, timeout=5).strip()
+        argv, env = git_ops.command("branch", "--show-current")
+        if argv is None:
+            return "none"
+        branch = subprocess.check_output(argv, env=env, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", shell=False, timeout=5).strip()
         if not branch: return "none"
-        status = subprocess.check_output(git_ops.command("status", "--porcelain"), stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", shell=False, timeout=5)
+        argv, env = git_ops.command("status", "--porcelain")
+        status = subprocess.check_output(argv, env=env, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", shell=False, timeout=5)
         return f"{branch} ({_describe_status(status)})"
     except Exception:
         return "none"

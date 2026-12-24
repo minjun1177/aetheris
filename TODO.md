@@ -178,7 +178,8 @@ From the audit of 2026-12-23
 * [x] Checkpoints are told apart by a number of the session's own, not by process id
 * [x] A new file follows the umask
 * [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another). Left on purpose: a kept answer and a check without git were both tried on 2026-12-24, and each let a sandboxed command out (`tests/test_sandbox.py`, "What git says can be bent")
-* [ ] `git_ops.refusal` looks and git runs a moment later: a sandboxed command that keeps making and removing `.git/commondir` gets its own config read in between (seen after some 9000 git calls). Start with `GIT_COMMON_DIR` set to the `.git` that was looked at, for `_git`, `_git_bytes` and the callers of `command`
+* [x] A sandboxed command still running could change the repository between `git_ops.refusal` and git itself; git is tied to the one that was looked at
+* [ ] Windows: `.git` is not pinned in the sandbox, so a command still running can swap the whole of it between the look (its file id is checked) and git's own
 * [ ] `/remote on lan` with a door already open on loopback changes nothing and does not say so
 * [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 

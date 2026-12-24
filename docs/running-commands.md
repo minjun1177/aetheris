@@ -236,8 +236,11 @@ not committed, and `/undo` takes it back from a copy. `git_status` and the
 status line show a submodule that is at another commit, but not one that only
 holds uncommitted changes. To have such a repository committed to, start
 aetheris in its own folder. The harness's git also runs nowhere that git would
-read settings from another file inside the project - one that the config
-includes, however indirectly, or a git directory kept in a folder of it.
+take settings from another file inside the project, there or not: one that the
+config includes, however indirectly or on another branch, a git directory kept
+in a folder of it, or your `~/.gitconfig` when the project is your home folder.
+A command that is still running could otherwise make one just before git reads
+it - so git is also told which repository it is in, and never looks for one.
 
 **Important:** with `SANDBOX` on and the tool missing, the command is refused
 with an install hint. It is never run unconfined. `/doctor` shows which case

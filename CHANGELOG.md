@@ -145,6 +145,11 @@ own, and out to a package of its own only when someone needs it there.
   which runs outside the sandbox, no longer runs in a submodule or nested
   clone, whose config a sandboxed command can write. Changes there are not
   committed; `/undo` takes them back from a copy.
+- **A sandboxed command that goes on running cannot turn the harness's git.**
+  It could change `.git` between the check and git itself - a `commondir`, a
+  `HEAD` moved away, a new `.git` - and have a program of its choice run outside
+  the sandbox. git is now tied to the repository that was checked, and refused
+  where such a command could still make a settings file, there yet or not.
 - **`git.exe` out of a project is not run on Windows.** The harness looks for
   its own programs on PATH alone.
 - **`search_web` checks every redirect** before it follows it, `call_api`
