@@ -737,12 +737,24 @@ class S:
 
 def use_light_background() -> None:
     """The colours made for a dark terminal, made for a light one."""
+    # 4.5:1 or better on white. The accent stays: it is the logo's.
+    S.USER_CLR = "\033[38;2;121;116;14m"
+    S.OK       = "\033[38;2;63;125;58m"
+    S.WARN     = "\033[38;2;154;103;0m"
+    S.ERR      = "\033[38;2;204;36;29m"
+    S.INFO     = "\033[38;2;63;116;128m"
+    S.PURPLE   = "\033[38;2;160;79;125m"
     S.GRAY     = "\033[38;2;124;111;100m"
     S.CODE     = "\033[38;2;156;87;69m"
     S.DEL_BG   = "\033[22;48;2;251;223;226;38;2;30;30;30m"
     S.ADD_BG   = "\033[22;48;2;220;245;225;38;2;30;30;30m"
     S.DEL_WORD = "\033[1;48;2;243;166;177;38;2;0;0;0m"
     S.ADD_WORD = "\033[1;48;2;147;221;166;38;2;0;0;0m"
+
+
+def fg_style(code: str) -> str:
+    """A text colour of `S`, in the spelling prompt_toolkit takes: `fg:#rrggbb`."""
+    return "fg:#%02x%02x%02x" % tuple(map(int, code[len("\033[38;2;"):-1].split(";")))
 
 
 # CSI and OSC sequences, for `HeadlessOutput` writing to a file. Its own name:

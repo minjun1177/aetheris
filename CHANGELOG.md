@@ -182,7 +182,8 @@ own, and out to a package of its own only when someone needs it there.
   included). A diff's rows are near white on a light one and darker than before
   on a dark one, with the number, the sign and the changed words marked
   stronger; the values on the welcome screen, which nearly vanished on white,
-  take the terminal's own text colour.
+  take the terminal's own text colour, and a warning, an approval or a result
+  has a darker shade there.
 - **Code in an answer has a colour of its own.** Inline code, bullets and
   numbers were in the accent, so a file name looked like a command to type.
   Hints that name a command or a key are out of the dimmest colour.

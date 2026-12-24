@@ -202,16 +202,16 @@ try:
         # first sign that a line had run as a shell command was it running.
         from aetheris import app                               # noqa: E402
 
-        lexer = config.ShellLineLexer(app.SHELL_STYLE)
+        lexer = config.ShellLineLexer(app._shell_style())
 
         def styled(text):
             return lexer.lex_document(Document(text, len(text)))(0)[0][0]
 
         check("an ordinary message is not coloured", styled("hello there") == "")
         check("a slash command is not either", styled("/help") == "")
-        check("a ! command is", styled("!ls -al") == app.SHELL_STYLE, styled("!ls -al"))
+        check("a ! command is", styled("!ls -al") == app._shell_style(), styled("!ls -al"))
         check("leading spaces do not hide it",
-              styled("  !git status") == app.SHELL_STYLE)
+              styled("  !git status") == app._shell_style())
 
         # The banner reads the buffer of the running application; with none
         # running there is nothing being typed, so it must say so rather than

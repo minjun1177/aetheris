@@ -16,7 +16,7 @@ A question is `{"question", "header", "options": [{"label", "description"}],
 
 import re
 
-from aetheris.config import S
+from aetheris.config import S, fg_style
 
 OTHER = "Other"
 
@@ -239,24 +239,12 @@ class Picker:
 # on the screen
 # ---------------------------------------------------------------------------
 
-# The `S` palette, in the spelling prompt_toolkit takes.
-STYLE = {
-    "accent": "fg:#d97757",
-    "info": "fg:#83a598",
-    "muted": "fg:#665c54",
-    "gray": "fg:#928374",
-    "ok": "fg:#8ec07c",
-    "err": "fg:#fb4934",
-    "bold": "bold",
-    "tab": "fg:#928374",
-    "tab.on": "reverse bold",
-}
-
-
 def _styles() -> dict:
-    """`STYLE` with the grey in use: a light terminal has a darker one."""
-    gray = "fg:#%02x%02x%02x" % tuple(map(int, re.findall(r"\d+", S.GRAY)[-3:]))
-    return {**STYLE, "gray": gray, "tab": gray}
+    """The `S` palette of now - a light terminal has its own - for prompt_toolkit."""
+    named = {"accent": S.ACCENT, "info": S.INFO, "muted": S.MUTED, "gray": S.GRAY,
+             "ok": S.OK, "err": S.ERR, "tab": S.GRAY}
+    return {**{name: fg_style(code) for name, code in named.items()},
+            "bold": "bold", "tab.on": "reverse bold"}
 
 
 def _clip(line: list, width: int) -> list:

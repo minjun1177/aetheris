@@ -204,11 +204,18 @@ for ground, name in (((30, 30, 30), "dark"), ((255, 255, 255), "light")):
           and f"{code}•" in answer("- one") and f"{code}1." in answer("1. one")
           and S.ACCENT not in answer("- `a`"), repr(answer("- `a`")))
     check(f"{name}: and it reads there", code and contrast(colour(code, False), ground) >= 4.5)
-    check(f"{name}: and so do the hints", contrast(colour(S.GRAY, False), ground) >= 4.5,
-          f"{contrast(colour(S.GRAY, False), ground):.2f}")
-    styles = getattr(picker, "_styles", lambda: picker.STYLE)()
-    hint = tuple(int(styles["gray"][at:at + 2], 16) for at in (4, 6, 8))
-    check(f"{name}: a picker's included", hint == colour(S.GRAY, False), str(hint))
+    said = {value: round(contrast(colour(getattr(S, value), False), ground), 2)
+            for value in ("GRAY", "OK", "WARN", "ERR", "INFO", "PURPLE", "USER_CLR")}
+    check(f"{name}: and so do the hints, and what says how it went",
+          min(said.values()) >= 4.5, str(said))
+    styles = picker._styles()
+    check(f"{name}: a picker has the same colours",
+          all(styles[style] == "fg:#%02x%02x%02x" % colour(getattr(S, value), False)
+              for style, value in (("accent", "ACCENT"), ("info", "INFO"), ("muted", "MUTED"),
+                                   ("gray", "GRAY"), ("tab", "GRAY"), ("ok", "OK"),
+                                   ("err", "ERR"))), str(styles))
+    check(f"{name}: and so has a line that starts with !",
+          app._shell_style() == "fg:#%02x%02x%02x" % colour(S.WARN, False))
     for value in names:
         setattr(S, value, saved[value])
 check("a table's code is in it too",

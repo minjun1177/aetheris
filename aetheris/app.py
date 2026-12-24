@@ -2216,7 +2216,7 @@ def _prompt_session(input=None, output=None):
         # What colours the line itself once it starts with `!`. The banner
         # above comes from `_prompt_message`; between them, a command for
         # this machine never looks like a message for the model.
-        lexer=config.ShellLineLexer(SHELL_STYLE),
+        lexer=config.ShellLineLexer(_shell_style()),
         # The menu has to open on its own for `@` to be discoverable: nobody
         # presses Tab after a character they have not been told completes.
         # A condition rather than `True`, because `True` also means "keep
@@ -2608,7 +2608,8 @@ async def _watch_tasks(session_pt) -> None:
 # behind a `!` - a command for this machine. They used to look identical while
 # being typed, and the first sign that a line was a shell command was the shell
 # command running. So the box says which it is, before Enter rather than after.
-SHELL_STYLE = "fg:#fabd2f"          # S.WARN, in the spelling prompt_toolkit takes
+def _shell_style() -> str:
+    return config.fg_style(S.WARN)
 
 
 def _prompt_message(shell=None) -> str:

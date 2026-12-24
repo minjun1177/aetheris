@@ -1519,6 +1519,6 @@ poll();
 """
 # The palette and the star are the terminal's own, written down once.
 for _name in ("ACCENT", "OK", "WARN", "ERR", "INFO", "GRAY", "PURPLE"):
-    _rgb = getattr(config.S, _name).removeprefix("\033[38;2;").rstrip("m").split(";")
-    PAGE = PAGE.replace(f"__{_name}__", "#%02x%02x%02x" % tuple(map(int, _rgb)))
+    PAGE = PAGE.replace(f"__{_name}__",
+                        config.fg_style(getattr(config.S, _name)).removeprefix("fg:"))
 PAGE = PAGE.replace("__FRAMES__", json.dumps(toolspin.THINKING))
