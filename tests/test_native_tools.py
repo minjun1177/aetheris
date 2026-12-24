@@ -294,6 +294,51 @@ check("and brings the tool list back",
 config.NATIVE_TOOLS = True
 providers._active = saved
 
+print("\n--- the prompt follows the protocol when the model or the answer changes ---")
+# A session of 2026-12-25: `/api/show` had not answered once, then `/model`
+# switched to a model that calls tools natively. The prompt still described the
+# text protocol, tools and all, next to the native schemas.
+from aetheris import app
+real_client = providers.ollama_client
+asked = []
+
+
+class Shows:
+    def show(self, model):
+        asked.append(model)
+        if Shows.down:
+            raise TimeoutError("timed out")
+        return {"capabilities": ["completion", "tools"]}
+
+
+providers.ollama_client = lambda *a, **k: Shows()
+saved = providers._active
+try:
+    Shows.down = True
+    providers._active = providers.OllamaProvider({"model": "slow:1b"})
+    talk = [{"role": "system", "content": app._compose_system_prompt()}]
+    check("a daemon that does not answer means the text protocol",
+          "### AVAILABLE TOOLS:" in talk[0]["content"] and not llm_client.native_enabled())
+    asked.clear()
+    llm_client.native_enabled(), llm_client.native_enabled()
+    check("and is not asked again in the middle of a turn", asked == [], str(asked))
+    Shows.down = False
+    app._match_prompt_to_model(talk)
+    check("at the next turn it is, and the prompt changes with the answer",
+          llm_client.native_enabled() and "### AVAILABLE TOOLS:" not in talk[0]["content"])
+    providers._ollama_capability_lists[(here, "plain:1b")] = ["completion"]
+    providers._active = providers.OllamaProvider({"model": "plain:1b"})      # what /model does
+    app._match_prompt_to_model(talk)
+    check("a switch to a model without tools brings the text protocol back",
+          "### AVAILABLE TOOLS:" in talk[0]["content"])
+    before = talk[0]["content"] = talk[0]["content"] + " "
+    app._match_prompt_to_model(talk)
+    check("and a prompt that already fits is left alone, for the provider's cache",
+          talk[0]["content"] is before)
+finally:
+    providers.ollama_client = real_client
+    providers._active = saved
+
 print("\n--- end to end: a native call runs the tool and leaves ordinary history ---")
 import tempfile
 work = tempfile.mkdtemp(prefix="native-")

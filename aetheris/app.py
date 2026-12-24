@@ -53,6 +53,7 @@ from aetheris import tools
 from aetheris import background
 from aetheris import scheduler
 from aetheris import subagent
+from aetheris import systemprompt
 from aetheris import vault
 from aetheris import verify
 from aetheris import vm
@@ -100,6 +101,18 @@ def _refresh_system_prompt(messages: list[dict]) -> None:
     """Rebuild the system message in place, keeping persona and summary intact."""
     summary = _extract_summary(messages[0]["content"])
     messages[0]["content"] = _compose_system_prompt(summary)
+
+
+def _match_prompt_to_model(messages: list[dict]) -> None:
+    """Rebuild the system prompt when it describes the other tool protocol.
+
+    `/model`, a resumed session or a daemon that answers at last can change
+    whether calls are native. Left alone, the model was told both protocols at
+    once, or - moved to one without native tools - was shown no tool at all.
+    """
+    providers.forget_unanswered()
+    if systemprompt.native_tools_active() != systemprompt.prompt_is_native:
+        _refresh_system_prompt(messages)
 
 
 def _rewind(messages: list, arg: str, session_id):
@@ -5932,6 +5945,7 @@ async def main(resume_id: str = "") -> None:
         hooks.take_halt()
 
         _finish_mcp_startup(messages)
+        _match_prompt_to_model(messages)
         # Loading an MCP server changes what belongs in the system prompt: the
         # index should stop announcing a server whose tools are now listed, and
         # over the text protocol the prompt is where those tools live. The

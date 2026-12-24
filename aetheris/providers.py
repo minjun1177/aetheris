@@ -797,6 +797,7 @@ WINDOW_TIMEOUT = 5
 # model, and answering from a cache filled against localhost is how the
 # harness would decide a model cannot do something it can.
 _ollama_capability_lists: dict = {}
+_ollama_unanswered: set = set()         # keys above holding [] because nothing answered
 
 
 def ollama_client(host: str = "", timeout: float | None = None):
@@ -1024,8 +1025,20 @@ def ollama_capabilities(model: str, host: str = "") -> list:
                       else getattr(shown, "capabilities", None)) or [])
     except Exception:
         found = []
+        _ollama_unanswered.add(key)
     _ollama_capability_lists[key] = found
     return found
+
+
+def forget_unanswered() -> None:
+    """Ask again about the models whose daemon did not answer the last time.
+
+    Between turns only: the answer picks the tool protocol, which must not
+    change under a turn. Kept for good, one slow start left a model that calls
+    tools natively on the text protocol for the rest of the session.
+    """
+    while _ollama_unanswered:
+        _ollama_capability_lists.pop(_ollama_unanswered.pop(), None)
 
 
 _ollama_think_lists: dict = {}

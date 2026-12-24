@@ -57,7 +57,7 @@ The codebase is organized cleanly around the following components:
 - **`tests/test_stream_spin.py`**: While a reply streams, the spinner names the tool call being written (text or native), says Retrying while a refused request waits, and Ctrl+O shows or hides the thinking at once - what was thought so far included - while other keys typed are kept for the next prompt; that a lone Esc stops the turn only where Ctrl+C would, and that the Windows console is polled for the same keys.
 - **`tests/test_toolspin.py`**: The tool spinner draws only for a slow tool, clears its line before the tool prints, and stays out of pipes, questions and other threads.
 - **`tests/test_looks.py`**: That the terminal is asked for its background and what was typed meanwhile is kept, that a diff's text is 4.5:1 or better on a dark and a light one, that no hint naming a command or a key is drawn in the dimmest colour, and that the phone's page has the terminal's palette, star and diff backgrounds.
-- **`tests/test_native_tools.py`**: Each provider's tool-call wire format, and that both protocols end up in the same place.
+- **`tests/test_native_tools.py`**: Each provider's tool-call wire format, that both protocols end up in the same place, and that the system prompt follows a change of protocol.
 - **`tests/test_docs.py`**: Fails when README.md, `docs/` or ARCHITECTURE.md names something that is gone, or misses something that is new - and when README.md grows past a page.
 - **`tests/test_compat.py`**: The public surface written down - fails when a slash command, a `/set` setting, a tool name or a file on disk is renamed or dropped.
 - **`tests/test_subagent.py`**: What a sub-agent may do, what it may not, and that only its report crosses back.

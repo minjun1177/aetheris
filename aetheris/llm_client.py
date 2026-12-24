@@ -1237,6 +1237,7 @@ async def chat_turn(messages: list[dict]) -> str:
     last_failure = ""          # to tell a stuck model from one making progress
     channel_nudged = False     # another agent's question, asked about once
     first_request = True       # the user's message is still the last thing read
+    use_native = native_enabled()       # one protocol for the turn: the prompt describes one
     # A turn does not inherit what the last one wrote - only a turn that ran
     # out of tries leaves anything behind. Guarded by the depth even though a
     # sub-agent runs its own loop today: if one is ever routed through here,
@@ -1316,7 +1317,6 @@ async def chat_turn(messages: list[dict]) -> str:
         if call_count and not config.SUBAGENT_DEPTH:
             began = await context.fit_turn(messages, began)
         native_calls: list = []
-        use_native = native_enabled()
         # The checklist's open items ride on what is sent, not on what is kept.
         response_text = await stream_reply(
             todos.with_reminder(messages),

@@ -335,6 +335,10 @@ _HOW_TO_WORK = """### HOW TO WORK
 """
 
 
+# Which protocol the last system prompt describes, None before there is one.
+prompt_is_native: bool | None = None
+
+
 def native_tools_active() -> bool:
     """Whether this turn's provider takes tool schemas over its own API.
 
@@ -426,7 +430,8 @@ When you use `read_file`, each line is returned in **hashline format**: `LINE_NU
 
 
 def systemprompt() -> str:
-    native = native_tools_active()
+    global prompt_is_native
+    native = prompt_is_native = native_tools_active()
     # Over a native interface the tools arrive with the request, so listing them
     # again here would cost about 4.5KB of prompt on every single turn and give
     # the model two descriptions of the same tool to reconcile.
