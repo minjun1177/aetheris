@@ -18,7 +18,7 @@ atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fakes.fake_ollama import FakeOllama, tool   # noqa: E402
+from fakes.fake_ollama import FakeOllama, cut, tool   # noqa: E402
 
 failures = []
 
@@ -138,6 +138,63 @@ check("the call goes back as Ollama's own tool_calls, not as <tool_call> text",
 check("and its result as a tool message naming the tool",
       len(answered) == 1 and answered[0].get("tool_name") == "write_file"
       and "[Tool Result" not in answered[0].get("content", ""), json.dumps(answered)[:200])
+
+print("\n--- a reply cut off by a token limit is not run, and not blamed on the model ---")
+
+
+def told(fake, request=-1):
+    """What the harness said last in that request: the newest message, whoever's role."""
+    messages = fake.chats[request].get("messages") or [{}] if len(fake.chats) > 1 else [{}]
+    return messages[-1].get("content", "")
+
+
+# A model that writes `filepath` first: half a file over the whole one.
+project = tempfile.mkdtemp(prefix="wire-cut-")
+kept = os.path.join(project, "long.py")
+with open(kept, "w", encoding="utf-8") as handle:
+    handle.write("a = 1\nb = 2\nc = 3\n")
+with FakeOllama([("REWRITE", [cut(tool("write_file", filepath="long.py", content="a = 1\nb =")),
+                              "Stopped."])], native_tools=True) as fake:
+    status, report, _ = run(fake, "REWRITE it", project)
+check("half a file does not replace the whole one", read(kept) == "a = 1\nb = 2\nc = 3\n",
+      repr(read(kept)))
+check("and the model hears that it was cut off, and to send less",
+      "cut off" in told(fake) and "smaller" in told(fake), told(fake)[:300])
+
+# gemma4 writes `content` first, so `filepath` is what goes missing.
+with FakeOllama([("REWRITE", [cut(tool("write_file", content="a = 1\nb =")), "Stopped."])],
+                native_tools=True) as fake:
+    run(fake, "REWRITE it", project)
+check("a call that lost its path is not told it forgot one",
+      "cut off" in told(fake) and "No 'filepath'" not in told(fake), told(fake)[:300])
+
+# The text protocol, stopped between the JSON and its <content> block.
+with FakeOllama([("CREATE", [cut('<tool_call>\n{"name": "write_file", "arguments": '
+                                 '{"filepath": "new.py"}}\n'), "Stopped."])]) as fake:
+    run(fake, "CREATE it", project)
+check("a text call cut before its body does not leave an empty file",
+      not os.path.exists(os.path.join(project, "new.py")))
+check("and the model hears why", "cut off" in told(fake), told(fake)[:300])
+
+# Nothing was said, so the script stays on its first reply: cut both times.
+with FakeOllama([("THINK", [cut("")])]) as fake:
+    status, report, _ = run(fake, "THINK hard")
+check("an empty reply that ran out of room is said to have been cut off",
+      "cut off before you said anything" in told(fake), told(fake)[:300])
+check("and so is the turn that ends on a second one",
+      "cut off twice" in str(report.get("text")) and len(fake.chats) == 2, str(report)[:300])
+with FakeOllama([("THINK", [""])]) as fake:
+    run(fake, "THINK hard")
+check("and one that just ended is not", "reasoned but sent no answer" in told(fake)
+      and "cut off" not in told(fake), told(fake)[:300])
+
+with FakeOllama([("HIRE", [tool("spawn_agent", task="ERRAND please"), "Done."]),
+                 ("ERRAND", [cut('<tool_call>\n{"name": "write_file", "arguments": '
+                                 '{"filepath": "errand.py"}}\n')])]) as fake:
+    run(fake, "HIRE one", project)
+check("a sub-agent's cut call is not run either, and its report says why",
+      not os.path.exists(os.path.join(project, "errand.py")) and "cut off twice" in told(fake),
+      told(fake)[:300])
 
 print("\n--- a busy server is waited out ---")
 with FakeOllama([("HELLO", ["After a retry."])]) as fake:

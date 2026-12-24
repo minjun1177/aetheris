@@ -193,6 +193,12 @@ own, and out to a package of its own only when someone needs it there.
 - **The phone shows a diff's colours.** `/remote` read a background as text
   colours, so an added row was green on nothing and a removed one unmarked. The
   page also has the terminal's palette now, not one of its own.
+- **Half a file no longer replaces a whole one.** A reply that ran into
+  `NUM_PREDICT` or the end of the window handed over its last tool call as if
+  it were finished: a `write_file` cut in the middle was written, and one that
+  had lost its path was told it never sent one. The call is not run now, and
+  you and the model are told which limit it was. An empty reply with the same
+  cause no longer passes for a model that had nothing to say.
 - **The system prompt follows the model.** `/model` to one with the other tool
   protocol left the old prompt in place, so the tools were described twice, in
   two formats - or, the other way round, not at all. An Ollama too slow to

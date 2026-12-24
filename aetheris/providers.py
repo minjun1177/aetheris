@@ -10,7 +10,8 @@ Every provider yields the same events, whatever it is talking to:
     {"text": "..."}                        a piece of the reply
     {"thinking": "..."}                    reasoning, where the provider sends it
     {"done": True, "prompt_tokens": N, "completion_tokens": M,
-     "total_seconds": f, "eval_seconds": f}
+     "total_seconds": f, "eval_seconds": f,
+     "cut": True}                          `cut` when a token limit ended the reply
 
 Credentials come from the environment first, then `~/.aetheris/providers.json`,
 which is written with owner-only permissions. Nothing is ever stored in the
@@ -1358,7 +1359,8 @@ class OllamaProvider(Provider):
                        "prompt_tokens": chunk.get("prompt_eval_count", 0) or 0,
                        "completion_tokens": chunk.get("eval_count", 0) or 0,
                        "total_seconds": (chunk.get("total_duration", 0) or 0) / 1e9,
-                       "eval_seconds": (chunk.get("eval_duration", 0) or 0) / 1e9}
+                       "eval_seconds": (chunk.get("eval_duration", 0) or 0) / 1e9,
+                       "cut": chunk.get("done_reason") == "length"}
 
 
 class AnthropicProvider(Provider):
@@ -1421,6 +1423,7 @@ class AnthropicProvider(Provider):
             response = self._post_sse(f"{self.base_url}/v1/messages",
                                       self._headers(), payload)
             prompt_tokens = completion_tokens = cached_tokens = 0
+            stopped = ""
             pending = _PartialCalls()
             started = time.time()
             for _event, data in iter_sse(response):
@@ -1464,12 +1467,14 @@ class AnthropicProvider(Provider):
                 elif kind == "message_delta":
                     completion_tokens = (event.get("usage") or {}).get(
                         "output_tokens", completion_tokens) or completion_tokens
+                    stopped = (event.get("delta") or {}).get("stop_reason") or stopped
                 elif kind == "error":
                     detail = (event.get("error") or {}).get("message", "unknown error")
                     raise RuntimeError(f"Anthropic: {detail}")
             yield from pending.drain()      # a stream cut short still reports
             elapsed = time.time() - started
             yield {"done": True, "prompt_tokens": prompt_tokens,
+                   "cut": stopped in ("max_tokens", "model_context_window_exceeded"),
                    "completion_tokens": completion_tokens, "cached_tokens": cached_tokens,
                    "total_seconds": elapsed, "eval_seconds": elapsed}
 
@@ -1548,6 +1553,7 @@ class OpenAIProvider(Provider):
                                           self._headers(), retry)
 
             prompt_tokens = completion_tokens = cached_tokens = 0
+            cut = False
             pending = _PartialCalls()
             started = time.time()
             for _event, data in iter_sse(response):
@@ -1576,6 +1582,7 @@ class OpenAIProvider(Provider):
                     if isinstance(details, dict):
                         cached_tokens = details.get("cached_tokens", cached_tokens) or cached_tokens
                 for choice in event.get("choices") or []:
+                    cut = cut or choice.get("finish_reason") == "length"
                     delta = choice.get("delta") or {}
                     if delta.get("reasoning_content"):
                         yield {"thinking": delta["reasoning_content"]}
@@ -1593,7 +1600,7 @@ class OpenAIProvider(Provider):
             # stop event, so the calls are read out once the stream is over.
             yield from pending.drain()
             elapsed = time.time() - started
-            yield {"done": True, "prompt_tokens": prompt_tokens,
+            yield {"done": True, "prompt_tokens": prompt_tokens, "cut": cut,
                    "completion_tokens": completion_tokens, "cached_tokens": cached_tokens,
                    "total_seconds": elapsed, "eval_seconds": elapsed}
 
@@ -1678,6 +1685,7 @@ class GeminiProvider(Provider):
         def chunks():
             response = self._post_sse(url, self._headers(), payload)
             prompt_tokens = completion_tokens = cached_tokens = 0
+            cut = False
             started = time.time()
             for _event, data in iter_sse(response):
                 if not data.strip():
@@ -1699,6 +1707,7 @@ class GeminiProvider(Provider):
                 cached_tokens = usage.get("cachedContentTokenCount",
                                           cached_tokens) or cached_tokens
                 for candidate in event.get("candidates") or []:
+                    cut = cut or candidate.get("finishReason") == "MAX_TOKENS"
                     for part in (candidate.get("content") or {}).get("parts") or []:
                         call = part.get("functionCall")
                         if call and call.get("name"):
@@ -1717,7 +1726,7 @@ class GeminiProvider(Provider):
                         else:
                             yield {"text": text}
             elapsed = time.time() - started
-            yield {"done": True, "prompt_tokens": prompt_tokens,
+            yield {"done": True, "prompt_tokens": prompt_tokens, "cut": cut,
                    "completion_tokens": completion_tokens, "cached_tokens": cached_tokens,
                    "total_seconds": elapsed, "eval_seconds": elapsed}
 

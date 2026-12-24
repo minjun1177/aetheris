@@ -142,7 +142,7 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
     # module level that would close a circle.
     from aetheris.llm_client import (stream_reply, parse_tool_calls, strip_thinking,
                             native_tools, native_enabled, _from_native,
-                            _render_call, NATIVE_ERROR)
+                            _render_call, NATIVE_ERROR, TOOL_CALL_TAG, _SMALLER)
     from aetheris.context import trim_to_fit
     from aetheris.tools import dispatch_tool
     from aetheris.tui import _fmt_tool_result
@@ -172,21 +172,26 @@ async def _work(task: str, context: str, depth: int, persona: str = "",
         reply = await stream_reply(messages, tools=schemas,
                                    calls_out=calls if use_native else None)
         last = reply if config.STORE_THINKING else strip_thinking(reply)
+        cut = getattr(reply, "cut", "")
+        parsed = _from_native(calls) if calls else parse_tool_calls(reply)
 
-        if not last.strip() and not calls:
+        if not parsed and (not last.strip() or (cut and TOOL_CALL_TAG in reply)):
             # Same trap as the assistant's own loop: a reasoning model can end a
             # turn having only thought. Losing a whole sub-agent to that is
             # expensive, so ask once before giving up on it.
             if not nudged:
                 nudged = True
                 messages.append({"role": "user", "content": (
-                    "[System] Your last reply was empty. Reply now: either the "
+                    (f"[System] Your last reply was cut off - {cut}. Nothing was run. {_SMALLER}. "
+                     if cut else "[System] Your last reply was empty. ")
+                    + "Reply now: either the "
                     "<tool_call> you decided on, or your final report.")})
                 continue
+            if cut:
+                return f"[The sub-agent's reply was cut off twice - {cut}.]"
             return "[The sub-agent reasoned but never wrote a report.]"
 
         nudged = False
-        parsed = _from_native(calls) if calls else parse_tool_calls(reply)
         if calls:
             last = ((last + "\n" if last.strip() else "")
                     + "\n".join(_render_call(c) for c in calls))

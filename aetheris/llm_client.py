@@ -153,6 +153,32 @@ def native_enabled() -> bool:
     return bool(providers.current().supports_native_tools)
 
 
+_SMALLER = ("The same call would be cut off again, so make it smaller: edit_file for only the "
+            "lines that change, or write_file for the first part and edit_file to add the rest")
+
+
+class Reply(str):
+    """The text of one reply. `cut` says what stopped it early, "" if nothing did."""
+    cut = ""
+
+
+def _finished(text: str, cut: bool, used: int, calls_out: list | None) -> Reply:
+    """`text` as a `Reply`. One a token limit ended loses its last tool call.
+
+    The provider hands that call over as if it were whole: gemma4 lost its
+    `filepath` that way and was told it had sent none, and a model that writes
+    the path first would have replaced a whole file with half of one.
+    """
+    reply = Reply(text)
+    if cut:
+        window, _source = providers.context_window()
+        reply.cut = (f"the context window of {window:,} tokens is full" if used >= window else
+                     f"it reached the limit of {int(config.NUM_PREDICT):,} tokens for one reply")
+        if calls_out:
+            calls_out[-1]["error"] = f"your reply was cut off in the middle of it - {reply.cut}. {_SMALLER}"
+    return reply
+
+
 async def stream_reply(messages: list[dict], tools: list | None = None,
                        calls_out: list | None = None) -> str:
     """Stream one reply. Returns the text; native tool calls land in `calls_out`.
@@ -386,6 +412,7 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     cached_tokens = 0
     total_duration = 0.0
     eval_duration = 0.0
+    cut = False
 
     start_time = None
     chunk_count = 0
@@ -441,6 +468,7 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
                 cached_tokens = chunk.get("cached_tokens", 0) or 0
                 total_duration = chunk.get("total_seconds", 0.0)
                 eval_duration = chunk.get("eval_seconds", 0.0)
+                cut = bool(chunk.get("cut"))
 
             # Providers that report reasoning separately hand it over in its own
             # field. It never enters `full_text`, so it stays out of the
@@ -551,8 +579,13 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
         turns = context.token_turns()
         _fmt_tokens(prompt_tokens, completion_tokens, total_duration, eval_duration,
                     turns[-1] if turns else None)
-        
-    return full_text
+
+    reply = _finished(full_text, cut, prompt_tokens + completion_tokens, calls_out)
+    if reply.cut:
+        print(f"  {S.WARN}⚠ The reply was cut off: {reply.cut}.{S.R} "
+              f"{S.GRAY}/compact makes room, /context sets a larger window, "
+              f"/set NUM_PREDICT a longer reply.{S.R}")
+    return reply
 
 
 async def _collect_reply(messages: list[dict], tools: list | None,
@@ -567,7 +600,7 @@ async def _collect_reply(messages: list[dict], tools: list | None,
         return (providers.current().stream(messages, tools=tools) if tools
                 else providers.current().stream(messages))
 
-    text, prompt_tokens, completion_tokens, cached = "", 0, 0, 0
+    text, prompt_tokens, completion_tokens, cached, cut = "", 0, 0, 0, False
     async for chunk in providers.stream_with_retry(open_reply, lambda *_: None):
         text += chunk.get("text", "") or ""
         call = chunk.get("tool_call")
@@ -577,12 +610,13 @@ async def _collect_reply(messages: list[dict], tools: list | None,
             prompt_tokens = chunk.get("prompt_tokens", 0)
             completion_tokens = chunk.get("completion_tokens", 0)
             cached = chunk.get("cached_tokens", 0) or 0
+            cut = bool(chunk.get("cut"))
     if prompt_tokens or completion_tokens:
         config.token_history.append({"prompt": prompt_tokens,
                                      "completion": completion_tokens,
                                      "cached": cached, "turn": config.turn_index})
     context.observe_usage(messages, prompt_tokens)
-    return text
+    return _finished(text, cut, prompt_tokens + completion_tokens, calls_out)
 
 
 _CLOSERS = {"{": "}", "[": "]"}
@@ -925,6 +959,8 @@ def parse_tool_calls(response_text: str, quiet: bool = False) -> list[tuple[str,
         return calls
 
     start = response_text.find(TOOL_CALL_TAG)
+    if start != -1 and getattr(response_text, "cut", ""):
+        return []       # what is missing may be the file body: nothing to run
     if start != -1:
         # The model opened a tool call and never closed it. The tag is hidden
         # from the user either way, so read the JSON that follows rather than
@@ -1322,6 +1358,7 @@ async def chat_turn(messages: list[dict]) -> str:
             todos.with_reminder(messages),
             tools=native_tools() if use_native else None,
             calls_out=native_calls if use_native else None)
+        cut = getattr(response_text, "cut", "")
         stored = response_text if config.STORE_THINKING else strip_thinking(response_text)
 
         if not stored.strip() and not native_calls:
@@ -1333,10 +1370,14 @@ async def chat_turn(messages: list[dict]) -> str:
                 empty_replies += 1
                 print(f"  {S.MUTED}⟳ the model reasoned but said nothing; asking again{S.R}")
                 messages.append({"role": "user", "content": (
-                    "[System] Your last reply was empty - you reasoned but sent no "
-                    "answer. Reply now: either the <tool_call> you decided on, or "
+                    (f"[System] Your last reply was cut off before you said anything - {cut}. "
+                     if cut else "[System] Your last reply was empty - you reasoned but sent no "
+                                 "answer. ")
+                    + "Reply now: either the <tool_call> you decided on, or "
                     "your answer to the user. Do not think further.")})
                 continue
+            if cut:
+                return f"[The reply was cut off twice before it said anything - {cut}. Nothing was run.]"
             print(f"\n  {S.WARN}⚠  The model reasoned but produced no reply, twice. "
                   f"Try rewording the request.{S.R}")
             return ("[The model spent both attempts reasoning without producing a "
@@ -1363,6 +1404,8 @@ async def chat_turn(messages: list[dict]) -> str:
                 # model can correct itself, and usually does.
                 parse_failures += 1
                 messages.append({"role": "user", "content": (
+                    f"[Tool Error]: Your last <tool_call> was cut off in the middle - {cut}. "
+                    f"Nothing was run. {_SMALLER}." if cut else
                     "[Tool Error]: Your last <tool_call> could not be parsed. Send it "
                     "again as ONE JSON object of exactly this shape:\n"
                     '{"name": "<tool name>", "arguments": {"<param>": "<value>"}}\n'
@@ -1400,17 +1443,12 @@ async def chat_turn(messages: list[dict]) -> str:
         together = _hired_together(parsed)
         ahead = _side_by_side(parsed, together) if together else {}
         for index, (function_name, arguments) in enumerate(parsed):
-            if NATIVE_ERROR in arguments:
-                tool_result = (f"[Error] Your call to '{function_name}' could not be "
-                               f"read: {arguments[NATIVE_ERROR]}. Nothing was run. "
-                               "Make the call again.")
-                _fmt_tool_result(function_name, tool_result)
-                messages.append({"role": "user", "content":
-                                 f"[Tool Result for '{function_name}']:\n{tool_result}"})
-                call_count += 1
-                continue
-            tool_result = None if index in ahead else guard.screen(function_name, arguments)
-            if index in ahead:
+            unread = arguments.get(NATIVE_ERROR)
+            tool_result = None if index in ahead or unread else guard.screen(function_name, arguments)
+            if unread:
+                tool_result = (f"[Error] Your call to '{function_name}' could not be read: {unread}. "
+                               "Nothing was run. Make the call again.")
+            elif index in ahead:
                 # Already run, beside the reply's other sub-agents.
                 tool_result = guard.note(function_name, arguments, ahead[index])
             elif tool_result is not None:
@@ -1435,7 +1473,7 @@ async def chat_turn(messages: list[dict]) -> str:
                 "role": "user",
                 "content": f"[Tool Result for '{function_name}']:\n{tool_result}",
             }
-            if function_name == "run_cmd":
+            if function_name == "run_cmd" and not unread:
                 commands_run.append(result_message)
             # `view_image` cannot hand a picture back through a string, so it
             # leaves the path behind and it is hung on this message - the one

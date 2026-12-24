@@ -68,6 +68,22 @@ def tool(name: str, content=None, **arguments) -> ToolReply:
     return ToolReply(name, arguments, content)
 
 
+class Cut:
+    """A reply that ran into `num_predict` or the end of the window.
+
+    As the real server (0.40) sends one: `done_reason` is "length", and a native
+    call arrives anyway, holding what had been written of its arguments.
+    """
+
+    def __init__(self, reply):
+        self.reply = reply
+
+
+def cut(reply) -> Cut:
+    """`reply`, stopped by a token limit where it ends."""
+    return Cut(reply)
+
+
 def _is_typed(message: dict) -> bool:
     content = message.get("content") or ""
     return message.get("role") == "user" and not content.lstrip().startswith("[")
@@ -137,7 +153,9 @@ class FakeOllama:
 
     def _chunks(self, model: str, reply) -> list:
         """The ndjson lines of one streamed answer."""
-        calls = []
+        calls, reason = [], "stop"
+        if isinstance(reply, Cut):
+            reply, reason = reply.reply, "length"
         if isinstance(reply, ToolReply):
             if self.native_tools:
                 text, calls = "", [reply.as_native()]
@@ -155,7 +173,7 @@ class FakeOllama:
             lines[-1]["message"]["tool_calls"] = calls
         lines.append({"model": model, "created_at": "2026-01-01T00:00:00Z",
                       "message": {"role": "assistant", "content": ""},
-                      "done": True, "done_reason": "stop",
+                      "done": True, "done_reason": reason,
                       "total_duration": 120_000_000, "eval_duration": 80_000_000,
                       "prompt_eval_count": 50 + sum(len(json.dumps(line)) for line in lines) // 50,
                       "eval_count": max(1, len(text) // 4)})

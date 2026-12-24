@@ -179,6 +179,35 @@ check("and one with parameters keeps them",
       "filepath" in [d for d in declarations
                      if d["name"] == "read_file"][0]["parameters"]["properties"])
 
+print("\n--- a reply stopped by a token limit says so, whoever sent it ---")
+
+
+class CutShort(Handler):
+    """The same streams, ended the way each API ends one that ran out of tokens."""
+
+    def _sse(self, events):
+        ends = {"/v1/messages": {"type": "message_delta", "delta": {"stop_reason": CutShort.reason},
+                                 "usage": {"output_tokens": 4}},
+                "/chat/completions": {"choices": [{"finish_reason": "length", "delta": {}}]},
+                ":streamGenerateContent": {"candidates": [{"finishReason": "MAX_TOKENS"}]}}
+        end = next(event for path, event in ends.items() if path in self.path)
+        super()._sse([e for e in events if e != "[DONE]"] + [end])
+
+
+cut_server = ThreadingHTTPServer(("127.0.0.1", 0), CutShort)
+threading.Thread(target=cut_server.serve_forever, daemon=True).start()
+cut_base = f"http://127.0.0.1:{cut_server.server_address[1]}"
+for label, kind, reason in (("Anthropic", providers.AnthropicProvider, "max_tokens"),
+                            ("Anthropic, the window full", providers.AnthropicProvider,
+                             "model_context_window_exceeded"),
+                            ("OpenAI", providers.OpenAIProvider, ""),
+                            ("Gemini", providers.GeminiProvider, "")):
+    CutShort.reason = reason
+    whole = asyncio.run(drain(kind({"api_key": "k", "base_url": base, "model": "m"}), SCHEMAS))[2]
+    short = asyncio.run(drain(kind({"api_key": "k", "base_url": cut_base, "model": "m"}), SCHEMAS))[2]
+    check(f"{label}: a cut reply is marked, a whole one is not",
+          bool(short.get("cut")) and not whole.get("cut"), f"{short} / {whole}")
+
 print("\n--- Ollama decides per model, not per provider ---")
 # Keyed by (host, model): the same model name on another machine is another
 # model, so an answer cached against one daemon must not be handed to another.
