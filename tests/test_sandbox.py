@@ -798,6 +798,11 @@ for label, text in (("no config", None), ("an empty one", ""), ("one with commen
     os.chdir(bare)
     check(f"{label} is no reason to refuse: git does without", "new file.txt" in tools.handle_git_status(),
           tools.handle_git_status())
+hollow = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-hollow-"))
+os.makedirs(os.path.join(hollow, ".git"))
+git_ops.expose([hollow])
+check("a .git that is no repository, and has no config either, is refused",
+      "not a git repository" in git_ops.refusal(hollow), git_ops.refusal(hollow))
 nowhere = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-nowhere-"))
 os.chdir(nowhere)
 git_ops._repo_root_cache.clear()
