@@ -561,6 +561,38 @@ check("with no real line at all it falls back to the plain error",
 check("and still writes nothing", read(path) == "a = 1\nb = 2\nc = 3\n")
 
 
+print("\n--- rows copied with the hash but not the number ---")
+# gemma4:e4b rewrote a 237-line file with write_file, every row as `18b|an`:
+# the prompt says anchors are stripped, and 217 of them went into the file.
+SPEC = ["an", "mi", "", "x = { 'a': 1 }", "    y"]
+rows = [f"{tools._line_hash(line)}|{line}" for line in SPEC]
+strip = lambda lines: tools._strip_hashlines("\n".join(lines), copied=True).split("\n")
+check("they lose it", strip(rows) == SPEC, str(strip(rows)))
+check("so does a row the model changed after copying it",
+      strip(rows[:-1] + [f"{tools._line_hash('    y')}|    z"]) == SPEC[:-1] + ["    z"])
+check("and fresh rows among them stay", strip(["# new"] + rows) == ["# new"] + SPEC)
+codes = ["200|OK", "404|Not Found", "500|Server Error"]
+check("a table whose first column looks like a hash is left alone", strip(codes) == codes,
+      str(strip(codes)))
+check("even beside one row that happens to hash to it",
+      strip(codes + rows[:1]) == codes + rows[:1])
+path = sample("spec.md", "old\n")
+tools.dispatch_tool("write_file", {"filepath": path, "content": "\n".join(rows) + "\n"})
+check("write_file keeps what the prompt promises", read(path) == "\n".join(SPEC) + "\n", repr(read(path)))
+
+print("\n--- adding lines ---")
+path = sample("grow.py", "a = 1\nb = 2\n")
+result = edit(path, f"2:{tools._line_hash('b = 2')}", "b = 2\nc = 3")
+check("naming the line before and sending it again with the new ones adds them",
+      result.startswith("[Success]") and read(path) == "a = 1\nb = 2\nc = 3\n", read(path))
+result = edit(path, "", "d = 4")
+check("new lines with no place named are told how to name one",
+      result.startswith("[Error]") and "To add lines" in result, result)
+from aetheris import systemprompt                 # noqa: E402
+for native in (True, False):
+    check(f"and the {'native' if native else 'text'} prompt says how to begin with",
+          "To add lines" in systemprompt.tool_rules(native))
+
 print("\n--- a missing file is a missing file, whichever form is used ---")
 absent = os.path.join(WORK, "not-here.py")
 check("by one-row anchor", edit(absent, "", "1:aaa|x").startswith("[Error]"))

@@ -193,6 +193,10 @@ own, and out to a package of its own only when someone needs it there.
 - **The phone shows a diff's colours.** `/remote` read a background as text
   colours, so an added row was green on nothing and a removed one unmarked. The
   page also has the terminal's palette now, not one of its own.
+- **Copied hashes stay out of files.** Lines a model copied from `read_file`
+  as `1fa|text`, without the number, went into the file like that. Adding
+  lines is explained in the prompt and in the error for an edit that names no
+  place.
 
 ## 1.5.0 - 2026-12-14
 

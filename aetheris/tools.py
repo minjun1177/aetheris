@@ -383,6 +383,8 @@ def handle_end_process(session_id: str) -> str:
 HASHLINE_DIGITS = 3
 
 _HASHLINE_PATTERN = re.compile(r'^\d+:[0-9a-f]{2,3}\|')
+# The same prefix with the line number lost: `1fa|print(answer)`.
+_BARE_HASH = re.compile(r'^([0-9a-f]{3})\|')
 
 def _existing_newline(filepath: str) -> str:
     """The line ending the file already uses, or "\\n" for one that is not there.
@@ -578,6 +580,21 @@ def _copied_anchor(line: str):
     return None
 
 
+def _strip_bare_hashes(lines: list) -> list:
+    """`lines` without `hhh|` prefixes, when they were copied from a listing.
+
+    `200|OK` has the same shape, so the shape proves nothing: at least two
+    rows, and half of those shaped like it, must hash to their own prefix. The
+    others then lose theirs too - those are the rows the model changed.
+    """
+    rows = [(at, m) for at, line in enumerate(lines) if (m := _BARE_HASH.match(line))]
+    proven = sum(_line_hash(lines[at][m.end():]) == m[1] for at, m in rows)
+    if proven < 2 or proven * 2 < len(rows):
+        return lines
+    prefixed = {at: m.end() for at, m in rows}
+    return [line[prefixed.get(at, 0):] for at, line in enumerate(lines)]
+
+
 def _strip_hashlines(content: str, copied: bool = False) -> str:
     """`content` without the `N:hhh|` prefixes a listing put on its rows.
 
@@ -599,8 +616,8 @@ def _strip_hashlines(content: str, copied: bool = False) -> str:
     if ratio < 0.8:
         if not copied:
             return content
-        return "\n".join(line[m.end():] if (m := _copied_anchor(line)) else line
-                         for line in lines)
+        return "\n".join(_strip_bare_hashes(
+            [line[m.end():] if (m := _copied_anchor(line)) else line for line in lines]))
 
     stripped = []
     for line in lines:
@@ -936,7 +953,9 @@ def _no_old_content(filepath: str, file_content: str, new_content: str) -> str:
     return ("[Error] old_content was empty, so nothing was named to replace. "
             "Either put the hashline anchors of the lines in old_content "
             "(e.g. 50:1fa), or put the anchor in front of each new line "
-            "(50:1fa|<the new line>) and leave old_content out.")
+            "(50:1fa|<the new line>) and leave old_content out. To add lines, "
+            "put the anchor of the line before them in old_content, and send "
+            "that line again in new_content, followed by the new ones.")
 
 
 def _quoted_wrong(file_content: str, old_content: str) -> str:

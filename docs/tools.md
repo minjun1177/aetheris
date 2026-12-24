@@ -100,7 +100,13 @@ text.
 | `50:1fa` / `51:9c0` / `52:aa4`, one per line | Replace that run of lines |
 | `50:1fa-53:9c0` | Replace the span, both ends checked |
 
-An empty `new_content` there deletes the lines outright.
+An empty `new_content` there deletes the lines outright. **To add lines**, name
+the one just before them, and send it again in `new_content` with the new ones
+after it.
+
+A file written whole with `write_file` loses any prefix copied into it, also
+one that lost its number on the way (`1fa|print(answer)`) - when the rows hash
+to it, so a table that starts with `200|OK` stays as it is.
 
 **The hash is what makes it safe rather than merely convenient.** A line number
 on its own would happily point at whatever has since moved into that position. So

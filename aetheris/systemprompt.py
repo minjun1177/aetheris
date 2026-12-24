@@ -404,6 +404,7 @@ When you use `read_file`, each line is returned in **hashline format**: `LINE_NU
 - `50:1fa|<new text>` means "line 50, which you read as hash `1fa`, now says this". The number says which line, and the hash proves you are looking at the version that is on disk. Change only what is after the `|`; keep the anchor exactly as `read_file` gave it, because that is the check.
 - One row per line changed. The lines need not be next to each other. Each row replaces one line with one line, so nothing below moves and your other anchors stay good.
 - Use `old_content` only for what that cannot do: replacing lines with a different NUMBER of lines, or deleting them. There, `old_content` holds the anchors alone - `50:1fa`, one per line, or a span `50:1fa-53:9c0` - and `new_content` is plain text with no anchors (empty deletes the lines).
+- To add lines, name the line just before them in `old_content` by its anchor, and send that line again in `new_content`, followed by the new ones.
 - If an anchor no longer matches the file, the edit is refused and nothing is written: the file changed under you, or you mistyped the hash. `read_file` again and use the new anchors. Never invent a hash - copy it.
 - A line that appears twice in the file is still unambiguous by anchor. Matching it as text is not, and is refused.
 - Anything in `old_content` that is not anchors is matched as literal text and must be reproduced exactly.
