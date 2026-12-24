@@ -1284,7 +1284,7 @@ function atBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight
 // browser - everything else was taken out before it was sent - and the text
 // itself only ever goes in as textContent, so nothing here can be markup.
 const BASIC = ["#1c1c1c", "__ERR__", "__OK__", "__WARN__", "__INFO__", "__PURPLE__",
-               "__CODE__", "#e8e4dc"];
+               "#56b6c2", "#e8e4dc"];
 
 // Colour outlives a line on a terminal: the banner opens with one escape and
 // closes four lines later, and every line between them is painted by a state
@@ -1518,7 +1518,7 @@ poll();
 </script></body></html>
 """
 # The palette and the star are the terminal's own, written down once.
-for _name in ("ACCENT", "OK", "WARN", "ERR", "INFO", "GRAY", "PURPLE", "CODE"):
+for _name in ("ACCENT", "OK", "WARN", "ERR", "INFO", "GRAY", "PURPLE"):
     _rgb = getattr(config.S, _name).removeprefix("\033[38;2;").rstrip("m").split(";")
     PAGE = PAGE.replace(f"__{_name}__", "#%02x%02x%02x" % tuple(map(int, _rgb)))
 PAGE = PAGE.replace("__FRAMES__", json.dumps(toolspin.THINKING))

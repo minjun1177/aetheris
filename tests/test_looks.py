@@ -274,6 +274,10 @@ frames = re.search(r"const FRAMES = (\[.*?\]);", remote.PAGE)
 check("its star is the terminal's", frames is not None and json.loads(frames.group(1))
       == list(getattr(toolspin, "THINKING", ())))
 
+cyan = json.loads(re.search(r"const BASIC = (\[.*?\]);", remote.PAGE, re.DOTALL).group(1))[6]
+check("a command's cyan is still cyan there",
+      int(cyan[1:3], 16) < min(int(cyan[3:5], 16), int(cyan[5:7], 16)), cyan)
+
 node = shutil.which("node")
 if node is None:
     print("  [skip] no node to run the page's script with")

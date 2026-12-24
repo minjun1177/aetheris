@@ -722,7 +722,7 @@ class S:
     WHITE     = "\033[39m"      # the terminal's own text colour: read on any background
     MUTED     = "\033[38;2;102;92;84m"
     PURPLE    = "\033[38;2;211;134;155m"
-    CODE      = "\033[38;2;108;181;208m"     # code and list marks in an answer
+    CODE      = "\033[38;2;217;160;139m"     # code and list marks in an answer
 
     # A diff's rows: a line removed or added gets a background across the
     # whole row; its number, its sign and the words that changed inside it a
@@ -737,7 +737,7 @@ class S:
 
 def use_light_background() -> None:
     """The colours made for a dark terminal, made for a light one."""
-    S.CODE     = "\033[38;2;27;119;148m"
+    S.CODE     = "\033[38;2;156;87;69m"
     S.DEL_BG   = "\033[22;48;2;251;223;226;38;2;30;30;30m"
     S.ADD_BG   = "\033[22;48;2;220;245;225;38;2;30;30;30m"
     S.DEL_WORD = "\033[1;48;2;243;166;177;38;2;0;0;0m"
