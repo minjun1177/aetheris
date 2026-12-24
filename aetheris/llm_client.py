@@ -1067,6 +1067,7 @@ class CallGuard:
 
     def __init__(self):
         self.seen: dict = {}
+        self.failed: dict = {}          # (tool, reason) -> times, for `same_failure`
         self.refusals = 0
         self.nudged = False
 
@@ -1098,6 +1099,8 @@ class CallGuard:
             # Every *other* count starts again; this one does not, or the same
             # write sent four times would reset itself each time.
             self.seen = {key: self.seen[key]} if key in self.seen else {}
+            self.failed = {}
+        result = self.same_failure(name, arguments, result)
         if key is None:
             return result
         self.seen[key] = self.seen.get(key, 0) + 1
@@ -1107,6 +1110,30 @@ class CallGuard:
                     f"between. Another identical call will be refused - change the "
                     f"arguments or the approach.")
         return result
+
+    def same_failure(self, name: str, arguments: dict, result):
+        """An edit's error, and from the second time for one reason, that it is.
+
+        `screen` compares arguments, and a stuck model varies them: gemma4:e4b
+        sent seven different multi_edits with the same line missing. Only the
+        edits - five greps that find nothing fail alike and are no loop.
+        """
+        if (name not in ("edit_file", "multi_edit", "write_file")
+                or not isinstance(result, str)
+                or not result.startswith(config.TOOL_ERROR_PREFIX)):
+            return result
+        reason = _tools.failure_reason(name, arguments, result)
+        times = self.failed[name, reason] = self.failed.get((name, reason), 0) + 1
+        if times < 2:
+            return result
+        instead = ("Make one small edit_file instead: old_content holds one anchor from "
+                   "read_file (e.g. 50:1fa), new_content the lines to put there.")
+        if times <= MAX_SAME_CALL:
+            return (f"{result}\n\n[System] {name} has now failed {times} times in this request "
+                    f"for this same reason, with nothing written in between. Another call of "
+                    f"the same shape will fail the same way. {instead}")
+        return (f"{REFUSAL_PREFIX} {name} failed for the same reason a {times}th time: {reason}\n"
+                f"Stop sending it this way. {instead} Or tell the user what is blocking you.")
 
     def after(self, result) -> str:
         """"" to carry on, "nudge" to tell the model to stop, "stop" to end the turn."""
@@ -1446,8 +1473,9 @@ async def chat_turn(messages: list[dict]) -> str:
             unread = arguments.get(NATIVE_ERROR)
             tool_result = None if index in ahead or unread else guard.screen(function_name, arguments)
             if unread:
-                tool_result = (f"[Error] Your call to '{function_name}' could not be read: {unread}. "
-                               "Nothing was run. Make the call again.")
+                tool_result = guard.same_failure(function_name, {}, (
+                    f"[Error] Your call to '{function_name}' could not be read: {unread}. "
+                    "Nothing was run. Make the call again."))
             elif index in ahead:
                 # Already run, beside the reply's other sub-agents.
                 tool_result = guard.note(function_name, arguments, ahead[index])

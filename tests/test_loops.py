@@ -103,6 +103,40 @@ verdicts = [guard.after(r) for r in ("[System] no", "[Success] ok", "[System] no
 check("and a call that went through breaks the run", "nudge" not in verdicts, str(verdicts))
 
 
+print("\n--- an edit that fails the same way with other arguments each time ---")
+# gemma4:e4b sent seven multi_edits without a SEARCH line, no two alike, and
+# got the same error seven times.
+
+
+def failed_edit(guard, number, why="no <<<<<<< SEARCH blocks were found", name="multi_edit"):
+    arguments = {"edits": f"a.py\n{number}:abc|x"}
+    said = tools._name_the_failure(name, arguments, f"[Error] Nothing was written: {why}")
+    return guard.note(name, arguments, said)
+
+
+guard = llm_client.CallGuard()
+said = [failed_edit(guard, n) for n in range(1, 5)]
+check("the first failure is only the error", "[System]" not in said[0], said[0])
+check("the second says it is the same one, and what to send instead",
+      "2 times" in said[1] and "edit_file" in said[1], said[1])
+check("the fourth counts as a refusal, so the turn can end",
+      not said[2].startswith(config.TOOL_REFUSAL_PREFIX)
+      and said[3].startswith(config.TOOL_REFUSAL_PREFIX) and "SEARCH" in said[3], said[3][:200])
+guard = llm_client.CallGuard()
+said = [failed_edit(guard, 1), failed_edit(guard, 2, "the last block is not closed")]
+check("another error is another problem", "[System]" not in said[1], said[1])
+guard = llm_client.CallGuard()
+failed_edit(guard, 1)
+guard.note("write_file", {"filepath": "/x/a.py", "content": "y"}, "[Success] File written: /x/a.py")
+check("a write in between starts the count again", "[System]" not in failed_edit(guard, 2))
+guard = llm_client.CallGuard()
+said = [guard.note("run_cmd", {"command": f"grep {word} a.py"},
+                   tools._name_the_failure("run_cmd", {"command": f"grep {word} a.py"},
+                                           "[Error] Command failed (exit code 1)."))
+        for word in ("one", "two", "three", "four", "five")]
+check("commands that each find nothing are looking, not looping",
+      not any("[System]" in s for s in said), said[-1])
+
 print("\n--- a turn that reads the same file over and over ---")
 work = tempfile.mkdtemp(prefix="loops-")
 target = os.path.join(work, "a.txt").replace("\\", "/")

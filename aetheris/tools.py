@@ -3974,6 +3974,13 @@ def _name_the_failure(function_name: str, arguments: dict, result):
     return f"{_ERROR_PREFIX} {_describe_call(function_name, arguments)}: {said}"
 
 
+def failure_reason(function_name: str, arguments: dict, result: str) -> str:
+    """What a failed call said, without the call `_name_the_failure` put before it."""
+    call = _describe_call(function_name, _settle_paths(
+        function_name, _arguments_read(function_name, arguments)))
+    return result.removeprefix(f"{_ERROR_PREFIX} {call}: ").removeprefix(_ERROR_PREFIX).strip()
+
+
 def _names_the_key_file(arguments: dict) -> str:
     """The argument that resolves to `providers.json` or the MCP token file, or "".
 

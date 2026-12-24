@@ -207,6 +207,9 @@ own, and out to a package of its own only when someone needs it there.
   as `1fa|text`, without the number, went into the file like that. Adding
   lines is explained in the prompt and in the error for an edit that names no
   place.
+- **An edit that keeps failing the same way is told so**, whatever its
+  arguments: from the second time with what to send instead, and from the
+  fourth it counts towards ending the turn.
 
 ## 1.5.0 - 2026-12-14
 
