@@ -1,11 +1,13 @@
 import argparse
 import asyncio
+import atexit
 import concurrent.futures
 import contextlib
 import io
 import json
 import signal
 import stat
+import subprocess
 import sys
 import os
 import re
@@ -2324,7 +2326,7 @@ def _ring_if_long(seconds: float, out=None) -> bool:
 # Commands the link does not get to run. One entry, and the reasoning is the
 # whole of it: everything else the remote can type it can also undo from there,
 # and this is the one that takes away the thing it would need to.
-_NOT_FROM_THE_REMOTE = ("/exit", "/quit")
+_NOT_FROM_THE_REMOTE = ("/exit", "/quit", "/restart")
 
 
 def _refused_from_remote(cmd: str) -> bool:
@@ -4317,6 +4319,38 @@ async def _cmd_update(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+_restart = None                 # the session `cli` starts again in: "" for a new one
+
+
+def _lost_by_restart(messages: list) -> list:
+    """What `/restart` would end and not bring back, in words."""
+    counted = [(len(background.running()), "running job"),
+               (len(shell_session.active()), "open shell"),
+               (len(scheduler.tasks()), "loop or scheduled prompt")]
+    lost = [f"{count} {what}{'s' if count > 1 else ''}" for count, what in counted if count]
+    if len(messages) > 1 and not config.SAVE_CHAT_HISTORY:
+        lost.append("this conversation, which is not being saved")
+    return lost
+
+
+async def _cmd_restart(chat, user_input: str, cmd: str):
+    """Leave, and have `cli` start the program again in this conversation."""
+    global _restart
+    lost = _lost_by_restart(chat.messages)
+    if lost:
+        answer = connect._ask(f"  {S.WARN}This ends {', '.join(lost)}.{S.R} "
+                              f"{S.INFO}Restart anyway? (y/N) ›{S.R} ")
+        if (answer or "").strip().lower() not in ("y", "yes"):
+            print(f"  {S.GRAY}Not restarted.{S.R}\n")
+            return _HANDLED
+    if len(chat.messages) > 1:
+        chat.session_id = save_session(chat.messages, chat.session_id)
+    _restart = chat.session_id or ""
+    _shut_down()
+    print(f"\n  {S.GRAY}Restarting...{S.R}\n")
+    return _LEAVE
+
+
 async def _cmd_context(chat, user_input: str, cmd: str):
     _context(user_input[len("/context"):])
     return _HANDLED
@@ -5428,7 +5462,7 @@ def _stop_tasks(which: str) -> None:
 
 def _schedulable(prompt: str) -> bool:
     first = prompt.split()[0].lower() if prompt.split() else ""
-    if first in ("/loop", "/schedule", "/exit", "/quit"):
+    if first in ("/loop", "/schedule", "/exit", "/quit", "/restart"):
         print(f"  {S.ERR}✗ {first} cannot be what a task sends.{S.R}\n")
         return False
     return True
@@ -5507,6 +5541,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/title" or cmd.startswith("/title "), _cmd_title),
     (lambda cmd: cmd == "/fork" or cmd.startswith("/fork "), _cmd_fork),
     (lambda cmd: cmd == "/update", _cmd_update),
+    (lambda cmd: cmd == "/restart", _cmd_restart),
     (lambda cmd: cmd == "/context" or cmd.startswith("/context "), _cmd_context),
     (lambda cmd: cmd == "/effort" or cmd.startswith("/effort "), _cmd_effort),
     (lambda cmd: cmd == "/copy" or cmd.startswith("/copy "), _cmd_copy),
@@ -6449,6 +6484,53 @@ def _session_to_resume(args: argparse.Namespace) -> str:
     return matches[0][0]
 
 
+def _command_again(args: argparse.Namespace, session_id: str) -> list:
+    """The command line that starts this program again, in that session.
+
+    How Python was started is kept as it was - the script, or `-m` - and the
+    options are written anew from what they were read as.
+    """
+    python = sys.orig_argv[1:len(sys.orig_argv) - len(sys.argv[1:])]
+    command = [sys.executable, *python]
+    if args.allowed:
+        command += ["--allowedTools", *args.allowed]
+    if args.disallowed:
+        command += ["--disallowedTools", *args.disallowed]
+    if args.append_prompt:
+        command.append(f"--append-system-prompt={args.append_prompt}")
+    if session_id:
+        command.append(f"--resume={session_id}")
+    return command
+
+
+def _start_again(command: list, session_id: str) -> None:
+    """Run `command` in this program's place. Returns only when it cannot start."""
+    try:
+        # Taking the process over skips what is to run at exit: the commands,
+        # servers and sandbox labels of this session are ended there.
+        atexit._run_exitfuncs()
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):
+            pass
+    try:
+        if os.name != "nt":
+            os.execv(command[0], command)
+        # Windows has no such thing: its `execv` starts another process and
+        # ends this one, and the shell takes the terminal back under both.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)        # Ctrl+C is the new one's
+        status = subprocess.call(command)
+    except OSError as error:
+        print(f"  {S.ERR}✗ Could not start again: {error}{S.R}")
+        print(f"  {S.GRAY}aetheris{f' --resume {session_id}' if session_id else ''} "
+              f"picks it up.{S.R}\n")
+        return
+    raise SystemExit(status)
+
+
 def cli() -> None:
     """The `aetheris` command, and what `python -m aetheris` runs.
 
@@ -6481,6 +6563,9 @@ def cli() -> None:
         print(f"\n\n  {S.GRAY}Goodbye!{S.R}\n")
     except Exception as e:
         print(f"\n  {S.ERR}✗ Unexpected error: {e}{S.R}")
+        return
+    if _restart is not None:
+        _start_again(_command_again(args, _restart), _restart)
 
 
 if __name__ == "__main__":

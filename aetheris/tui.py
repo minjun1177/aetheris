@@ -210,6 +210,8 @@ COMMANDS = (
                "cumulative total, and what every request pays before the "
                "conversation is even counted"),
     ("/exit", "Leave the chat. /quit does the same"),
+    ("/restart", "Start Aetheris again in this conversation - after /update, or an edit to "
+                 "sidebar.json"),
     ("/update", "Whether a newer Aetheris is out, and install it if you say so"),
     ("/doctor", "Check the install, the provider, the config files and the tools "
                 "this needs, and say how to fix what is wrong"),

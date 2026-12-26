@@ -392,4 +392,4 @@ def run(ask, windows: bool = os.name == "nt", scripts_dir: str = "") -> None:
         print()
         return
     print(f"  {S.OK}✓ Installed {found}. It takes effect the next time Aetheris "
-          f"starts - this session goes on as {__version__}.{S.R}\n")
+          f"starts - this session goes on as {__version__}. /restart does that now.{S.R}\n")

@@ -227,7 +227,7 @@ All but `context` show only while they have something to list. Where the
 terminal is too short for everything, the last ones are cut first.
 
 The `SIDEBAR` settings are saved in `~/.aetheris/sidebar.json`. To edit them by
-hand, make or open that file; it is read at the next start:
+hand, make or open that file; it is read at the next start, or at `/restart`:
 
 ```json
 {

@@ -162,7 +162,7 @@ try:
     check("from the harness's home, where no project's pip.py can stand in for pip",
           where == [paths.home()], str(where))
     check("and says it takes effect on the next start",
-          "Installed 99.0.0" in said and "next time" in said, said)
+          "Installed 99.0.0" in said and "next time" in said and "/restart" in said, said)
     subprocess.run = lambda command, **k: Finished(1, "ERROR: no permission\n")
     said = said_by(update.run, lambda question: "y")
     check("a failure is reported with what it said", "failed (exit 1)" in said

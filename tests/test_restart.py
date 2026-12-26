@@ -1,0 +1,155 @@
+"""`/restart`: the same program again, in the same conversation.
+
+What is checked: the new command line keeps the options of the old one and
+swaps `-c` or `--resume` for the session at hand; what would be lost is asked
+about first; it is not taken from the phone or from a loop; and what was to
+run at exit has run by the time the new program starts, which gets this one's
+place and whose exit code comes back.
+"""
+import asyncio
+import atexit
+import builtins
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+tempfile.tempdir = tempfile.mkdtemp(prefix="restart-run-")  # every temp path below lands here
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="restart-home-")
+
+from aetheris import app, background, config, connect, remote, scheduler, session   # noqa: E402
+
+failures = []
+
+
+def check(label, ok, extra=""):
+    if not ok:
+        failures.append(label)
+    print(f"  [{'ok  ' if ok else 'FAIL'}] {label}{f'  {extra}' if extra else ''}")
+
+
+def said_by(function, *args):
+    lines, original = [], builtins.print
+    builtins.print = lambda *a, **k: lines.append(" ".join(str(x) for x in a))
+    try:
+        result = function(*args)
+    finally:
+        builtins.print = original
+    return "\n".join(lines), result
+
+
+print("--- the command line that starts it again ---")
+real = sys.argv, sys.orig_argv
+
+
+def again(typed, session_id, before=("/x/bin/aetheris",)):
+    """(the new command line, the options in it) when this one was `typed`."""
+    sys.argv, sys.orig_argv = [before[-1], *typed], ["python", *before, *typed]
+    try:
+        command = app._command_again(app._parse_args(typed), session_id)
+    finally:
+        sys.argv, sys.orig_argv = real
+    return command, app._parse_args(command[1 + len(before):])
+
+
+command, args = again([], "")
+check("nothing typed and nothing said yet: a fresh start",
+      command == [sys.executable, "/x/bin/aetheris"], str(command))
+command, args = again(["-c"], "fix-the-bug")
+check("-c becomes this session", args.resume == "fix-the-bug" and not args.continue_here, str(command))
+command, args = again(["--resume", "old one"], "new one")
+check("and so does --resume", args.resume == "new one" and "old one" not in command, str(command))
+command, args = again(["--allowedTools", "Bash(git log *)", "Read", "--disallowedTools", "Edit",
+                       "--append-system-prompt", "-be brief"], "s")
+check("the options for the run are kept",
+      args.allowed == ["Bash(git log *)", "Read"] and args.disallowed == ["Edit"]
+      and args.append_prompt == "-be brief" and args.resume == "s", str(command))
+command, _ = again(["-c"], "s", before=("-I", "-m", "aetheris"))
+check("Python's own options too", command[:4] == [sys.executable, "-I", "-m", "aetheris"], str(command))
+# A flag added later that holds for an interactive run has to be passed on too.
+known = {"help", "version", "resume", "continue_here", "prompt", "json_out", "output_format",
+         "auto_allow", "verbose", "model", "max_turns", "allowed", "disallowed", "append_prompt"}
+check("and there is no option this does not know of",
+      set(vars(app._parse_args([]))) <= known, str(set(vars(app._parse_args([]))) - known))
+
+print("\n--- the command ---")
+left, asked, answers = [], [], []
+app._shut_down = lambda: left.append(True)
+real_ask, connect._ask = connect._ask, lambda prompt, *a, **k: asked.append(prompt) or answers.pop(0)
+TALK = [{"role": "system", "content": "x"}, {"role": "user", "content": "hello"}]
+
+
+def restart(messages, session_id=None):
+    left.clear()
+    asked.clear()
+    app._restart = None
+    chat = app._Chat(messages, session_id, [])
+    _, outcome = said_by(asyncio.run, app._cmd_restart(chat, "/restart", "/restart"))
+    return outcome
+
+
+check("it is in the table", any(wanted("/restart") for wanted, _ in app._COMMANDS))
+outcome = restart(TALK)
+check("it saves the conversation and leaves as /exit does",
+      outcome is app._LEAVE and left and not asked
+      and [found[0] for found in session.list_sessions()] == [app._restart], str(app._restart))
+check("with nothing said there is nothing to save or resume",
+      restart(TALK[:1]) is app._LEAVE and app._restart == "" and len(session.list_sessions()) == 1)
+
+scheduler.add_loop(600, "check the CI")
+answers[:] = ["n"]
+check("a loop would be lost, so it asks, and no stays",
+      restart(TALK) is app._HANDLED and not left and app._restart is None and "1 " in asked[0], str(asked))
+answers[:] = ["y"]
+check("and yes goes", restart(TALK) is app._LEAVE and left)
+scheduler.clear()
+background._jobs["b1"] = types.SimpleNamespace(id="b1", running=True)
+answers[:] = [""]
+check("a running job too; Enter alone is no", restart(TALK) is app._HANDLED and "job" in asked[0], str(asked))
+background._jobs.clear()
+config.SAVE_CHAT_HISTORY = False
+answers[:] = ["n"]
+check("and a conversation that is not being saved",
+      restart(TALK) is app._HANDLED and "conversation" in asked[0], str(asked))
+check("unless there is none", restart(TALK[:1]) is app._LEAVE and not asked)
+config.SAVE_CHAT_HISTORY = True
+connect._ask = real_ask
+
+real_driven, remote.driven = remote.driven, lambda: True
+check("the phone cannot, as it cannot /exit", said_by(app._refused_from_remote, "/restart")[1])
+remote.driven = real_driven
+check("nor can a loop", said_by(app._schedulable, "/restart")[1] is False)
+
+print("\n--- the new program in place of this one ---")
+script = os.path.join(tempfile.gettempdir(), "again.py")
+with open(script, "w", encoding="utf-8") as handle:
+    handle.write(f"""import atexit, os, sys
+sys.path.insert(0, {ROOT!r})
+if sys.argv[1:] == ["second"]:
+    print("second", os.getpid(), flush=True)
+    sys.exit(7)
+from aetheris import app
+atexit.register(print, "cleaned up", flush=True)
+print("first", os.getpid(), flush=True)
+app._start_again([sys.executable, sys.argv[0], *sys.argv[1:], "second"], "")
+""")
+done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=60)
+rows = [row.split() for row in done.stdout.splitlines()]
+check("what runs at exit runs first, and once",
+      [row[0] for row in rows] == ["first", "cleaned", "second"], done.stdout + done.stderr)
+check("its exit code is the one that comes back", done.returncode == 7, str(done.returncode))
+if os.name != "nt":
+    check("it is the same process", len(rows) == 3 and rows[0][1] == rows[2][1], str(rows))
+    said, _ = said_by(app._start_again, [os.path.join(tempfile.gettempdir(), "gone")], "my-session")
+    check("one that cannot be started says how to come back", "--resume my-session" in said, said)
+
+print()
+if failures:
+    print(f"FAILED: {len(failures)}")
+    sys.exit(1)
+print("all passed")
