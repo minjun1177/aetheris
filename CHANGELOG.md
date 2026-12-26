@@ -34,6 +34,13 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Choose what the sidebar shows, and in which order.** `/set SIDEBAR_SECTIONS
+  todo,mcp,context` draws those three from the top and turns the others off;
+  the names are `context`, `todo`, `agents`, `jobs`, `mcp` and `files`. On a
+  short terminal the last ones are cut first, so the order also decides what
+  stays. The `SIDEBAR` settings are now saved in `~/.aetheris/sidebar.json`, a
+  file short enough to edit by hand. Values already in `settings.json` still
+  count, and move over when `/set` changes them.
 - **Plugin marketplaces and Claude's plugin directory.** `/plugin marketplace
   add` takes a Claude Code marketplace - `owner/repo`, a git URL, a
   `marketplace.json` address or a folder - and `/plugin search`, `install`,

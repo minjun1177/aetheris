@@ -370,7 +370,7 @@ finally:
 print("\n--- no tool writes the files that decide what this harness may run ---")
 from aetheris import hooks   # noqa: E402
 config.AUTO_ALLOW = True        # the case that matters: nobody is asked
-controls = [config.SETTINGS_FILE, permissions.USER_CONFIG_FILE, hooks.user_config_file(),
+controls = [config.SETTINGS_FILE, config.SIDEBAR_FILE, permissions.USER_CONFIG_FILE, hooks.user_config_file(),
             mcp_client.USER_CONFIG_FILE, trust.trust_file()]
 try:
     for path in controls:

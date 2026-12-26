@@ -13,7 +13,8 @@ session. **`/set` changes what it starts as, without editing any source.**
 /set NUM_CTX default      put it back to what config.py says
 ```
 
-What was changed is written to `~/.aetheris/settings.json` and applied over
+What was changed is written to `~/.aetheris/settings.json` - the `SIDEBAR`
+settings to [`sidebar.json`](#the-sidebar) beside it - and applied over
 `config.py` at startup. **Only the deviations are recorded**, so a default that
 improves in a later version still reaches you if you never overrode it - writing
 all sixty out would freeze this release's values the first time you changed one.
@@ -55,6 +56,7 @@ The settings worth knowing:
 | `SIDEBAR_WIDTH` | 42 | Its width in columns, 20 or more |
 | `SIDEBAR_MIN_COLUMNS` | 121 | The narrowest terminal it is shown on; below it the transcript has the full width |
 | `SIDEBAR_MIN_ROWS` | 20 | The shortest terminal it is shown on |
+| `SIDEBAR_SECTIONS` | all six | What it shows, top to bottom; one left out is off - see [The sidebar](#the-sidebar) |
 | `TURN_BELL_SECONDS` | 30 | Ring the terminal bell when a turn that took at least this long ends - not after Ctrl+C, and never into a pipe. 0 turns it off |
 | `PROVIDER_RETRIES` | 3 | Times a request refused with 429 or a 5xx, or a dropped connection, is tried again - after 1, 2 and 4 seconds, or as long as `Retry-After` asks, up to a minute. Never once a reply has started arriving. 0 turns it off |
 | `OLLAMA_KEEP_ALIVE` | `30m` | How long Ollama keeps the model loaded after a request. Its own default is five minutes, after which the next turn waits for the model to load again. `-1` keeps it loaded; empty leaves it to the server |
@@ -171,6 +173,7 @@ skills, and they win.
 | `~/.aetheris/channel/*.json` | One board per project: which harnesses are running in it, what they have said to each other, and which files each is holding |
 | `~/.aetheris/vm/session-<pid>/` | The `run_python` scratch directory - where the VM runs and anything it writes ends up; deleted when the session ends |
 | `~/.aetheris/settings.json` | The settings `/set` changed - only those, never the whole table |
+| `~/.aetheris/sidebar.json` | The same for the `SIDEBAR` settings - see [The sidebar](#the-sidebar) |
 | `./.permissions.json`, then `~/.aetheris/permissions.json` | Allow and deny rules |
 | `./.mcp.json`, then `~/.aetheris/mcp.json` | MCP server declarations |
 | `./skills/`, then `~/.aetheris/skills/` | Skills |
@@ -200,6 +203,49 @@ any more and nothing has moved them; the harness names them at startup and
 prints the one line that moves them across.
 
 ---
+
+## The sidebar
+
+What the panel shows between the title and the folder is `SIDEBAR_SECTIONS`, a
+list drawn from the top. A name left out is off:
+
+| Name | Section |
+| :--- | :--- |
+| `context` | Context use |
+| `todo` | The todo list |
+| `agents` | Sub-agents at work |
+| `jobs` | Background jobs and live shells |
+| `mcp` | MCP servers |
+| `files` | Changed files |
+
+```
+/set SIDEBAR_SECTIONS todo,mcp,context     these three, in this order
+/set SIDEBAR_SECTIONS default              all six again
+```
+
+All but `context` show only while they have something to list. Where the
+terminal is too short for everything, the last ones are cut first.
+
+The `SIDEBAR` settings are saved in `~/.aetheris/sidebar.json`. To edit them by
+hand, make or open that file; it is read at the next start:
+
+```json
+{
+  "SIDEBAR_SECTIONS": [
+    "context",
+    "todo",
+    "agents",
+    "jobs",
+    "mcp",
+    "files"
+  ],
+  "SIDEBAR_WIDTH": 42
+}
+```
+
+A name that does not exist is said at start-up, and that entry is left at its
+default. Version 1.5.0 kept these settings in `settings.json`: what is still
+there counts until `sidebar.json` says otherwise.
 
 ## Instructions files
 

@@ -63,6 +63,7 @@ check("the parts, in order, two of them secret",
                                           "history"]
       and [p.key for p in transfer.PARTS if p.secret] == ["api_keys", "mcp_tokens"])
 make("settings.json", '{"VIM_MODE": true}')
+make("sidebar.json", '{"SIDEBAR_WIDTH": 50}')
 make("skills/review/SKILL.md", "# review")
 make("mcp.json", '{"mcpServers": {}}')
 make("checkpoints/x", "not offered")
@@ -79,7 +80,8 @@ out = os.path.join(WORK, "a.zip")
 written = transfer.write(out, ["settings", "skills"])
 check("only what was chosen is in it, with a manifest",
       written == ["settings", "skills"]
-      and names(out) == {"manifest.json", "settings.json", "skills/review/SKILL.md"},
+      and names(out) == {"manifest.json", "settings.json", "sidebar.json",
+                         "skills/review/SKILL.md"},
       str(names(out)))
 if os.name != "nt":
     check("the file is owner-only", stat.S_IMODE(os.stat(out).st_mode) == 0o600,

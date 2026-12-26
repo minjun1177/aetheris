@@ -1062,12 +1062,9 @@ def _show_settings(only: str = "") -> None:
                    if name in changed else "")
             print(f"  {mark} {S.GRAY}{name:<{width}}{S.R}  "
                   f"{S.WHITE}{_fmt_setting(value)}{S.R}{was}")
-    if changed:
-        print(f"\n  {S.MUTED}{len(changed)} changed, saved in "
-              f"{config.SETTINGS_FILE}{S.R}")
-    else:
-        print(f"\n  {S.MUTED}All at their defaults. Changes are saved in "
-              f"{config.SETTINGS_FILE}{S.R}")
+    said = f"{len(changed)} changed, saved" if changed else "All at their defaults. Changes are saved"
+    print(f"\n  {S.MUTED}{said} in {config.SETTINGS_FILE} "
+          f"(the sidebar's in {os.path.basename(config.SIDEBAR_FILE)}){S.R}")
     print()
 
 

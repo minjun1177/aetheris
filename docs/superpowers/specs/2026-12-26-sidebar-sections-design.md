@@ -1,7 +1,7 @@
 # Sidebar sections: order and on/off - design
 
-Date: 2026-12-26. Status: approach settled in conversation, design awaiting
-approval. Items marked **(call)** were decided by the author, not the user.
+Date: 2026-12-26. Status: approved the same day, with one change by the user:
+the sidebar's settings are saved in a file of their own. Items marked **(call)** were decided by the author, not the user.
 
 ## Intent
 
@@ -37,12 +37,24 @@ is off.
 * A section still shows only while it has something to show, as today.
 * The title and model stay at the top, the folder and branch at the bottom.
   They are the panel's frame, not sections **(call)**.
-* A change shows within a second, without a restart, and is kept in
-  `settings.json` like any other setting.
+* A change made with `/set` shows within a second, without a restart. One made
+  in an editor counts from the next start, as in `settings.json`.
 * An unknown name is refused, and the message lists the names that exist.
   Upper case is accepted, and a name given twice counts once **(call)**.
-* In a hand-edited `settings.json` a bad list is skipped and named at
-  start-up, which is what already happens to any bad value.
+* In a hand-edited file a bad list is skipped and named at start-up, which is
+  what already happens to any bad value.
+
+## Where it is saved
+
+In `~/.aetheris/sidebar.json`, not `settings.json`: the user wants a short file
+to edit by hand. Same format, same names as `/set`.
+
+* Every `SIDEBAR` setting goes there, not only the new one, so there is one
+  file to look in **(call)**.
+* 1.5.0 saved the older ones in `settings.json`. They are still read from
+  there; `sidebar.json` wins, and `/set` moves the one it changes **(call)**.
+* Only `SIDEBAR` settings are taken from it. As with `settings.json`, the
+  model's file tools may not write it, and `/backup` carries it.
 
 ## Approaches
 
@@ -61,8 +73,10 @@ Moving the whole panel to the left was not asked for and is not planned.
 
 ## What it touches
 
-* `config.py`: the setting, and `parse_setting`, which checks a list against
-  its allowed names.
+* `config.py`: the setting, `parse_setting`, which checks a list against its
+  allowed names, and the second file for loading and saving.
+* `tools.py` and `transfer.py`: the new file beside `settings.json` in the list
+  of protected files and in `/backup`.
 * `sidebar.py`: `lines()` draws the sections the setting names. Context, todo
   and sub-agents, written inline today, become functions like the other three.
 * Tests: `test_sidebar.py` (order, a section left out, which one a short panel

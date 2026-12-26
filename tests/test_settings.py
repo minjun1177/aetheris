@@ -83,6 +83,8 @@ cases = [
     ("CMD_IDLE_TIMEOUT", "1.5", 1.5),
     ("MCP_TRUSTED_SERVERS", "github, filesystem", ["github", "filesystem"]),
     ("SEARXNG_URL", "http://localhost:8888", "http://localhost:8888"),
+    ("SIDEBAR_SECTIONS", "todo, MCP,todo", ["todo", "mcp"]),
+    ("SIDEBAR_SECTIONS", ["files", "Context"], ["files", "context"]),
 ]
 for name, raw, expected in cases:
     value, problem = config.parse_setting(name, raw)
@@ -98,6 +100,8 @@ for name, raw, why in [
     ("NUM_CTX", "1_0", "an underscore Python would read as 10"),
     ("SIDEBAR_WIDTH", "0", "a panel too narrow to draw hangs the redraw"),
     ("SIDEBAR_WIDTH", "3", "still too narrow"),
+    ("SIDEBAR_SECTIONS", "todo,mpc", "no such section"),
+    ("SIDEBAR_SECTIONS", 5, "not a list of names"),
     ("REMOTE_PORT", "99999", "not a port"),
 ]:
     value, problem = config.parse_setting(name, raw)
@@ -234,6 +238,89 @@ check("and a setting put back to its default is the only entry it removes",
       saved_file() == {"FROM_A_NEWER_VERSION": True, "NUM_CTX": 16384}, str(saved_file()))
 
 os.remove(config.SETTINGS_FILE)
+
+print("\n--- the sidebar's settings are in a short file of their own ---")
+
+
+def sidebar_file():
+    try:
+        with open(config.SIDEBAR_FILE, encoding="utf-8") as handle:
+            return json.load(handle)
+    except OSError:
+        return None
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(data if isinstance(data, str) else json.dumps(data))
+
+
+SHOW = "from aetheris import config; print(config.SIDEBAR_WIDTH, *config.SIDEBAR_SECTIONS)"
+SAID = "from aetheris import config; print(config.SETTINGS_PROBLEMS)"
+EVERY = " ".join(config.defaults()["SIDEBAR_SECTIONS"])
+
+check("where that file is is not itself a setting", "SIDEBAR_FILE" not in config.settable())
+_, message = config.parse_setting("SIDEBAR_SECTIONS", "mpc")
+check("a wrong section name is answered with the right ones",
+      "mpc" in message and all(name in message for name in EVERY.split()), message)
+
+ok, where = config.set_setting("SIDEBAR_SECTIONS", "todo,mcp")
+check("/set writes a sidebar setting to sidebar.json and says so",
+      ok and where == config.SIDEBAR_FILE and os.path.basename(where) == "sidebar.json"
+      and sidebar_file() == {"SIDEBAR_SECTIONS": ["todo", "mcp"]}, f"{where} {sidebar_file()}")
+check("and not to settings.json", saved_file() is None, str(saved_file()))
+config.set_setting("VM_TIMEOUT", "60")
+check("which keeps the others",
+      saved_file() == {"VM_TIMEOUT": 60} and "VM_TIMEOUT" not in sidebar_file(),
+      f"{saved_file()} {sidebar_file()}")
+check("it is read back in a new process", in_subprocess(SHOW) == "42 todo mcp", in_subprocess(SHOW))
+
+# 1.5.0 kept SIDEBAR_WIDTH and the rest in settings.json.
+write(config.SETTINGS_FILE, {"SIDEBAR_WIDTH": 50, "NUM_CTX": 16384})
+check("one an earlier version left in settings.json still counts",
+      in_subprocess(SHOW) == "50 todo mcp", in_subprocess(SHOW))
+write(config.SIDEBAR_FILE, {"SIDEBAR_WIDTH": 42})
+check("and sidebar.json wins over it, with the default's own value too",
+      in_subprocess(SHOW) == f"42 {EVERY}", in_subprocess(SHOW))
+config.set_setting("SIDEBAR_WIDTH", "60")
+check("changing it moves it out of settings.json, and nothing else",
+      sidebar_file() == {"SIDEBAR_WIDTH": 60} and saved_file() == {"NUM_CTX": 16384},
+      f"{sidebar_file()} {saved_file()}")
+write(config.SETTINGS_FILE, {"sidebar_width": 50})
+config.set_setting("SIDEBAR_WIDTH", "default")
+check("so 'default' does not bring the old value back",
+      in_subprocess(SHOW) == f"42 {EVERY}", in_subprocess(SHOW))
+
+write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["todo", "mpc"], "SIDEBAR_WIDTH": 44})
+check("a wrong name typed in an editor costs that entry only, and is said",
+      in_subprocess(SHOW) == f"44 {EVERY}" and "mpc" in in_subprocess(SAID), in_subprocess(SAID))
+write(config.SIDEBAR_FILE, {"AUTO_ALLOW": True})
+check("nothing but the sidebar can be set from there",
+      in_subprocess("from aetheris import config; print(config.AUTO_ALLOW)") == "False"
+      and "AUTO_ALLOW" in in_subprocess(SAID), in_subprocess(SAID))
+
+config.set_setting("SIDEBAR_SECTIONS", "default")     # or this process would save it again
+write(config.SETTINGS_FILE, {"VM_TIMEOUT": 45})
+write(config.SIDEBAR_FILE, '{"SIDEBAR_WIDTH": 44,}')
+check("a comma too many leaves the sidebar at its defaults and the rest alone",
+      in_subprocess(SHOW) == f"42 {EVERY}" and "cannot be read" in in_subprocess(SAID)
+      and in_subprocess("from aetheris import config; print(config.VM_TIMEOUT)") == "45",
+      in_subprocess(SAID))
+config.set_setting("SIDEBAR_WIDTH", "46")
+kept = config.SIDEBAR_FILE + ".unreadable"
+check("and /set keeps that file beside the new one",
+      sidebar_file() == {"SIDEBAR_WIDTH": 46} and os.path.exists(kept), str(sidebar_file()))
+write(config.SETTINGS_FILE, "{ this is not json")
+config.set_setting("SIDEBAR_WIDTH", "47")
+with open(config.SETTINGS_FILE, encoding="utf-8") as handle:
+    check("a settings.json that does not parse is not touched for the sidebar's sake",
+          handle.read() == "{ this is not json" and sidebar_file() == {"SIDEBAR_WIDTH": 47})
+
+config.set_setting("SIDEBAR_WIDTH", "default")
+os.remove(config.SETTINGS_FILE)
+config.set_setting("VM_TIMEOUT", "default")
+for path in (config.SETTINGS_FILE, config.SIDEBAR_FILE, kept):
+    os.remove(path)
 
 # ---------------------------------------------------------------------------
 print("\n--- an API key can be taken back out ---")

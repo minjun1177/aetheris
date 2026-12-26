@@ -132,7 +132,7 @@ spelling the model happened to use. Deny is for the mistakes you expect, not for
 an adversary.
 
 **No rule reaches the harness's own controls.** The files in `~/.aetheris/` that
-decide what may run - `settings.json`, `permissions.json`, `hooks.json`,
+decide what may run - `settings.json`, `sidebar.json`, `permissions.json`, `hooks.json`,
 `mcp.json`, `trusted-configs.json` (and `providers.json`, which holds the keys) -
 are refused to every file tool, and so are the ones that run commands here without
 a question: `~/.claude/settings.json`, everything in a trusted plugin's folder,

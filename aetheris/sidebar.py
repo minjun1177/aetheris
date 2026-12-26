@@ -124,7 +124,55 @@ def _ago(seconds: float) -> str:
     return f"{seconds}s" if seconds < 60 else f"{seconds // 60}m{seconds % 60:02d}s"
 
 
-def _mcp_rows() -> list:
+def _context_rows(state: dict, width: int) -> list:
+    rows = [(S.INFO, "Context")]
+    attacca = _attacca_usage()
+    used, window = int(state.get("used_tokens") or 0), int(state.get("window") or 0)
+    if attacca is not None:
+        # Attacca counts the session itself; what is held here is not it.
+        if not attacca:
+            rows.append((S.MUTED, "after the first turn"))
+        if attacca.get("context_tokens") is not None:
+            rows.append((S.GRAY, f"{_tokens(attacca['context_tokens'])} tokens in context"))
+        if attacca.get("credits_used"):
+            rows.append((S.GRAY, f"credits used {attacca['credits_used']}"))
+    elif window:
+        share = min(1.0, used / window)
+        bar = width - 6
+        filled = round(share * bar)
+        rows.append((S.WARN if share > 0.8 else S.GRAY,
+                     "█" * filled + "░" * (bar - filled) + f" {share:4.0%}"))
+        rows.append((S.MUTED, f"{_tokens(used)} / {_tokens(window)} tokens"))
+    else:
+        rows.append((S.MUTED, f"{_tokens(used)} tokens"))
+    return rows + [("", "")]
+
+
+def _todo_rows(*_) -> list:
+    items = list(config.TODOS)
+    if not items:
+        return []
+    left = sum(1 for item in items if not item.get("done"))
+    rows = [(S.INFO, f"Todo  {len(items) - left}/{len(items)}")]
+    for item in items:
+        done = item.get("done")
+        rows.append((S.MUTED if done else S.WHITE,
+                     f"{'✓' if done else '○'} {item.get('text', '')}"))
+    return rows + [("", "")]
+
+
+def _agent_rows(*_) -> list:
+    if not RUNNING:
+        return []
+    rows = [(S.PURPLE, f"Sub-agents  {len(RUNNING)}")]
+    now = time.monotonic()
+    for agent in list(RUNNING):
+        rows.append((S.GRAY, f"● {agent['model']}  {int(now - agent['since'])}s"))
+        rows.append((S.MUTED, f"  {agent['task']}"))
+    return rows + [("", "")]
+
+
+def _mcp_rows(*_) -> list:
     """The MCP servers known so far, and how each is doing; none until loaded."""
     mcp = sys.modules.get("aetheris.mcp_client")     # never loaded just for this
     if mcp is None or not config.MCP_ENABLED:
@@ -149,7 +197,7 @@ def _mcp_rows() -> list:
     return rows + [("", "")]
 
 
-def _job_rows() -> list:
+def _job_rows(*_) -> list:
     """Background jobs and live interactive commands, while they run."""
     rows = []
     background = sys.modules.get("aetheris.background")
@@ -167,7 +215,7 @@ def _job_rows() -> list:
     return rows
 
 
-def _changed_rows() -> list:
+def _changed_rows(*_) -> list:
     if not CHANGED:
         return []
     rows = [(S.INFO, f"Changed files  {len(CHANGED)}")]
@@ -175,6 +223,12 @@ def _changed_rows() -> list:
     if len(CHANGED) > CHANGED_SHOWN:
         rows.append((S.MUTED, f"+{len(CHANGED) - CHANGED_SHOWN} more"))
     return rows + [("", "")]
+
+
+# The sections by the name `config.SIDEBAR_SECTIONS` has for each. Each is given
+# the session's state and the width, and returns no rows while it has nothing.
+SECTIONS = {"context": _context_rows, "todo": _todo_rows, "agents": _agent_rows,
+            "jobs": _job_rows, "mcp": _mcp_rows, "files": _changed_rows}
 
 
 _branch_cache = {"at": 0.0, "cwd": "", "branch": ""}
@@ -242,50 +296,9 @@ def lines(height: int, width: int) -> list:
         rows.append((S.MUTED, f"{model} · {state.get('mode', '')}".rstrip(" ·")))
     rows.append(("", ""))
 
-    rows.append((S.INFO, "Context"))
-    attacca = _attacca_usage()
-    used, window = int(state.get("used_tokens") or 0), int(state.get("window") or 0)
-    if attacca is not None:
-        # Attacca counts the session itself; what is held here is not it.
-        if not attacca:
-            rows.append((S.MUTED, "after the first turn"))
-        if attacca.get("context_tokens") is not None:
-            rows.append((S.GRAY, f"{_tokens(attacca['context_tokens'])} tokens in context"))
-        if attacca.get("credits_used"):
-            rows.append((S.GRAY, f"credits used {attacca['credits_used']}"))
-    elif window:
-        share = min(1.0, used / window)
-        bar = width - 6
-        filled = round(share * bar)
-        rows.append((S.WARN if share > 0.8 else S.GRAY,
-                     "█" * filled + "░" * (bar - filled) + f" {share:4.0%}"))
-        rows.append((S.MUTED, f"{_tokens(used)} / {_tokens(window)} tokens"))
-    else:
-        rows.append((S.MUTED, f"{_tokens(used)} tokens"))
-    rows.append(("", ""))
-
-    # Todo and sub-agents come and go: a section only while it has something.
-    items = list(config.TODOS)
-    if items:
-        left = sum(1 for item in items if not item.get("done"))
-        rows.append((S.INFO, f"Todo  {len(items) - left}/{len(items)}"))
-        for item in items:
-            done = item.get("done")
-            rows.append((S.MUTED if done else S.WHITE,
-                         f"{'✓' if done else '○'} {item.get('text', '')}"))
-        rows.append(("", ""))
-
-    if RUNNING:
-        rows.append((S.PURPLE, f"Sub-agents  {len(RUNNING)}"))
-        now = time.monotonic()
-        for agent in list(RUNNING):
-            rows.append((S.GRAY, f"● {agent['model']}  {int(now - agent['since'])}s"))
-            rows.append((S.MUTED, f"  {agent['task']}"))
-        rows.append(("", ""))
-
-    for section in (_job_rows, _mcp_rows, _changed_rows):
+    for name in config.SIDEBAR_SECTIONS:
         try:
-            rows += section()
+            rows += SECTIONS[name](state, width)
         except Exception:
             pass                  # a section that cannot be read is left out
 

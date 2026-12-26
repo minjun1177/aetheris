@@ -136,7 +136,7 @@ aetheris -p "fix the test" --auto-allow        # tools run without asking: scrip
 
 ## Configuration / Environment Variables
 
-`/set` changes a setting and saves it to `~/.aetheris/settings.json`; all of them: [docs/configuration.md](docs/configuration.md).
+`/set` changes a setting and saves it to `~/.aetheris/settings.json` (the sidebar's to `sidebar.json`); all of them: [docs/configuration.md](docs/configuration.md).
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |

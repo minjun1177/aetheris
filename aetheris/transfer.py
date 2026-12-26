@@ -28,7 +28,7 @@ from aetheris import __version__, paths
 Part = namedtuple("Part", "key label paths secret")
 
 PARTS = [
-    Part("settings", "Settings", ("settings.json",), False),
+    Part("settings", "Settings", ("settings.json", "sidebar.json"), False),
     Part("providers", "Providers and models (without keys)", ("providers.json",), False),
     Part("api_keys", "API keys", (), True),
     Part("mcp", "MCP servers", ("mcp.json",), False),

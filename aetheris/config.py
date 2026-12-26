@@ -877,6 +877,9 @@ SIDEBAR = True
 SIDEBAR_WIDTH = 42
 SIDEBAR_MIN_COLUMNS = 121
 SIDEBAR_MIN_ROWS = 20
+# What it shows between the title and the folder, top to bottom; one left out is
+# off. A short panel loses the last ones first. Drawn by `sidebar.SECTIONS`.
+SIDEBAR_SECTIONS = ["context", "todo", "agents", "jobs", "mcp", "files"]
 # Off until the interactive session lets it draw (`sidebar.release`), so `-p`
 # and the subcommands keep the full width; off again while startup asks and
 # connects (`sidebar.hold`).
@@ -1144,6 +1147,14 @@ def _hr(char: str = "─", width: int = 0, style: str = S.MUTED) -> str:
 # are named instead, because they are far fewer and far more stable.
 
 SETTINGS_FILE = paths.state("settings.json")
+# The SIDEBAR settings are kept apart, in a file short enough to edit by hand.
+SIDEBAR_FILE = paths.state("sidebar.json")
+
+
+def _file_of(name: str) -> str:
+    """The file a setting is saved in."""
+    return SIDEBAR_FILE if name.startswith("SIDEBAR") else SETTINGS_FILE
+
 
 _NOT_A_SETTING = frozenset({
     # Facts about the machine, not choices.
@@ -1163,7 +1174,7 @@ _NOT_A_SETTING = frozenset({
     "TOOL_ERROR_PREFIX", "TOOL_REFUSAL_PREFIX",
     # This machinery's own bookkeeping. Listing the settings file among the
     # settings would offer to move it with a command that writes to it.
-    "SETTINGS_FILE", "SETTINGS_APPLIED", "SETTINGS_PROBLEMS",
+    "SETTINGS_FILE", "SIDEBAR_FILE", "SETTINGS_APPLIED", "SETTINGS_PROBLEMS",
 })
 
 _TRUE = ("on", "true", "yes", "y", "1")
@@ -1196,8 +1207,9 @@ _BOUNDS = {
 }
 
 
-# Text settings that take one of a few words.
-_CHOICES = {"SECRET_USE": ("ask", "blind", "deny")}
+# Settings that take one of a few words, or a list of them.
+_CHOICES = {"SECRET_USE": ("ask", "blind", "deny"),
+            "SIDEBAR_SECTIONS": tuple(SIDEBAR_SECTIONS)}
 
 
 def parse_setting(name: str, raw) -> tuple:
@@ -1259,31 +1271,66 @@ def parse_setting(name: str, raw) -> tuple:
                           else f"{name} is between {low} and {high}")
         return value, ""
 
+    if isinstance(current, list):
+        parts = (list(text) if isinstance(text, list)
+                 else [part.strip() for part in str(text).split(",") if part.strip()])
+        if name in _CHOICES:
+            parts = list(dict.fromkeys(str(part).strip().lower() for part in parts))
+            unknown = [part for part in parts if part not in _CHOICES[name]]
+            if unknown:
+                return None, (f"{name} takes any of {', '.join(_CHOICES[name])}, "
+                              f"not '{', '.join(unknown)}'")
+        return parts, ""
+
     if name in _CHOICES:
         spelling = str(text).strip().lower()
         if spelling not in _CHOICES[name]:
             return None, f"{name} is one of {', '.join(_CHOICES[name])}, not '{raw}'"
         return spelling, ""
 
-    if isinstance(current, list):
-        if isinstance(text, list):
-            return list(text), ""
-        return [part.strip() for part in str(text).split(",") if part.strip()], ""
-
     return str(text), ""
 
 
-_saved: dict = {}           # what settings.json holds: only what was changed
+_saved: dict = {}           # what the two files hold: only what was changed
 
 
 def saved_settings() -> dict:
-    """Only what was changed - which is all `settings.json` ever holds."""
+    """Only what was changed - which is all `settings.json` and `sidebar.json` hold."""
     return dict(_saved)
 
 
 def defaults() -> dict:
     """What this file says, before `settings.json` had a say."""
     return dict(_DEFAULTS)
+
+
+def _on_disk(path: str):
+    """What a settings file holds now; None when it cannot be read as one."""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _record(path: str, name: str) -> str:
+    """Change one entry of a settings file: `name` as it is saved now, or gone.
+
+    Read again and one entry changed: writing `_saved` whole erased what this
+    version does not know (a newer version's setting, a typo) and a `/set`
+    another running Aetheris made after this one started. Returns where a file
+    that could not be read was kept, or "".
+    """
+    data = _on_disk(path)
+    if data is None:            # unreadable: `write_json` keeps it beside the new one
+        data = {key: value for key, value in _saved.items() if _file_of(key) == path}
+    data = {key: value for key, value in data.items() if str(key).strip().upper() != name}
+    if name in _saved and _file_of(name) == path:
+        data[name] = _saved[name]
+    return atomic.write_json(path, data)
 
 
 def set_setting(name: str, raw) -> tuple:
@@ -1306,56 +1353,54 @@ def set_setting(name: str, raw) -> tuple:
     else:
         _saved[name] = value
 
+    path = _file_of(name)
     try:
         paths.ensure_home()
-        # Read again and change one entry. Writing `_saved` whole erased what
-        # this version does not know (a newer version's setting, a typo) and a
-        # `/set` another running Aetheris made after this one started.
-        try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8-sig") as handle:
-                on_disk = json.load(handle)
-        except FileNotFoundError:
-            on_disk = {}
-        except (OSError, ValueError):
-            on_disk = None
-        if isinstance(on_disk, dict):
-            on_disk = {key: kept for key, kept in on_disk.items()
-                       if str(key).strip().upper() != name}
-            if name in _saved:
-                on_disk[name] = value
-        else:
-            on_disk = dict(_saved)  # unreadable: `write_json` keeps it beside the new one
-        kept = atomic.write_json(SETTINGS_FILE, on_disk)
+        kept = _record(path, name)
+        # 1.5.0 kept the sidebar's in settings.json, which is still read: an
+        # old value left there would come back once sidebar.json has none.
+        if path != SETTINGS_FILE and any(str(key).strip().upper() == name
+                                         for key in _on_disk(SETTINGS_FILE) or ()):
+            _record(SETTINGS_FILE, name)
         if kept:
-            return True, f"{SETTINGS_FILE}; the one that was there could not be read and is kept as {kept}"
+            return True, f"{path}; the one that was there could not be read and is kept as {kept}"
     except Exception as error:
-        return True, (f"changed for this session only - {SETTINGS_FILE} could "
+        return True, (f"changed for this session only - {path} could "
                       f"not be written ({error})")
-    return True, SETTINGS_FILE
+    return True, path
 
 
 def load_saved_settings() -> list:
-    """Apply `settings.json` over the defaults. Returns the names it changed.
+    """Apply `settings.json`, then `sidebar.json`, over the defaults.
+
+    Returns the names they changed. The sidebar's settings are read from both,
+    and `sidebar.json` wins: 1.5.0 kept them in `settings.json`.
+    """
+    # What was skipped is said at start-up: a SANDBOX the file says is on but
+    # cannot be read stays off, and the person believes in it.
+    SETTINGS_PROBLEMS.clear()
+    return _load(SETTINGS_FILE, "setting") + _load(SIDEBAR_FILE, "sidebar setting")
+
+
+def _load(path: str, kind: str) -> list:
+    """Apply one settings file. Returns the names it changed.
 
     It fails open, one entry at a time: a setting this version no longer has,
     or a value of the wrong type, is skipped and the rest are applied. A file
     that cannot be read at all leaves every default exactly as written above -
     the harness must still start when its settings file is broken.
     """
-    # What was skipped is said at start-up: a SANDBOX the file says is on but
-    # cannot be read stays off, and the person believes in it.
-    SETTINGS_PROBLEMS.clear()
     try:
-        with open(SETTINGS_FILE, "r", encoding="utf-8-sig") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except FileNotFoundError:
         return []
     except Exception as error:
-        SETTINGS_PROBLEMS.append(f"{SETTINGS_FILE} cannot be read ({error}), so every "
-                                 "setting is at its default")
+        SETTINGS_PROBLEMS.append(f"{path} cannot be read ({error}), so every "
+                                 f"{kind} is at its default")
         return []
     if not isinstance(data, dict):
-        SETTINGS_PROBLEMS.append(f"{SETTINGS_FILE} is not a JSON object, so every setting "
+        SETTINGS_PROBLEMS.append(f"{path} is not a JSON object, so every {kind} "
                                  "is at its default")
         return []
 
@@ -1363,16 +1408,16 @@ def load_saved_settings() -> list:
     allowed = settable()
     for name, value in data.items():
         name = str(name).strip().upper()
-        if name not in allowed:
+        if name not in allowed or (path == SIDEBAR_FILE and _file_of(name) != path):
             # Said, not dropped: a misspelt name otherwise does nothing in
             # silence. Left in the file for the version that knows it.
-            SETTINGS_PROBLEMS.append(f"{name} in {SETTINGS_FILE} is not a setting this "
+            SETTINGS_PROBLEMS.append(f"{name} in {path} is not a {kind} this "
                                      "version knows, so it is ignored")
             continue
         parsed, problem = parse_setting(name, value)
         if problem:
-            SETTINGS_PROBLEMS.append(f"{name} in {SETTINGS_FILE} was skipped ({problem}), "
-                                     f"so it is {_DEFAULTS.get(name)!r}")
+            SETTINGS_PROBLEMS.append(f"{name} in {path} was skipped ({problem}), "
+                                     f"so it is {globals()[name]!r}")
             continue
         globals()[name] = parsed
         # Only a *deviation* is kept, which is the whole point of the file (see

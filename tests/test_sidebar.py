@@ -100,6 +100,31 @@ sidebar.note_changed([f"f{n}.py" for n in range(10)])
 check("a long list counted past the newest", "+4 more" in shown())
 sidebar.CHANGED.clear()
 
+print("--- the person's own choice of sections, in their order ---")
+check("every section /set takes can be drawn, and no other",
+      list(sidebar.SECTIONS) == list(config.defaults()["SIDEBAR_SECTIONS"]), str(list(sidebar.SECTIONS)))
+config.TODOS = [{"text": "fix the bug", "done": False}]
+sidebar.note_changed(["a.py"])
+everything = shown()
+check("all of them by default, context first",
+      everything.index("Context") < everything.index("Todo  0/1") < everything.index("Changed files  1"),
+      str([t for t in everything if t]))
+config.SIDEBAR_SECTIONS = ["files", "todo"]
+chosen = shown()
+check("in the order given", chosen.index("Changed files  1") < chosen.index("Todo  0/1"),
+      str([t for t in chosen if t]))
+check("one left out is off", "Context" not in chosen)
+check("the title and the folder stay", chosen[0] == everything[0] and chosen[-1] == everything[-1])
+# Title, blank, heading, file, blank, folder: no room for the second section.
+short = [text for _, text in sidebar.lines(6, config.SIDEBAR_WIDTH - 3)]
+check("a short panel loses the last section, not the first",
+      "Changed files  1" in short and "Todo  0/1" not in short, str(short))
+config.SIDEBAR_SECTIONS = []
+check("with none, the frame is still drawn", shown()[0] == everything[0] and "Context" not in shown())
+config.SIDEBAR_SECTIONS = config.defaults()["SIDEBAR_SECTIONS"]
+config.TODOS = []
+sidebar.CHANGED.clear()
+
 print("--- the folder at the bottom ---")
 here = tempfile.mkdtemp(prefix="sidebar-repo-")
 os.makedirs(os.path.join(here, ".git"))

@@ -4097,6 +4097,7 @@ def _harness_controls() -> dict:
               ("record of the .git entries made before the sandbox", git_ops._ledger_file())]
     found = {}
     for label, path in (("settings", config.SETTINGS_FILE),
+                        ("settings", config.SIDEBAR_FILE),
                         ("permission rules", permissions.USER_CONFIG_FILE),
                         ("hooks", _hooks.user_config_file()),
                         ("MCP servers", mcp_client.USER_CONFIG_FILE),
