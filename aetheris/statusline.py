@@ -12,6 +12,7 @@ prompt is redrawn only when the line changed - so a steady line costs one run
 per refresh and no redraws, rather than a loop that keeps the prompt busy.
 """
 
+import atexit
 import json
 import os
 import re
@@ -135,54 +136,83 @@ def _reap(process) -> None:
         pass
 
 
+_running_now: set = set()       # what `execute` has started and not seen the end of
+
+
+@atexit.register
+def _kill_running() -> None:
+    from aetheris import shell_session
+    for process in list(_running_now):
+        shell_session.kill_process_tree(process)
+
+
 def execute(command_line: str, data: dict, timeout: float) -> tuple:
     """(what the command printed, what went wrong), given `data` as JSON. Never raises.
 
     One that prints without end is stopped at `OUTPUT_BYTES`, which is no
-    fault: what it printed so far is what it had to say.
+    fault: what it printed so far is what it had to say. Neither is a daemon it
+    leaves behind, which holds its output open for as long as it lives.
     """
-    from aetheris import providers, shell_session
+    from aetheris import paths, providers, shell_session
+    # Not from the current folder on Windows, unlike a command somebody types:
+    # these run by themselves, and a cloned project may hold a `curl.bat`.
+    environment = {**(providers.child_environment()), paths.NO_CURRENT_DIR: "1"}
     try:
         process = subprocess.Popen(
             command_line, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, env=providers.child_environment(), cwd=os.getcwd(),
+            stderr=subprocess.DEVNULL, env=environment, cwd=os.getcwd(),
             # Its own group, so a timeout takes what the shell started with it.
             start_new_session=(os.name != "nt"),
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     except Exception as error:
         return "", f"could not start: {error}"
-    late = threading.Event()
+    _running_now.add(process)
+    printed = bytearray()
 
-    def give_up() -> None:
-        late.set()
-        shell_session.kill_process_tree(process)    # ends the read below too
-
-    timer = threading.Timer(timeout, give_up)
-    timer.daemon = True
-    timer.start()
-    try:
+    def talk() -> None:
         try:
             process.stdin.write(json.dumps(data).encode("utf-8"))
             process.stdin.close()
         except OSError:
             pass                    # it does not read its input
-        printed = process.stdout.read(OUTPUT_BYTES)
-        cut = len(printed) == OUTPUT_BYTES
-        if cut:
+        with process.stdout as pipe:
+            while len(printed) < OUTPUT_BYTES:
+                more = os.read(pipe.fileno(), OUTPUT_BYTES - len(printed))
+                if not more:
+                    break
+                printed.extend(more)
+
+    # On a thread, which is left behind when nothing can end the read: a child
+    # in a session of its own is out of reach, and has the pipe too.
+    ends = time.monotonic() + timeout
+    reader = threading.Thread(target=talk, daemon=True, name="status-read")
+    try:
+        reader.start()
+        reader.join(timeout)
+        cut = len(printed) >= OUTPUT_BYTES
+        late = reader.is_alive()
+        if not late and not cut:
+            try:
+                process.wait(max(0.0, ends - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                late = True             # it closed its output and went on
+        if late or cut:
             shell_session.kill_process_tree(process)
-        process.wait()
+            _reap(process)
+            reader.join(0.2)
     except Exception as error:
         shell_session.kill_process_tree(process)
         _reap(process)
         return "", f"failed: {error}"
     finally:
-        timer.cancel()
-        process.stdout.close()
-    if late.is_set():
-        return "", f"took longer than {timeout:g}s"
+        _running_now.discard(process)
     if process.returncode != 0 and not cut:
-        return "", f"exited {process.returncode}"
-    return printed.decode("utf-8", "replace"), ""
+        return "", f"took longer than {timeout:g}s" if late else f"exited {process.returncode}"
+    raw = bytes(printed)
+    text, _, decoded = shell_session._decode_ready(raw, "utf-8")
+    if not decoded:
+        text = raw.decode(next(iter(shell_session._fallback_encodings()), "utf-8"), "replace")
+    return text, ""
 
 
 def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:

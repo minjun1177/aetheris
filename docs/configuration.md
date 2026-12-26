@@ -262,7 +262,7 @@ and shows where `SIDEBAR_SECTIONS` lists that name:
 | Key | Default | What it does |
 | :--- | :--- | :--- |
 | `text` | | Shown as written; `\n` starts a new line |
-| `file` | | A file's lines. A relative path is looked for in the folder you work in, so `TODO.md` is each project's own |
+| `file` | | A file's lines. A relative path is looked for in the folder you work in, so `TODO.md` is each project's own; a link there that leads out of the folder is not followed |
 | `command` | | What a shell command prints. It is given the session as JSON on stdin, as `STATUS_LINE_COMMAND` is, and has 10 seconds |
 | `lines` | 10 | How many lines are shown |
 | `from` | `start` | Which end they are taken from: `start` or `end` |

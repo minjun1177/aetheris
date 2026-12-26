@@ -200,6 +200,37 @@ for _ in range(20):
 time.sleep(0.3)
 check("it runs once until it is due again, however often the panel is drawn",
       open("runs").read() == "x", open("runs").read())
+write("odd.txt", "a\u009b2Jb\u202ec\n")
+rows = own({"f": {"file": "odd.txt"}}, "b")
+check("no control character reaches the terminal, the 8-bit ones and the bidi ones too",
+      rows == ["f", "a\u009b2Jb\u202ec"] and not set("\u009b\u202e") & set(sidebar._clip(rows[1], 30)), str(rows))
+frame = sidebar.paint()
+check("a row wider than it was counted does not run on into the next",
+      frame.index("\033[?7l") < frame.index("a 2Jb") < frame.index("\033[?7h"))
+with open("long.log", "wb") as handle:
+    handle.write(b"x" * 70_000 + b"\n")
+check("a last line longer than what is read is shown, not taken for a half",
+      own({"f": {"file": "long.log", "from": "end"}}, "xxx")[1:] != [], str(again())[:80])
+check("no more than that is read of it", len(sidebar._own_file("long.log", True)) <= statusline.OUTPUT_BYTES)
+with open("wide.txt", "w", encoding="utf-16") as handle:
+    handle.write("안녕\n")
+check("a file PowerShell wrote is read", own({"f": {"file": "wide.txt"}}, "안녕") == ["f", "안녕"], str(again()))
+outside = tempfile.mkdtemp(prefix="sidebar-outside-")
+with open(os.path.join(outside, "key"), "w") as handle:
+    handle.write("PRIVATE")
+try:
+    os.symlink(os.path.join(outside, "key"), "TODO.md")
+    linked = True
+except (OSError, NotImplementedError):
+    linked = False              # Windows without the privilege to make one
+if linked:
+    rows = own({"f": {"file": "TODO.md"}}, "folder")
+    check("a link that came with the project does not lead out of it",
+          "PRIVATE" not in str(rows) and "out of this folder" in str(rows), str(rows))
+    check("a path the person wrote out themselves does",
+          own({"f": {"file": os.path.join(outside, "key")}}, "PRIVATE") == ["f", "PRIVATE"]
+          and own({"f": {"file": os.path.relpath(os.path.join(outside, "key"))}}, "PRIVATE")
+          == ["f", "PRIVATE"], str(again()))
 started = time.monotonic()
 own({"c": {"command": f'{PY} -c "import time; time.sleep(3)"'}})
 check("drawing does not wait for it", time.monotonic() - started < 1)

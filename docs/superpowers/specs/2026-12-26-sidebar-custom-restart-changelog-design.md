@@ -27,7 +27,8 @@ In `sidebar.json`, beside the list that says which sections show:
   **(call)**.
 * A relative `file` is looked for in the folder the session works in, so
   `TODO.md` is each project's own. One that is not there hides the section, as
-  does an empty output.
+  does an empty output. A link in the project that leads out of its folder is
+  not followed: a clone could put a private key on a shared screen.
 * A command gets the session as JSON on stdin, as `STATUS_LINE_COMMAND` does,
   and 10 seconds **(call: 2 was proposed; it runs beside the prompt, and a
   slow web service is what people will put there)**. What fails is said in one

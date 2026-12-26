@@ -28,7 +28,7 @@ import sys
 import threading
 import time
 
-from aetheris import config, statusline
+from aetheris import config, git_ops, statusline
 from aetheris.config import S
 
 REFRESH = 1.0                 # seconds between looks at what the panel shows
@@ -295,23 +295,36 @@ _own_lock = threading.Lock()
 
 def _own_file(path: str, from_end: bool) -> str:
     """The start or the end of a file, "" when it is not there."""
+    from aetheris import vault
     path = os.path.expanduser(path)
+    here = os.path.realpath(os.getcwd())
+    # A link in a cloned project could put a private key on a shared screen. A
+    # path the person wrote out of the folder themselves is theirs to choose.
+    if (git_ops._is_within(os.path.normpath(os.path.join(here, path)), here)
+            and not git_ops._is_within(os.path.realpath(path), here)):
+        raise ValueError("a link out of this folder")
     try:
+        # A pipe or a device may never end. Not waited for either, should one
+        # take the file's place in between.
         if not stat.S_ISREG(os.stat(path).st_mode):
-            raise ValueError("not a file")          # a pipe or a device may never end
-        with open(path, "rb") as f:
-            size = os.fstat(f.fileno()).st_size
-            skipped = from_end and size > statusline.OUTPUT_BYTES
+            raise ValueError("not a file")
+        with open(path, "rb", opener=lambda name, flags:
+                  os.open(name, flags | getattr(os, "O_NONBLOCK", 0))) as f:
+            found = os.fstat(f.fileno())
+            if not stat.S_ISREG(found.st_mode):
+                raise ValueError("not a file")
+            skipped = from_end and found.st_size > statusline.OUTPUT_BYTES
             if skipped:
-                f.seek(size - statusline.OUTPUT_BYTES)
+                f.seek(found.st_size - statusline.OUTPUT_BYTES)
             raw = f.read(statusline.OUTPUT_BYTES)
     except (FileNotFoundError, NotADirectoryError):
         return ""
     except OSError as error:
         raise ValueError(f"cannot be read: {error.strerror}") from None
     if skipped:
-        raw = raw.split(b"\n", 1)[-1]               # not half a line
-    return raw.decode("utf-8-sig", "replace")
+        whole = raw.partition(b"\n")[2]             # not half a line, unless it is all there is
+        raw = whole if whole.strip() else raw
+    return vault._decoded(raw)
 
 
 def _own_text(text: str, section: dict) -> list:
@@ -416,11 +429,13 @@ def paint() -> str:
     inner = config.SIDEBAR_WIDTH - 3        # the rule, a space, and the last column left free
     x = size.columns - config.SIDEBAR_WIDTH + 1
     shown = lines(size.lines, inner)
-    out = [_moved_off(x, size), "\0337"]
+    # No wrapping at the right edge: terminals disagree on how wide an emoji is,
+    # and a row wider than it was counted would go on over the transcript.
+    out = [_moved_off(x, size), "\0337\033[?7l"]
     for row in range(size.lines):
         style, text = shown[row] if row < len(shown) else ("", "")
         out.append(f"\033[{row + 1};{x}H\033[0m{S.MUTED}│{S.R} {style}{_clip(text, inner)}{S.R}")
-    out.append("\0338")
+    out.append("\033[?7h\0338")
     _drawn, _drawn_at = True, x
     return "".join(out)
 

@@ -970,7 +970,9 @@ def cell_width(char: str) -> int:
     return 2 if unicodedata.east_asian_width(char) in "WF" else 1
 
 
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+# The C1 controls too (\x9b is a CSI on its own), and the bidi ones, which would
+# turn round what is drawn beside the row.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+")
 
 
 def clip_cells(text: str, width: int) -> str:
@@ -1312,7 +1314,7 @@ def _own_section(entry) -> tuple:
                "lines": entry.get("lines", 10), "from": entry.get("from", "start")}
     if not isinstance(section["value"], str) or not section["value"].strip():
         return {}, f"{kind} is not text"
-    if type(section["every"]) not in (int, float) or not 1 <= section["every"] < math.inf:
+    if type(section["every"]) not in (int, float) or not 1 <= section["every"] <= 1e9:
         return {}, "every is a number of seconds, 1 or more"
     if type(section["lines"]) is not int or section["lines"] < 1:
         return {}, "lines is a whole number, 1 or more"

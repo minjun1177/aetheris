@@ -314,6 +314,7 @@ for entry, why in [
     ({"file": "x", "lines": True}, "lines is a whole number"),
     ({"command": "x", "every": 0}, "every is a number of seconds"),
     ({"command": "x", "every": "5"}, "every is a number of seconds"),
+    ({"command": "x", "every": 10 ** 400}, "every is a number of seconds"),
 ]:
     write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["w", "todo"], "SIDEBAR_CUSTOM": {"w": entry}})
     said = in_subprocess(SAID)

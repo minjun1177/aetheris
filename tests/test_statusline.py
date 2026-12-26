@@ -10,20 +10,22 @@ import atexit
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 tempfile.tempdir = tempfile.mkdtemp(prefix="statusline-run-")  # every temp path below lands here
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="status-home-")
 FAKE_HOME = tempfile.mkdtemp(prefix="status-userhome-")
 from aetheris import config  # noqa: E402
 
 config.SAVE_CHAT_HISTORY = False
 
-from aetheris import doctor, statusline  # noqa: E402
+from aetheris import doctor, paths, shell_session, statusline  # noqa: E402
 
 failures = []
 PY = f'"{sys.executable}"'
@@ -53,7 +55,6 @@ check("a command that hangs shows nothing",
       statusline.run(f'{PY} -c "import time; time.sleep(5)"', {}, timeout=0.5) == "")
 check("and is given up on quickly", time.monotonic() - started < 3)
 if os.name != "nt":
-    import subprocess  # noqa: E402
     marker = f"orphan-check-{os.getpid()}"
     statusline.run(f'sh -c "sleep 37 # {marker}" ; echo done', {}, timeout=0.5)
     time.sleep(0.3)
@@ -64,6 +65,39 @@ check("a failing command shows nothing",
 shown = statusline.run(f'{PY} -c "print(chr(27)+\'[2J\'+chr(27)+\'[1mbold\'+chr(7))"', {})
 check("cursor and screen escapes are removed, colour kept",
       "\x1b[2J" not in shown and "\x07" not in shown and "\x1b[1mbold" in shown, repr(shown))
+
+print("\n--- execute: all of what it printed, and what went wrong ---")
+started = time.monotonic()
+said = statusline.execute(f'{PY} -c "while True: print(1)"', {}, 8)
+check("an endless output is cut at its limit, and is no fault",
+      len(said[0]) == statusline.OUTPUT_BYTES and said[1] == "" and time.monotonic() - started < 6,
+      f"{len(said[0])} {said[1]}")
+check("one that closes its output and goes on is given up on",
+      statusline.execute(f'{PY} -c "import os,time; os.close(1); time.sleep(30)"', {}, 1)
+      == ("", "took longer than 1s"))
+if os.name != "nt":
+    # A child in a session of its own is out of reach of the kill, and holds
+    # the pipe: reading to its end waited for as long as the child lived.
+    started = time.monotonic()
+    said = statusline.execute("setsid sleep 6 & echo hi", {}, 1)
+    check("a daemon it leaves behind holds nothing up, and what it printed counts",
+          said == ("hi\n", "") and time.monotonic() - started < 3, f"{said} {time.monotonic() - started:.1f}s")
+said = statusline.execute(f'{PY} -c "import os; print(os.environ[\'{paths.NO_CURRENT_DIR}\'])"', {}, 8)
+check("Windows is told not to take a program from the project's folder", said == ("1\n", "")
+      or said[0].strip() == "1", str(said))
+real_fallback, shell_session._fallback_encodings = shell_session._fallback_encodings, lambda: ["cp949"]
+said = statusline.execute(f'{PY} -c "import sys; sys.stdout.buffer.write(\'한글\'.encode(\'cp949\'))"', {}, 8)
+shell_session._fallback_encodings = real_fallback
+check("a console that does not speak UTF-8 is still read", said[0] == "한글", str(said))
+if os.name != "nt":
+    code = (f"import sys, threading, time; sys.path.insert(0, {ROOT!r})\n"
+            "from aetheris import statusline\n"
+            f"threading.Thread(target=statusline.execute, args=('sleep 41 # {marker}-exit', {{}}, 30), "
+            "daemon=True).start()\ntime.sleep(1)")
+    subprocess.run([sys.executable, "-c", code], timeout=30)
+    time.sleep(0.3)
+    left = subprocess.run(["pgrep", "-f", f"{marker}-exit"], capture_output=True, text=True).stdout.split()
+    check("leaving while one runs leaves nothing running", not left, repr(left))
 
 print("\n--- which command ---")
 os.environ["HOME"] = os.environ["USERPROFILE"] = FAKE_HOME
