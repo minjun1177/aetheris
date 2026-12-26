@@ -4325,6 +4325,7 @@ async def _cmd_changelog(chat, user_input: str, cmd: str):
 
 
 _restart = None                 # the session `cli` starts again in: "" for a new one
+_handed = ""                    # and what that start is told (`_handed_over`)
 
 
 _HANDED_OVER = "AETHERIS_RESTARTED"      # what `/restart` tells the program it starts
@@ -4411,7 +4412,7 @@ def _lost_by_restart(chat) -> list:
 
 async def _cmd_restart(chat, user_input: str, cmd: str):
     """Leave, and have `cli` start the program again in this conversation."""
-    global _restart
+    global _restart, _handed
     try:
         os.getcwd()
     except OSError:
@@ -4430,9 +4431,8 @@ async def _cmd_restart(chat, user_input: str, cmd: str):
             return _HANDLED
     # Only one that has a file: the next would look for a name like it.
     _restart = chat.session_id if chat.session_id and load_session(chat.session_id) else ""
-    handed = json.dumps(_handed_over())
+    _handed = json.dumps(_handed_over())
     _shut_down()
-    os.environ[_HANDED_OVER] = handed
     print(f"\n  {S.GRAY}Restarting...{S.R}\n")
     return _LEAVE
 
@@ -6599,7 +6599,7 @@ def _command_again(args: argparse.Namespace, session_id: str) -> list:
     return command
 
 
-def _start_again(command: list, session_id: str) -> None:
+def _start_again(command: list, session_id: str, handed: str) -> None:
     """Run `command` in this program's place. Returns only when it cannot start."""
     try:
         # Taking the process over skips what is to run at exit: the commands,
@@ -6612,6 +6612,8 @@ def _start_again(command: list, session_id: str) -> None:
             stream.flush()
         except (OSError, ValueError, AttributeError):
             pass
+    os.environ[_HANDED_OVER] = handed       # only now: not for what the above ran
+    streams = sys.stdout, sys.__stdout__, sys.stderr
     try:
         if os.name != "nt":
             os.execv(command[0], command)
@@ -6620,8 +6622,11 @@ def _start_again(command: list, session_id: str) -> None:
         # shortcut: every restart there leaves one more process waiting; have
         # the first start them all if somebody restarts by the dozen.
         signal.signal(signal.SIGINT, signal.SIG_IGN)        # Ctrl+C is the new one's
+        # So is the screen, while threads of this one may still have a word.
+        sys.stdout = sys.__stdout__ = sys.stderr = open(os.devnull, "w", encoding="utf-8")
         status = subprocess.call(command)
     except OSError as error:
+        sys.stdout, sys.__stdout__, sys.stderr = streams
         print(f"  {S.ERR}✗ Could not start again: {error}{S.R}")
         print(f"  {S.GRAY}aetheris{f' --resume {session_id}' if session_id else ''} "
               f"picks it up.{S.R}\n")
@@ -6665,7 +6670,7 @@ def cli() -> None:
         print(f"\n  {S.ERR}✗ Unexpected error: {e}{S.R}")
         return
     if _restart is not None:
-        _start_again(_command_again(args, _restart), _restart)
+        _start_again(_command_again(args, _restart), _restart, _handed)
 
 
 if __name__ == "__main__":

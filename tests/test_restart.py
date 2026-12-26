@@ -256,7 +256,7 @@ async def session_that(ends):
 for ends, expected in ((None, 0), ("my-session", 1), ("", 1)):
     started.clear()
     app.main = lambda resume, ends=ends: session_that(ends)
-    app._start_again = lambda command, name: started.append((command, name))
+    app._start_again = lambda command, name, handed: started.append((command, name, handed))
     app.terms.require = lambda *a: True
     sys.argv, sys.orig_argv = ["/x/aetheris"], ["python", "/x/aetheris"]
     app.cli()
@@ -275,24 +275,34 @@ check("the old one draws no more panels, for on Windows it is still there, waiti
 print("\n--- the new program in place of this one ---")
 script = os.path.join(tempfile.gettempdir(), "again.py")
 with open(script, "w", encoding="utf-8") as handle:
-    handle.write(f"""import atexit, os, sys
+    handle.write(f"""import atexit, os, sys, threading, time
 sys.path.insert(0, {ROOT!r})
-if sys.argv[1:] == ["second"]:
-    print("second", os.getpid(), flush=True)
+if sys.argv[-1:] == ["second"]:
+    time.sleep(1)
+    print("second", os.getpid(), os.environ.get("AETHERIS_RESTARTED"), flush=True)
     sys.exit(7)
 from aetheris import app
-atexit.register(print, "cleaned up", flush=True)
+atexit.register(lambda: print("cleaned", os.environ.get("AETHERIS_RESTARTED"), flush=True))
+threading.Thread(target=lambda: [time.sleep(0.5), print("left over", flush=True)], daemon=True).start()
 print("first", os.getpid(), flush=True)
-app._start_again([sys.executable, sys.argv[0], *sys.argv[1:], "second"], "")
+if sys.argv[1:] == ["windows"]:
+    app.os.name = "nt"          # the way taken there: this one waits for the new one
+app._start_again([sys.executable, sys.argv[0], "second"], "", "what is handed over")
 """)
 done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=60)
 rows = [row.split() for row in done.stdout.splitlines()]
 check("what runs at exit runs first, and once",
       [row[0] for row in rows] == ["first", "cleaned", "second"], done.stdout + done.stderr)
 check("its exit code is the one that comes back", done.returncode == 7, str(done.returncode))
+check("only the new program is handed the session's state, nothing run on the way out",
+      rows[1] == ["cleaned", "None"] and rows[-1][2:] == ["what", "is", "handed", "over"], str(rows))
+done = subprocess.run([sys.executable, script, "windows"], capture_output=True, text=True, timeout=60)
+check("where the old one has to wait, nothing it still does reaches the screen",
+      [row.split()[0] for row in done.stdout.splitlines()] == ["first", "cleaned", "second"]
+      and done.returncode == 7, done.stdout + done.stderr)
 if os.name != "nt":
     check("it is the same process", len(rows) == 3 and rows[0][1] == rows[2][1], str(rows))
-    said, _ = said_by(app._start_again, [os.path.join(tempfile.gettempdir(), "gone")], "my-session")
+    said, _ = said_by(app._start_again, [os.path.join(tempfile.gettempdir(), "gone")], "my-session", "{}")
     check("one that cannot be started says how to come back", "--resume my-session" in said, said)
 
 print()

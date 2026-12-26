@@ -322,6 +322,10 @@ for entry, why in [
     said = in_subprocess(SAID)
     check(f"{entry!r} is said, and costs nothing else",
           why in said and "SIDEBAR_CUSTOM" in said and in_subprocess(SHOW) == "42 w todo", said)
+write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["todo", "a,b", "ok"],
+                            "SIDEBAR_CUSTOM": {"a,b": {"text": "x"}, "ok": {"text": "y"}}})
+check("a wrong name costs its own section, not the order of the others",
+      in_subprocess(SHOW) == "42 todo a,b ok" and in_subprocess(SAID).count("comma") == 1, in_subprocess(SAID))
 for names, why in [({"todo": {"text": "x"}}, "already"),
                    ({"Log": {"text": "x"}, "log ": {"text": "y"}}, "already"), ({"a,b": {"text": "x"}}, "comma"), (["x"], "object")]:
     write(config.SIDEBAR_FILE, {"SIDEBAR_CUSTOM": names})

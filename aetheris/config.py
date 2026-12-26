@@ -1337,12 +1337,12 @@ def _own_sections(raw) -> dict:
     for title, entry in raw.items():
         name = title.strip().lower()
         section, problem = {}, ""
-        if not name or "," in name:
-            problem = "a name is not empty and has no comma"
-        elif name in _CHOICES["SIDEBAR_SECTIONS"] or name in found:
+        if name in _CHOICES["SIDEBAR_SECTIONS"] or name in found:
             problem = "there is already a section of that name"
         else:
             section, problem = _own_section(entry)
+            if not name or "," in name:
+                problem = "a name is not empty and has no comma"
             found[name] = {"title": title.strip(), "problem": problem, **section}
         if problem:
             SETTINGS_PROBLEMS.append(f"'{title}' in SIDEBAR_CUSTOM in {SIDEBAR_FILE}: {problem}")

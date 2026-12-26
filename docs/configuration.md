@@ -271,7 +271,9 @@ and shows where `SIDEBAR_SECTIONS` lists that name:
 
 Give each section one of `text`, `file` and `command`. A file that is not there,
 or a command that prints nothing, hides its section; a command that fails says
-so in it, and is tried again within 30 seconds. At most 64 KB of a file or an
+so in it, and is tried again within 30 seconds. One that is still running after
+its 10 seconds counts as failed, whatever it printed: `tail -n 5 app.log`, not
+`tail -f`. At most 64 KB of a file or an
 output is read, colours are taken out, and a line too long for the panel is cut.
 Commands run only while the panel is on screen.
 
@@ -290,7 +292,9 @@ where it is broken and that the older copy is in use. So a slip in
 
 The broken file is left as it is for you to mend. `/set` over a broken
 `settings.json` or `sidebar.json` writes a good one from the copy, and keeps the
-broken one as `settings.json.unreadable`. A file you delete is not brought back,
+broken one as `settings.json.unreadable`. With no copy yet, the new one holds
+only what `/set` knows; take the rest, such as your own sidebar sections, from
+the `.unreadable` one. A file you delete is not brought back,
 and its copy goes with it at the next start.
 
 Only a file that is not a JSON object counts as broken. One wrong value in a good file is
