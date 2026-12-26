@@ -1094,8 +1094,11 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
     errors = []
 
     untrusted.clear()
+    from aetheris import atomic
     for source, path in config_paths():
         if not os.path.isfile(path):
+            if source == "user":
+                atomic.forget_copy(path)
             continue
         if source == "project" and not trust.is_trusted(path):
             # A repository's server list starts commands and fills in the
@@ -1116,8 +1119,10 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
                 if answer is False:
                     declined.add(item.name)
         elif source == "user":
-            from aetheris import atomic
-            data, problem = atomic.read_or_backup(path)
+            try:
+                data, problem = atomic.read_or_backup(path)
+            except FileNotFoundError:       # deleted since it was looked for
+                continue
             if problem:
                 errors.append(problem)
             if data is None:

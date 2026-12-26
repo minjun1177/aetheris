@@ -6490,7 +6490,11 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
             out.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
             out.flush()
         events.listen(send)
-    for problem in tui.file_problems():
+    problems = tui.file_problems()
+    if config.MCP_ENABLED:
+        mcp_client.load_servers()       # at the prompt `_report_mcp_problems` says these
+        problems += mcp_client.load_servers.errors
+    for problem in problems:
         print(f"aetheris: {problem}", file=sys.stderr)
     report, error, status = {}, "", 0
     # "Tool call limit reached - carry on?" has nobody to answer it here: input

@@ -88,6 +88,8 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
     seen_project = False
     for source, path in config_paths():
         if not os.path.isfile(path):
+            if source == "user":
+                atomic.forget_copy(path)
             continue
         if source == "project":
             if seen_project:

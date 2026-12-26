@@ -282,15 +282,16 @@ there counts until `sidebar.json` says otherwise.
 ## A file broken by hand
 
 `settings.json`, `sidebar.json`, `permissions.json`, `hooks.json` and `mcp.json`
-in `~/.aetheris/` are copied each time they are read well, to `settings.json.bak`
-and so on beside them. When one of them does not read - a comma too many, an
+in `~/.aetheris/` are copied each time they are read well, to
+`settings.json.last-good` and so on beside them, readable by you alone. When one of them does not read - a comma too many, an
 empty file after a crash - the copy is used, and start-up says which file it is,
 where it is broken and that the older copy is in use. So a slip in
 `permissions.json` does not take your deny rules with it.
 
 The broken file is left as it is for you to mend. `/set` over a broken
 `settings.json` or `sidebar.json` writes a good one from the copy, and keeps the
-broken one as `settings.json.unreadable`. A file you delete is not brought back.
+broken one as `settings.json.unreadable`. A file you delete is not brought back,
+and its copy goes with it at the next start.
 
 Only a file that is not JSON counts as broken. One wrong value in a good file is
 skipped by itself and said, as before.

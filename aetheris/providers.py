@@ -1905,7 +1905,7 @@ def save_state() -> str:
     only what this one changed is written over what is there now: written
     whole, a /model here took away a key just pasted in another terminal.
     """
-    global _last_read
+    global _last_read, file_problem
     os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
     ours = _for_the_file(load_state())
     theirs = _read_file()
@@ -1913,6 +1913,7 @@ def save_state() -> str:
     # `private` keeps the key owner-only for the whole write. Creating the file
     # and chmodding it afterwards leaves a moment where the key is readable.
     kept = atomic.write_json(CONFIG_PATH, merged, private=True)
+    file_problem = ""
     if kept:
         from aetheris.config import S
         print(f"  {S.WARN}⚠ {CONFIG_PATH} could not be read, so the keys in it are not in "

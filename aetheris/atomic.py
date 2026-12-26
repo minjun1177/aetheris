@@ -72,7 +72,13 @@ def write_json(path: str, data, private: bool = False, indent: int = 2, check: b
     """
     text = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
     kept = _set_aside(path, type(data), private) if check else ""
-    write_text(path, text, private=private)
+    try:
+        write_text(path, text, private=private)
+    except BaseException:
+        # Put back: gone, it would be taken for one that somebody deleted.
+        if kept and not os.path.exists(path):
+            os.replace(kept, os.path.realpath(path))
+        raise
     return kept
 
 
@@ -107,7 +113,8 @@ def _set_aside(path: str, kind: type, private: bool) -> str:
     return kept
 
 
-BACKUP = ".bak"
+# Not `.bak`: that is what people call the copies they make themselves.
+BACKUP = ".last-good"
 
 
 def read_object(path: str):
@@ -129,6 +136,15 @@ def back_up(path: str, data: dict) -> None:
             write_json(path + BACKUP, data, private=True, check=False)
     except Exception:
         pass                    # a home that cannot be written still works
+
+
+def forget_copy(path: str) -> None:
+    """Drop the copy of a file that was deleted: it was meant to be, tokens and all."""
+    if not os.path.lexists(path):
+        try:
+            os.unlink(path + BACKUP)
+        except OSError:
+            pass
 
 
 def read_or_backup(path: str, renew: bool = True) -> tuple:

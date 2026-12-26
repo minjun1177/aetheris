@@ -1365,6 +1365,7 @@ def defaults() -> dict:
 def back_up_settings() -> None:
     """Copy the two files, where they read well. Called at start-up, not on import."""
     for path in (SETTINGS_FILE, SIDEBAR_FILE):
+        atomic.forget_copy(path)
         data = atomic.read_object(path)
         if data is not None and os.path.exists(path):
             atomic.back_up(path, data)

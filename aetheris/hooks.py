@@ -130,6 +130,8 @@ def load(force: bool = False) -> list:
     untrusted.clear()
     for source, path in config_paths():
         if not os.path.isfile(path):
+            if source == "user":
+                atomic.forget_copy(path)
             continue
         if source in _PROJECT_SOURCES and not trust.is_trusted(path):
             if defines_hooks(path):

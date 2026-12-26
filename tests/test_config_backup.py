@@ -80,10 +80,10 @@ for name, (data, look, seen, nothing) in FILES.items():
     put(name, data)
     shown, said = start(look)
     check("one that reads well is copied beside itself, and nothing is said",
-          shown == seen and not said and json.loads(held(f"{name}.bak") or "null") == data,
-          f"{shown} {said} {held(f'{name}.bak')}")
+          shown == seen and not said and json.loads(held(f"{name}.last-good") or "null") == data,
+          f"{shown} {said} {held(f'{name}.last-good')}")
     if os.name != "nt":
-        mode = os.stat(os.path.join(HOME, f"{name}.bak")).st_mode & 0o777
+        mode = os.stat(os.path.join(HOME, f"{name}.last-good")).st_mode & 0o777
         check("for its owner alone", mode == 0o600, oct(mode))
     broken = json.dumps(data)[:-1] + ",}"
     put(name, broken)
@@ -91,7 +91,7 @@ for name, (data, look, seen, nothing) in FILES.items():
     check("broken, what it said before still holds", shown == seen, f"{shown} {said}")
     check("which is said once, with where it is broken and what is used",
           len(said) == 1 and os.path.join(HOME, name) in said[0] and "line 1" in said[0]
-          and f"{name}.bak" in said[0], str(said))
+          and f"{name}.last-good" in said[0], str(said))
     check("and it is left as it is, to be mended", held(name) == broken)
     put(name, "")
     check("an empty one too, as a crash leaves it", start(look)[0] == seen)
@@ -99,18 +99,19 @@ for name, (data, look, seen, nothing) in FILES.items():
     check("and one that holds something else", start(look)[0] == seen)
     os.remove(os.path.join(HOME, name))
     check("one that was deleted stays deleted", start(look) == (nothing, []), str(start(look)))
+    check("and takes its copy along, with the tokens it may hold", held(f"{name}.last-good") is None)
     put(name, broken)
-    put(f"{name}.bak", "{ nor this")
+    put(f"{name}.last-good", "{ nor this")
     shown, said = start(look)
     check("with a broken copy as well it starts on nothing, and says so",
-          shown == nothing and len(said) == 1 and ".bak" not in said[0], f"{shown} {said}")
+          shown == nothing and len(said) == 1 and ".last-good" not in said[0], f"{shown} {said}")
     config.AUTO_ALLOW = True        # nobody is asked
-    result = tools.dispatch_tool("write_file", {"filepath": os.path.join(HOME, f"{name}.bak"),
+    result = tools.dispatch_tool("write_file", {"filepath": os.path.join(HOME, f"{name}.last-good"),
                                                 "content": json.dumps(data)})
     config.AUTO_ALLOW = False
     check("and the model cannot write the copy, no more than the file",
-          result.startswith("[System]") and held(f"{name}.bak") == "{ nor this", result[:90])
-    for left in (name, f"{name}.bak"):
+          result.startswith("[System]") and held(f"{name}.last-good") == "{ nor this", result[:90])
+    for left in (name, f"{name}.last-good"):
         os.remove(os.path.join(HOME, left))
 
 print("\n--- /set over a broken file ---")
@@ -124,32 +125,61 @@ check("keeps what was in it, the parts /set does not know too",
       json.loads(held("sidebar.json")) == {**OWN, "SIDEBAR_WIDTH": 60}, held("sidebar.json"))
 check("and the broken one beside it", held("sidebar.json.unreadable") == "{ broken")
 check("what /set wrote is the copy from then on, before any restart",
-      json.loads(held("sidebar.json.bak")) == {**OWN, "SIDEBAR_WIDTH": 60}, held("sidebar.json.bak"))
+      json.loads(held("sidebar.json.last-good")) == {**OWN, "SIDEBAR_WIDTH": 60}, held("sidebar.json.last-good"))
+
+print("\n--- a disk that is full just then ---")
+for left in os.listdir(HOME):
+    if left.startswith(("settings.json", "sidebar.json")):
+        os.remove(os.path.join(HOME, left))
+put("settings.json", {"SANDBOX": True})
+start("0")
+put("settings.json", "{,")
+start("[setattr(config.atomic, 'write_text', lambda *a, **k: 1 / 0), "
+      "config.set_setting('NUM_CTX', '16384')][1]")
+check("a /set that fails leaves the broken file where it was", held("settings.json") == "{,",
+      str(os.listdir(HOME)))
+check("so the copy still counts at the next start", start("config.SANDBOX")[0] is True)
+os.remove(os.path.join(HOME, "settings.json"))
+start("0")
 
 print("\n--- what is not done ---")
+put("permissions.json", {"deny": ["run_cmd"]})
+put("permissions.json.bak", "my own copy")
+start("0")
+check("a copy the person made is not written over", held("permissions.json.bak") == "my own copy")
+for left in os.listdir(HOME):
+    if left.startswith("permissions.json"):
+        os.remove(os.path.join(HOME, left))
 for left in os.listdir(HOME):
     if left.startswith("sidebar.json"):
         os.remove(os.path.join(HOME, left))
 put("settings.json", {"NUM_CTX": 16384})
 subprocess.run([sys.executable, "-c", "from aetheris import config"], timeout=60,
                env=dict(os.environ, PYTHONPATH=ROOT))
-check("importing the settings writes nothing", held("settings.json.bak") is None)
+check("importing the settings writes nothing", held("settings.json.last-good") is None)
 put("providers.json", {"active": "openai", "providers": {"openai": {"api_key": "sk-secret-1"}}})
 shown, said = start("providers.current().name")
 check("the file with the keys is never copied",
-      shown == "openai" and not said and held("providers.json.bak") is None, f"{shown} {said}")
+      shown == "openai" and not said and held("providers.json.last-good") is None, f"{shown} {said}")
 put("providers.json", "{ broken")
 shown, said = start("providers.current().name")
 check("but broken, it is said, not passed over as if nobody had connected",
       shown == "ollama" and len(said) == 1 and "providers.json" in said[0], f"{shown} {said}")
+shown, said = start("[providers.load_state(), providers.save_state()][1][-14:]")
+check("and no more once it is written anew", shown == "providers.json" and not said, f"{shown} {said}")
+put("providers.json", "{ broken")
 
 print("\n--- where it is said ---")
+put("mcp.json", {"mcpServers": {"old": {"command": "true"}}})
+start("list(mcp_client.load_servers())")
+put("mcp.json", '{"mcpServers": {},}')
 done = subprocess.run([sys.executable, "-c", "from aetheris.app import cli; cli()", "-p", "hi"],
                       capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
                       env=dict(os.environ, PYTHONPATH=ROOT, PYTHONIOENCODING="utf-8",
                                AETHERIS_ACCEPT_TERMS="1", OLLAMA_HOST="http://127.0.0.1:9"))
 check("under -p on stderr, and not in the answer",
-      "providers.json cannot be read" in done.stderr and "providers.json" not in done.stdout,
+      "providers.json cannot be read" in done.stderr and "providers.json" not in done.stdout
+      and done.stderr.count("mcp.json cannot be read") == 1,
       done.stderr[-300:])
 
 print()
