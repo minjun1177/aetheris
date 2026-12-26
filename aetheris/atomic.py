@@ -107,6 +107,58 @@ def _set_aside(path: str, kind: type, private: bool) -> str:
     return kept
 
 
+BACKUP = ".bak"
+
+
+def read_object(path: str):
+    """The JSON object in a file, {} when it is not there, None when it does not read."""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def back_up(path: str, data: dict) -> None:
+    """Keep `data`, which `path` holds, beside it for the day it does not read."""
+    try:
+        if not os.path.exists(path + BACKUP) or read_object(path + BACKUP) != data:
+            write_json(path + BACKUP, data, private=True, check=False)
+    except Exception:
+        pass                    # a home that cannot be written still works
+
+
+def read_or_backup(path: str, renew: bool = True) -> tuple:
+    """(what a file edited by hand says, what is wrong with it).
+
+    A comma too many used to undo all of it - every deny rule, the sandbox. So
+    it is copied each time it reads well, and when it does not the copy is
+    used, and said to be. With no copy either there is only what is wrong, and
+    None. Raises FileNotFoundError: one that was deleted was meant to be.
+    """
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        problem = "" if isinstance(data, dict) else "it does not hold a JSON object"
+    except FileNotFoundError:
+        raise
+    except Exception as error:
+        problem = str(error) or type(error).__name__
+    if not problem:
+        if renew:
+            back_up(path, data)
+        return data, ""
+    problem = f"{path} cannot be read ({problem})"
+    if os.path.exists(path + BACKUP):
+        copy = read_object(path + BACKUP)
+        if copy is not None:
+            return copy, f"{problem}, so the copy from when it last could is used: {path}{BACKUP}"
+    return None, problem
+
+
 def _relax(temporary: str, target: str) -> None:
     """Give an ordinary file the permissions it should have.
 

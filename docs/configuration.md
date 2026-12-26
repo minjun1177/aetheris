@@ -32,7 +32,8 @@ switch, a number for a number, commas for a list - and a negative number is
 refused, because none of them mean anything below zero and one fails much later
 and somewhere else. Nothing above zero is second-guessed: this file was always
 editable by hand, and the same latitude belongs here. A `settings.json` that
-will not parse is ignored entirely and the harness starts on the defaults.
+will not parse is not used: [the copy from when it last did](#a-file-broken-by-hand)
+is.
 A name in it that this version does not know - a typo, or a setting from a
 newer release - is named at start-up and left in the file: `/set` rewrites only
 the entry it changes, so it neither drops that name nor a change another
@@ -277,6 +278,26 @@ Commands run only while the panel is on screen.
 A name that does not exist is said at start-up, and that entry is left at its
 default. Version 1.5.0 kept these settings in `settings.json`: what is still
 there counts until `sidebar.json` says otherwise.
+
+## A file broken by hand
+
+`settings.json`, `sidebar.json`, `permissions.json`, `hooks.json` and `mcp.json`
+in `~/.aetheris/` are copied each time they are read well, to `settings.json.bak`
+and so on beside them. When one of them does not read - a comma too many, an
+empty file after a crash - the copy is used, and start-up says which file it is,
+where it is broken and that the older copy is in use. So a slip in
+`permissions.json` does not take your deny rules with it.
+
+The broken file is left as it is for you to mend. `/set` over a broken
+`settings.json` or `sidebar.json` writes a good one from the copy, and keeps the
+broken one as `settings.json.unreadable`. A file you delete is not brought back.
+
+Only a file that is not JSON counts as broken. One wrong value in a good file is
+skipped by itself and said, as before.
+
+`providers.json` is never copied, since it can hold API keys and one you remove
+has to be gone. Broken, it is said at start-up, and nothing in it is used. A
+project's own files are not copied either; version control has them.
 
 ## Instructions files
 

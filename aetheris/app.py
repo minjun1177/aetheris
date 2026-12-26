@@ -6487,6 +6487,8 @@ def _headless(args: argparse.Namespace, resume_id: str) -> int:
             out.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
             out.flush()
         events.listen(send)
+    for problem in tui.file_problems():
+        print(f"aetheris: {problem}", file=sys.stderr)
     report, error, status = {}, "", 0
     # "Tool call limit reached - carry on?" has nobody to answer it here: input
     # is closed, so it was always a no, and a run stopped after ten calls.
@@ -6618,6 +6620,7 @@ def cli() -> None:
     shell_session.exit_on_signals()
     _use_utf8_output()
     _take_over()                    # out of the environment before anything runs in it
+    config.back_up_settings()
     args = _parse_args(sys.argv[1:])
     # Before anything is started, and before the first turn can ask to run a
     # command: what this does to the machine it is on. Asked once per machine.

@@ -34,6 +34,11 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **A settings file broken by hand no longer loses what it said.** One comma
+  too many in `permissions.json` took every deny rule with it, and start-up did
+  not say so. `settings.json`, `sidebar.json`, `permissions.json`, `hooks.json`
+  and `mcp.json` are now copied when they read well, and the copy is used, and
+  said to be, when they do not. A broken `providers.json` is said too.
 - **`/restart`.** Starts Aetheris again in the same terminal, in the same
   conversation and with the same options: after `/update`, or an edit to
   `sidebar.json`. It asks first when jobs, shells, loops or an unsaved

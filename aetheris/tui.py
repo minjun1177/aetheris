@@ -144,6 +144,16 @@ def _logo() -> str:
     return f"{S.ACCENT}{S.BOLD}\n{_LOGO_WIDE if fits else _LOGO_NARROW}\n{S.R}"
 
 
+def file_problems() -> list:
+    """What is wrong with the person's own files, to be said at start-up."""
+    from aetheris import hooks, permissions
+    permissions.load_rules()
+    hooks.load()
+    providers.load_state()
+    return [*config.SETTINGS_PROBLEMS, *(problem for problem in (
+        permissions.file_problem, hooks.file_problem, providers.file_problem) if problem)]
+
+
 def _welcome():
     memory_count = len(load_memory())
     session_count = len(list_sessions())
@@ -179,7 +189,7 @@ def _welcome():
         # Only where it fits: on a terminal with no row to spare, the tip
         # pushed the logo off the top - the one thing meant to be seen.
         print(f"  {S.WARN}⚠ Tip: pip install prompt_toolkit for history & autocompletion.{S.R}")
-    for problem in config.SETTINGS_PROBLEMS:
+    for problem in file_problems():
         # Always shown, room or not: a setting silently at its default - the
         # sandbox off, say - is worth a row of the banner.
         print(f"  {S.WARN}⚠ {problem}{S.R}")

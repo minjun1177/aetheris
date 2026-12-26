@@ -200,6 +200,8 @@ check("and the one put back to its default does not",
 
 # The harness has to start when its settings file is broken. A file that will
 # not parse is one bad afternoon; a harness that will not open is a worse one.
+# With a copy of it that is used instead: `test_config_backup`. This is without.
+os.remove(config.SETTINGS_FILE + ".bak")
 with open(config.SETTINGS_FILE, "w", encoding="utf-8") as handle:
     handle.write("{ this is not json")
 check("a settings file that will not parse leaves every default alone",
@@ -351,6 +353,7 @@ check("an old value that cannot be taken out is said, and no more than that",
       and in_subprocess(SHOW).startswith("60"), message)
 config.set_setting("SIDEBAR_SECTIONS", "default")     # or this process would save it again
 write(config.SETTINGS_FILE, {"VM_TIMEOUT": 45})
+os.remove(config.SIDEBAR_FILE + ".bak")
 write(config.SIDEBAR_FILE, '{"SIDEBAR_WIDTH": 44,}')
 check("a comma too many leaves the sidebar at its defaults and the rest alone",
       in_subprocess(SHOW) == f"42 {EVERY}" and "cannot be read" in in_subprocess(SAID)

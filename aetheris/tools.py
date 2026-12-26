@@ -4096,12 +4096,14 @@ def _harness_controls() -> dict:
               ("plugin directory list", marketplace.directory_cache_file()),
               ("record of the .git entries made before the sandbox", git_ops._ledger_file())]
     found = {}
-    for label, path in (("settings", config.SETTINGS_FILE),
-                        ("settings", config.SIDEBAR_FILE),
-                        ("permission rules", permissions.USER_CONFIG_FILE),
-                        ("hooks", _hooks.user_config_file()),
-                        ("MCP servers", mcp_client.USER_CONFIG_FILE),
-                        ("trusted project files", trust.trust_file()), *claude):
+    edited = [("settings", config.SETTINGS_FILE),
+              ("settings", config.SIDEBAR_FILE),
+              ("permission rules", permissions.USER_CONFIG_FILE),
+              ("hooks", _hooks.user_config_file()),
+              ("MCP servers", mcp_client.USER_CONFIG_FILE)]
+    # And the copy of each, which is used in its place when it does not read.
+    edited += [(label, path + atomic.BACKUP) for label, path in edited]
+    for label, path in (*edited, ("trusted project files", trust.trust_file()), *claude):
         try:
             found[_canonical(path)] = label
         except (OSError, ValueError):

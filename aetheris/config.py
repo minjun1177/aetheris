@@ -1362,16 +1362,12 @@ def defaults() -> dict:
     return dict(_DEFAULTS)
 
 
-def _on_disk(path: str):
-    """What a settings file holds now; None when it cannot be read as one."""
-    try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            data = json.load(handle)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+def back_up_settings() -> None:
+    """Copy the two files, where they read well. Called at start-up, not on import."""
+    for path in (SETTINGS_FILE, SIDEBAR_FILE):
+        data = atomic.read_object(path)
+        if data is not None and os.path.exists(path):
+            atomic.back_up(path, data)
 
 
 def _record(path: str, name: str) -> str:
@@ -1382,13 +1378,16 @@ def _record(path: str, name: str) -> str:
     another running Aetheris made after this one started. Returns where a file
     that could not be read was kept, or "".
     """
-    data = _on_disk(path)
+    data = atomic.read_object(path)
     if data is None:            # unreadable: `write_json` keeps it beside the new one
-        data = {key: value for key, value in _saved.items() if _file_of(key) == path}
+        data = (atomic.read_object(path + atomic.BACKUP)
+                or {key: value for key, value in _saved.items() if _file_of(key) == path})
     data = {key: value for key, value in data.items() if str(key).strip().upper() != name}
     if name in _saved and _file_of(name) == path:
         data[name] = _saved[name]
-    return atomic.write_json(path, data)
+    kept = atomic.write_json(path, data)
+    atomic.back_up(path, data)
+    return kept
 
 
 def set_setting(name: str, raw) -> tuple:
@@ -1424,7 +1423,7 @@ def set_setting(name: str, raw) -> tuple:
         # 1.5.0 kept the sidebar's in settings.json, which is still read: an
         # old value left there would come back once sidebar.json has none.
         if path != SETTINGS_FILE and any(str(key).strip().upper() == name
-                                         for key in _on_disk(SETTINGS_FILE) or ()):
+                                         for key in atomic.read_object(SETTINGS_FILE) or ()):
             _record(SETTINGS_FILE, name)
     except Exception as error:
         return True, (f"{path}; an older value is still in {SETTINGS_FILE}, which could "
@@ -1448,23 +1447,19 @@ def _load(path: str, kind: str) -> list:
     """Apply one settings file. Returns the names it changed.
 
     It fails open, one entry at a time: a setting this version no longer has,
-    or a value of the wrong type, is skipped and the rest are applied. A file
-    that cannot be read at all leaves every default exactly as written above -
-    the harness must still start when its settings file is broken.
+    or a value of the wrong type, is skipped and the rest are applied. For a
+    file that cannot be read at all its copy is used, and with none every
+    default is as written above - the harness must still start.
     """
     try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            data = json.load(handle)
+        data, problem = atomic.read_or_backup(path, renew=False)    # an import writes nothing
     except FileNotFoundError:
         return []
-    except Exception as error:
-        SETTINGS_PROBLEMS.append(f"{path} cannot be read ({error}), so every "
-                                 f"{kind} is at its default")
+    if data is None:
+        SETTINGS_PROBLEMS.append(f"{problem}, so every {kind} is at its default")
         return []
-    if not isinstance(data, dict):
-        SETTINGS_PROBLEMS.append(f"{path} is not a JSON object, so every {kind} "
-                                 "is at its default")
-        return []
+    if problem:
+        SETTINGS_PROBLEMS.append(problem)
 
     if path == SIDEBAR_FILE:
         # First, wherever it stands in the file: the list of sections names these.

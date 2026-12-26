@@ -1802,11 +1802,20 @@ def _read_file() -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+file_problem = ""               # what is wrong with the file as a whole, for start-up
+
+
 def load_state(force: bool = False) -> dict:
-    global _state, _last_read
+    global _state, _last_read, file_problem
     if _state and not force:
         return _state
-    data = _read_file() or {}
+    data = _read_file()
+    # Never copied for this, unlike the other files: it can hold keys, and one
+    # that was taken out has to be gone.
+    file_problem = ("" if data is not None or not os.path.exists(CONFIG_PATH) else
+                    f"{CONFIG_PATH} cannot be read, so no provider or key in it is in use - "
+                    "mend it, or /connect again")
+    data = data or {}
     data.setdefault("active", "ollama")
     data.setdefault("providers", {})
     if not isinstance(data["providers"], dict):

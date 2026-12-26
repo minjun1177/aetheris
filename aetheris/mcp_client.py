@@ -1064,7 +1064,10 @@ def _read_config(path: str, plugin: bool = False) -> dict:
         raise MCPError(f"{path}: invalid JSON ({e})")
     except Exception as e:
         raise MCPError(f"{path}: {e}")
+    return _servers_in(data, plugin)
 
+
+def _servers_in(data: dict, plugin: bool = False) -> dict:
     servers = data.get("mcpServers", data.get("servers"))
     if servers is None and plugin:      # a plugin's .mcp.json may be the bare {name: spec} table
         servers = data
@@ -1112,6 +1115,14 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
                     entries[item.name] = item.spec
                 if answer is False:
                     declined.add(item.name)
+        elif source == "user":
+            from aetheris import atomic
+            data, problem = atomic.read_or_backup(path)
+            if problem:
+                errors.append(problem)
+            if data is None:
+                continue
+            entries = _servers_in(data)
         else:
             try:
                 entries = _read_config(path, source.startswith("plugin"))

@@ -69,11 +69,15 @@ def config_paths() -> list[tuple[str, str]]:
     return paths
 
 
+file_problem = ""               # what is wrong with the home's file as a whole, for start-up
+
+
 def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
     """Read the rule files. Rules from every file apply; deny always wins."""
-    global _loaded
+    global _loaded, file_problem
     if _loaded and not force:
         return _rules
+    file_problem = ""
 
     rules: dict[str, list[tuple[str, str]]] = {verdict: [] for verdict in VERDICTS}
     _secret_grants.clear()
@@ -90,8 +94,15 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
                 continue        # .permissions.json wins over permissions.json
             seen_project = True
         try:
-            with open(path, "r", encoding="utf-8-sig") as f:
-                data = json.load(f)
+            if source == "user":
+                data, file_problem = atomic.read_or_backup(path)
+                if file_problem:
+                    errors.append(file_problem)
+                if data is None:
+                    continue
+            else:
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    data = json.load(f)
         except json.JSONDecodeError as e:
             errors.append(f"{path}: invalid JSON ({e})")
             continue

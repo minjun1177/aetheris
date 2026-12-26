@@ -113,16 +113,18 @@ class Hook:
 _hooks: list = []
 _loaded = False
 errors: list = []
+file_problem = ""               # what is wrong with the home's file as a whole, for start-up
 # Project files that are there but not trusted, so none of their hooks run.
 untrusted: list = []
 
 
 def load(force: bool = False) -> list:
     """Every hook from every file that may be used. Never raises."""
-    global _loaded
+    global _loaded, file_problem
     if _loaded and not force:
         return _hooks
-    from aetheris import permissions, trust
+    from aetheris import atomic, permissions, trust
+    file_problem = ""
     _hooks.clear()
     errors.clear()
     untrusted.clear()
@@ -134,8 +136,15 @@ def load(force: bool = False) -> list:
                 untrusted.append(path)
             continue
         try:
-            with open(path, "r", encoding="utf-8-sig") as handle:
-                data = json.load(handle)
+            if source == "user":
+                data, file_problem = atomic.read_or_backup(path)
+                if file_problem:
+                    errors.append(file_problem)
+                if data is None:
+                    continue
+            else:
+                with open(path, "r", encoding="utf-8-sig") as handle:
+                    data = json.load(handle)
         except (OSError, ValueError) as error:
             errors.append(f"{path}: cannot be read ({error})")
             continue

@@ -133,7 +133,7 @@ an adversary.
 
 **No rule reaches the harness's own controls.** The files in `~/.aetheris/` that
 decide what may run - `settings.json`, `sidebar.json`, `permissions.json`, `hooks.json`,
-`mcp.json`, `trusted-configs.json` (and `providers.json`, which holds the keys) -
+`mcp.json` and the `.bak` copy of each, `trusted-configs.json` (and `providers.json`, which holds the keys) -
 are refused to every file tool, and so are the ones that run commands here without
 a question: `~/.claude/settings.json`, everything in a trusted plugin's folder,
 the two lists that say which folders are plugins (`~/.aetheris/plugins.json` and
