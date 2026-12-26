@@ -86,6 +86,8 @@ A promise.
 kept = update.since(LOG, "1.9.0")
 check("what is newer, then this version's own, and no older",
       [word in kept for word in ("soon", "ten", "nine", "eight")] == [True, True, True, False], kept)
+check("nor the rule between two of them",
+      "---" not in update.since(LOG.replace("## 1.9.0", "---\n\n## 1.9.0"), "1.9.0"))
 check("without the pages that are not a version", "promise" not in kept and "Words" not in kept, kept)
 check("a version the log does not have shows what is newer than it",
       "nine" in update.since(LOG, "1.8.5") and "eight" not in update.since(LOG, "1.8.5"))

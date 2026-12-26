@@ -104,7 +104,8 @@ for name, (data, look, seen, nothing) in FILES.items():
     put(f"{name}.last-good", "{ nor this")
     shown, said = start(look)
     check("with a broken copy as well it starts on nothing, and says so",
-          shown == nothing and len(said) == 1 and ".last-good" not in said[0], f"{shown} {said}")
+          shown == nothing and len(said) == 1 and ".last-good" not in said[0]
+          and "so " in said[0].partition("cannot be read")[2], f"{shown} {said}")
     config.AUTO_ALLOW = True        # nobody is asked
     result = tools.dispatch_tool("write_file", {"filepath": os.path.join(HOME, f"{name}.last-good"),
                                                 "content": json.dumps(data)})

@@ -140,6 +140,10 @@ answers[:] = ["y"]
 check("which starts afresh when there is no file at all, not in one with a name like it",
       restart(TALK) is app._LEAVE and app._restart == "", str(app._restart))
 session.atomic.write_json = real_write
+config.TDD_LOCK = True
+answers[:] = ["n"]
+check("and a /tdd that is armed", restart(TALK) is app._HANDLED and "/tdd" in asked[0], str(asked))
+config.TDD_LOCK = False
 real_running, remote.running = remote.running, lambda: True
 answers[:] = ["n"]
 check("and a phone's link", restart(TALK) is app._HANDLED and "remote" in asked[0], str(asked))
@@ -191,16 +195,50 @@ check("so do the provider and its model, whatever another window chose since",
       (providers.current().name, providers.current().model) == ("anthropic", "claude-x"),
       str((providers.current().name, providers.current().model)))
 check("nothing the program runs sees it", app._HANDED_OVER not in os.environ)
-# /restore changes what is chosen, not the provider this session goes on with.
-providers.load_state()["active"], providers._active = "anthropic", None
-providers.current()
-providers.load_state()["active"] = "openai"
-check("after a /restore it is the restored provider that starts",
-      app._handed_over()["provider"][0] == "openai", str(app._handed_over()["provider"]))
+# Another window chose a provider that costs money, and something here (/backup,
+# for one) read the file again. This session is still where it was.
+providers.load_state()["active"], providers._active = "ollama", None
+providers.settings_for("ollama").pop("model", None)
+used = providers.current().model
+with open(providers.CONFIG_PATH, "w", encoding="utf-8") as handle:
+    app.json.dump({"active": "anthropic", "providers": {"anthropic": {"model": "claude-x"},
+                                                        "ollama": {"model": "other:70b"}}}, handle)
+providers.load_state(force=True)
+check("another window's provider and model are not taken up, not even where none was saved here",
+      used and app._handed_over()["provider"] == ["ollama", used], str(app._handed_over()["provider"]))
+app._restored_providers = True
+check("after a /restore the file's are, which is what it was for", app._handed_over()["provider"] is None)
+app._restored_providers = False
+os.remove(providers.CONFIG_PATH)
+providers.load_state(force=True)
+
+config.CUSTOM_PERSONA, config.SESSION_TITLE = "Be terse", "My title"
+handed = app.json.dumps(app._handed_over())
+config.CUSTOM_PERSONA, config.SESSION_TITLE = "", ""
+os.environ[app._HANDED_OVER] = handed
+app._take_over()
+check("a persona and a title go along with nothing said yet, when no file holds them",
+      (config.CUSTOM_PERSONA, config.SESSION_TITLE) == ("Be terse", "My title"))
+config.CUSTOM_PERSONA, config.SESSION_TITLE = "", ""
+
+config.set_setting("AUTO_ALLOW", "on")
+real_write = config.atomic.write_json
+config.atomic.write_json = full_disk
+_, said = config.set_setting("AUTO_ALLOW", "off")
+config.atomic.write_json = real_write
+check("a /set that could not be written is one for this session, and goes along as that",
+      "this session only" in said and app._handed_over()["settings"].get("AUTO_ALLOW") is False,
+      f"{said} {app._handed_over()['settings']}")
+config.set_setting("AUTO_ALLOW", "default")
+config.SETTINGS_PROBLEMS.clear()
 for odd in ("{not json", "[]", '{"settings": {"NO_SUCH": 1, "NUM_CTX": "lots"}}'):
     os.environ[app._HANDED_OVER] = odd
     app._take_over()
 check("and one that cannot be read stops nothing", config.NUM_CTX == 8192)
+check("but is said in the banner, for the screen is cleared before it",
+      len(config.SETTINGS_PROBLEMS) >= 3 and all("restart" in said for said in config.SETTINGS_PROBLEMS)
+      and any("NUM_CTX" in said for said in config.SETTINGS_PROBLEMS), str(config.SETTINGS_PROBLEMS))
+config.SETTINGS_PROBLEMS.clear()
 for name in ("AUTO_ALLOW", "REMOTE_ENABLED", "NUM_CTX", "PLANMODE", "GIT_AUTO_COMMIT"):
     config.set_setting(name, "default")
 config.ADDED_DIRS[:], providers._active = [], None

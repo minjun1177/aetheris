@@ -405,6 +405,7 @@ def run(ask, windows: bool = os.name == "nt", scripts_dir: str = "") -> None:
 def since(text: str, version: str = __version__) -> str:
     """A changelog from its newest entry down to `version`'s own."""
     kept = []
+    text = re.sub(r"(?m)^---\n+", "", text)          # the rule between two versions
     for section in re.split(r"(?m)^(?=## )", text)[1:]:
         name = (section[3:].split() or [""])[0]
         if not re.match(r"Unreleased$|\d", name):

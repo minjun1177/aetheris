@@ -140,6 +140,8 @@ def load(force: bool = False) -> list:
         try:
             if source == "user":
                 data, file_problem = atomic.read_or_backup(path)
+                if data is None:
+                    file_problem += ", so none of its hooks run"
                 if file_problem:
                     errors.append(file_problem)
                 if data is None:

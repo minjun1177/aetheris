@@ -54,8 +54,10 @@ from aetheris import config as _config, providers as _providers   # noqa: E402
 _config.SETTINGS_PROBLEMS.append("settings.json cannot be read (x)")
 was, _providers.file_problem = _providers.file_problem, "providers.json cannot be read"
 said = [line.detail for line in doctor._config_files() if line.status == "fail"]
+fixes = [line.fix for line in doctor._config_files() if "cannot be read" in line.detail]
 _config.SETTINGS_PROBLEMS.pop()
 _providers.file_problem = was
+check("with a fix for a file, not for an entry in it", fixes == ["mend the file"] * 2, str(fixes))
 check("a broken settings or providers file is in the report too",
       any("settings.json" in detail for detail in said)
       and any("providers.json" in detail for detail in said), str(said))

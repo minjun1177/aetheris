@@ -165,7 +165,7 @@ rather than the whole conversation - `/export` is still how a transcript
 leaves this machine. Without `prompt_toolkit` installed, a remote line lands at
 the next Enter here instead of interrupting the prompt.
 
-`/exit` is the one command the link will not run: closing the session from a
+`/exit` and `/restart` are the commands the link will not run: closing the session from a
 phone leaves the phone with nothing to reconnect to, and the terminal with a
 prompt nobody asked to leave. It says so and waits for the keyboard.
 

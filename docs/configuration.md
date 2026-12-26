@@ -293,7 +293,7 @@ The broken file is left as it is for you to mend. `/set` over a broken
 broken one as `settings.json.unreadable`. A file you delete is not brought back,
 and its copy goes with it at the next start.
 
-Only a file that is not JSON counts as broken. One wrong value in a good file is
+Only a file that is not a JSON object counts as broken. One wrong value in a good file is
 skipped by itself and said, as before.
 
 `providers.json` is never copied, since it can hold API keys and one you remove

@@ -57,8 +57,8 @@ only takes effect at the next start.
   become this session.
 * What was changed for this session only goes along, in an environment
   variable read once: the switches (approvals turned back on must not be off
-  again), the provider and model, the added folders, and what `/undo` and
-  `/diff` count from.
+  again), the provider and model in use, the added folders, the persona and
+  title, and what `/undo` and `/diff` count from.
 * Asked first when something would be lost: running jobs, open shells, `/loop`
   and `/schedule` tasks, the remote's link, or a conversation that is not being
   saved or could not be.

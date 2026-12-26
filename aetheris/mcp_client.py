@@ -1123,6 +1123,8 @@ def load_servers(force: bool = False) -> dict[str, MCPServer]:
                 data, problem = atomic.read_or_backup(path)
             except FileNotFoundError:       # deleted since it was looked for
                 continue
+            if data is None:
+                problem += ", so none of its servers are used"
             if problem:
                 errors.append(problem)
             if data is None:

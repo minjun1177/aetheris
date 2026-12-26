@@ -102,7 +102,8 @@ def _config_files() -> list:
         problems += list(commands.discover(tui.reserved_names())[1])
     except Exception as error:
         problems.append(f"custom commands: {error}")
-    lines = [Line("fail", "config", problem, "fix or remove the entry") for problem in problems]
+    lines = [Line("fail", "config", problem, "mend the file" if "cannot be read" in problem
+                  else "fix or remove the entry") for problem in problems]
     waiting = list(hooks.untrusted) + list(mcp_client.untrusted) + list(permissions.untrusted)
     for path in dict.fromkeys(waiting):
         lines.append(Line("warn", "config", f"{path} is not trusted, so it is not used",

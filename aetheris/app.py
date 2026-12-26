@@ -4328,6 +4328,7 @@ _restart = None                 # the session `cli` starts again in: "" for a ne
 
 
 _HANDED_OVER = "AETHERIS_RESTARTED"      # what `/restart` tells the program it starts
+_restored_providers = False     # /restore replaced them: the next start is to use its own
 
 
 def _handed_over() -> dict:
@@ -4338,11 +4339,14 @@ def _handed_over() -> dict:
     setting says so.
     """
     saved = {**config.defaults(), **config.saved_settings()}
-    # As it is chosen, not `current()`: after a /restore those are two things.
-    provider = providers.load_state()["active"]
+    # The one in use, not the one last chosen: that may be another window's, read
+    # from the file since, and the conversation would go to it and be billed.
+    provider = providers.current()
     return {"settings": {name: value for name, value in config.settable().items()
                          if value != saved[name]},
-            "provider": [provider, providers.settings_for(provider).get("model", "")],
+            "provider": None if _restored_providers else [provider.name, provider.model],
+            "persona": config.CUSTOM_PERSONA,       # in no file while nothing was said
+            "title": config.SESSION_TITLE,
             "dirs": config.ADDED_DIRS,
             "checkpoints": checkpoint._MINE,        # whose writes /undo takes back
             "head": _session_start_head}            # what /diff counts from
@@ -4359,19 +4363,25 @@ def _take_over() -> None:
         for name, value in handed["settings"].items():
             if name in config.settable():
                 value, problem = config.parse_setting(name, value)
-                if not problem:
+                if problem:
+                    config.SETTINGS_PROBLEMS.append(
+                        f"{name} was not carried over the restart ({problem})")
+                else:
                     setattr(config, name, value)
         # In memory only: another window may have saved a choice of its own.
-        name, model = handed["provider"]
-        providers.load_state()["active"] = name
-        if model:
-            providers.settings_for(name)["model"] = model
+        if handed["provider"]:
+            name, model = handed["provider"]
+            providers.load_state()["active"] = name
+            if model:
+                providers.settings_for(name)["model"] = model
+        config.CUSTOM_PERSONA, config.SESSION_TITLE = handed["persona"], handed["title"]
         config.ADDED_DIRS[:] = handed["dirs"]
         checkpoint._MINE = handed["checkpoints"]
         _session_start_head = handed["head"]
     except Exception as error:
-        print(f"  {S.WARN}⚠ Not everything was carried over the restart: "
-              f"{type(error).__name__}: {error}{S.R}")
+        # For the banner: what is printed now is wiped before it.
+        config.SETTINGS_PROBLEMS.append("not everything was carried over the restart: "
+                                        f"{type(error).__name__}: {error}")
 
 
 def _is_saved(messages: list, session_id: str) -> bool:
@@ -4389,6 +4399,8 @@ def _lost_by_restart(chat) -> list:
     lost = [f"{count} {what}{'s' if count > 1 else ''}" for count, what in counted if count]
     if remote.running():
         lost.append("the remote's link")
+    if config.TDD_LOCK:
+        lost.append("the /tdd that is armed")
     if len(chat.messages) > 1:
         if not config.SAVE_CHAT_HISTORY:
             lost.append("this conversation, which is not being saved")
@@ -4696,6 +4708,7 @@ async def _cmd_backup(chat, user_input: str, cmd: str):
 
 async def _cmd_restore(chat, user_input: str, cmd: str):
     """`/restore <file>`: the chosen parts of a /backup, into this home."""
+    global _restored_providers
     import zipfile
     from aetheris import transfer
     path = os.path.expanduser(user_input[len("/restore"):].strip())
@@ -4709,6 +4722,7 @@ async def _cmd_restore(chat, user_input: str, cmd: str):
         print(f"  {S.ERR}✗ Could not restore {path}: {error}{S.R}\n")
         return _HANDLED
     if done:
+        _restored_providers = _restored_providers or "providers" in done
         labels = ", ".join(transfer.BY_KEY[key].label.lower() for key in done)
         print(f"  {S.OK}✓ Restored {labels}.{S.R} {S.GRAY}/restart to use the "
               f"restored settings, providers and MCP servers.{S.R}\n")

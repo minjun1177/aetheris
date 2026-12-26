@@ -98,6 +98,8 @@ def load_rules(force: bool = False) -> dict[str, list[tuple[str, str]]]:
         try:
             if source == "user":
                 data, file_problem = atomic.read_or_backup(path)
+                if data is None:
+                    file_problem += ", so none of its rules count, the deny ones too"
                 if file_problem:
                     errors.append(file_problem)
                 if data is None:

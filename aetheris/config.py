@@ -1406,6 +1406,7 @@ def set_setting(name: str, raw) -> tuple:
             return False, problem
 
     globals()[name] = value
+    before = dict(_saved)
     if value == _DEFAULTS.get(name):
         _saved.pop(name, None)      # back to the default: stop recording it
     else:
@@ -1418,6 +1419,8 @@ def set_setting(name: str, raw) -> tuple:
         if kept:
             return True, f"{path}; the one that was there could not be read and is kept as {kept}"
     except Exception as error:
+        _saved.clear()
+        _saved.update(before)       # as the file still has it
         return True, (f"changed for this session only - {path} could "
                       f"not be written ({error})")
     try:
