@@ -23,6 +23,7 @@ from aetheris import __version__, config
 
 INTERVAL = 0.3          # seconds a line is fresh for
 TIMEOUT = 2.0           # seconds the command gets
+OUTPUT_BYTES = 64 * 1024        # the most that is read of what a command prints
 
 # Set by `app`: what the session looks like right now, as the keys `payload`
 # reads. And how to ask the prompt to draw again.
@@ -134,39 +135,62 @@ def _reap(process) -> None:
         pass
 
 
-def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:
-    """The command's first line, made safe to draw; "" if it failed. Never raises."""
-    global last_error
-    from aetheris import providers
+def execute(command_line: str, data: dict, timeout: float) -> tuple:
+    """(what the command printed, what went wrong), given `data` as JSON. Never raises.
+
+    One that prints without end is stopped at `OUTPUT_BYTES`, which is no
+    fault: what it printed so far is what it had to say.
+    """
+    from aetheris import providers, shell_session
     try:
         process = subprocess.Popen(
             command_line, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            env=providers.child_environment(), cwd=os.getcwd(),
+            stderr=subprocess.DEVNULL, env=providers.child_environment(), cwd=os.getcwd(),
             # Its own group, so a timeout takes what the shell started with it.
             start_new_session=(os.name != "nt"),
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     except Exception as error:
-        last_error = f"'{command_line}' could not start: {error}"
-        return ""
+        return "", f"could not start: {error}"
+    late = threading.Event()
+
+    def give_up() -> None:
+        late.set()
+        shell_session.kill_process_tree(process)    # ends the read below too
+
+    timer = threading.Timer(timeout, give_up)
+    timer.daemon = True
+    timer.start()
     try:
-        stdout, _ = process.communicate(json.dumps(data), timeout=timeout)
-    except subprocess.TimeoutExpired:
-        from aetheris import shell_session
+        try:
+            process.stdin.write(json.dumps(data).encode("utf-8"))
+            process.stdin.close()
+        except OSError:
+            pass                    # it does not read its input
+        printed = process.stdout.read(OUTPUT_BYTES)
+        cut = len(printed) == OUTPUT_BYTES
+        if cut:
+            shell_session.kill_process_tree(process)
+        process.wait()
+    except Exception as error:
         shell_session.kill_process_tree(process)
         _reap(process)
-        last_error = f"'{command_line}' took longer than {timeout:g}s"
-        return ""
-    except Exception as error:
-        from aetheris import shell_session
-        shell_session.kill_process_tree(process)
-        last_error = f"'{command_line}' failed: {error}"
-        return ""
-    if process.returncode != 0:
-        last_error = f"'{command_line}' exited {process.returncode}"
-        return ""
-    last_error = ""
-    first = (stdout or "").splitlines()[0] if (stdout or "").strip() else ""
+        return "", f"failed: {error}"
+    finally:
+        timer.cancel()
+        process.stdout.close()
+    if late.is_set():
+        return "", f"took longer than {timeout:g}s"
+    if process.returncode != 0 and not cut:
+        return "", f"exited {process.returncode}"
+    return printed.decode("utf-8", "replace"), ""
+
+
+def run(command_line: str, data: dict, timeout: float = TIMEOUT) -> str:
+    """The command's first line, made safe to draw; "" if it failed. Never raises."""
+    global last_error
+    stdout, problem = execute(command_line, data, timeout)
+    last_error = f"'{command_line}' {problem}" if problem else ""
+    first = stdout.splitlines()[0] if stdout.strip() else ""
     return _clean(first, max(10, config.tw() - 2))
 
 

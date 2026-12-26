@@ -125,6 +125,96 @@ config.SIDEBAR_SECTIONS = config.defaults()["SIDEBAR_SECTIONS"]
 config.TODOS = []
 sidebar.CHANGED.clear()
 
+print("--- sections of the person's own ---")
+import time                                     # noqa: E402
+from aetheris import statusline                 # noqa: E402
+
+PY = f'"{sys.executable}"'
+own_dir = tempfile.mkdtemp(prefix="sidebar-own-")
+came_from = os.getcwd()
+os.chdir(own_dir)
+
+
+def write(name, text):
+    with open(name, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+
+
+def own(sections, until=None, seconds=8.0):
+    """The panel's rows with only these sections, once `until` is among them."""
+    config.SIDEBAR_CUSTOM = config._own_sections(sections)
+    config.SIDEBAR_SECTIONS = list(config.SIDEBAR_CUSTOM)
+    sidebar._own.clear()
+    return again(until, seconds)
+
+
+def again(until=None, seconds=8.0):
+    ends = time.monotonic() + seconds
+    while True:
+        rows = [text for text in shown()[2:-1] if text]
+        if until is None or any(until in row for row in rows) or time.monotonic() > ends:
+            return rows
+        time.sleep(0.02)
+
+
+numbers = "".join(f"line {n}\n" for n in range(1, 21))
+check("text, under its name as it was written",
+      own({"Note": {"text": "ship it\nby Friday"}}) == ["Note", "ship it", "by Friday"], str(again()))
+check("ten lines unless told otherwise",
+      own({"n": {"text": numbers}}) == ["n"] + [f"line {n}" for n in range(1, 11)], str(again()))
+write("list.md", numbers)
+check("a file of the working folder, from its start",
+      own({"f": {"file": "list.md", "lines": 2}}, "line 2") == ["f", "line 1", "line 2"], str(again()))
+check("or from its end",
+      own({"f": {"file": "list.md", "lines": 2, "from": "end"}}, "line 20")
+      == ["f", "line 19", "line 20"], str(again()))
+sidebar._own["f"]["due"] = 0.0
+write("list.md", numbers + "line 21\n\n")
+check("read again when it is due", again("line 21") == ["f", "line 20", "line 21"], str(again()))
+write("big.log", "x" * 300_000 + "\n" + numbers)
+check("only the end of a long file is read for its end",
+      own({"f": {"file": "big.log", "lines": 1, "from": "end"}}, "line") == ["f", "line 20"], str(again()))
+own({"f": {"file": "not-there.md"}, "t": {"text": "here"}})
+time.sleep(0.3)
+check("a file that is not there hides its section", again() == ["t", "here"], str(again()))
+check("a folder is said not to be a file",
+      any("not a file" in row for row in own({"f": {"file": "."}}, "not a file")), str(again()))
+if hasattr(os, "mkfifo"):
+    os.mkfifo("pipe")
+    check("and so is a pipe, which would never end",
+          any("not a file" in row for row in own({"f": {"file": "pipe"}}, "not a file")), str(again()))
+
+write("show.py", "import json, sys\nd = json.load(sys.stdin)\nprint(d['version'])\n"
+                 "print('\\x1b[31mred\\x1b[0m\\x1b[2J')\n")
+rows = own({"c": {"command": f"{PY} show.py"}}, "red")
+check("a command gets the session, and every line it prints is shown, without its colours",
+      rows == ["c", statusline.__version__, "red"], str(rows))
+check("one that fails says how", "✗ exited 3" in own({"c": {"command": f'{PY} -c "raise SystemExit(3)"',
+                                                          "every": 600}}, "exited"), str(again()))
+check("and is tried again soon, not in ten minutes",
+      sidebar._own["c"]["due"] - time.monotonic() <= 30)
+write("count.py", "open('runs', 'a').write('x')\nprint('ran')\n")
+own({"c": {"command": f"{PY} count.py", "every": 600}}, "ran")
+for _ in range(20):
+    shown()
+time.sleep(0.3)
+check("it runs once until it is due again, however often the panel is drawn",
+      open("runs").read() == "x", open("runs").read())
+started = time.monotonic()
+own({"c": {"command": f'{PY} -c "import time; time.sleep(3)"'}})
+check("drawing does not wait for it", time.monotonic() - started < 1)
+write("endless.py", "while True:\n    print('again')\n")
+started = time.monotonic()
+rows = own({"c": {"command": f"{PY} endless.py", "lines": 1}}, "again", 9)
+check("an endless output is cut off, not collected",
+      rows == ["c", "again"] and time.monotonic() - started < 6, f"{rows} {time.monotonic() - started:.1f}s")
+check("a wrong entry says so in its place and leaves the others",
+      own({"bad": {"file": 3}, "good": {"text": "here"}}) == ["bad", "✗ file is not text", "good", "here"],
+      str(again()))
+config.SIDEBAR_CUSTOM = {}
+config.SIDEBAR_SECTIONS = config.defaults()["SIDEBAR_SECTIONS"]
+os.chdir(came_from)
+
 print("--- the folder at the bottom ---")
 here = tempfile.mkdtemp(prefix="sidebar-repo-")
 os.makedirs(os.path.join(here, ".git"))

@@ -23,11 +23,12 @@ import atexit
 import contextlib
 import os
 import shutil
+import stat
 import sys
 import threading
 import time
 
-from aetheris import config
+from aetheris import config, statusline
 from aetheris.config import S
 
 REFRESH = 1.0                 # seconds between looks at what the panel shows
@@ -283,6 +284,81 @@ def _footer(width: int) -> str:
     return text
 
 
+# The person's own sections (`config.SIDEBAR_CUSTOM`). A file or a command is
+# looked at on a thread, and what the last look found is what is drawn: neither
+# a slow disk nor a slow command holds up the prompt.
+OWN_TIMEOUT = 10.0            # seconds a command gets
+OWN_RETRY = 30                # seconds at most until one that failed is tried again
+_own: dict = {}               # name -> {"rows", "due", "running"}
+_own_lock = threading.Lock()
+
+
+def _own_file(path: str, from_end: bool) -> str:
+    """The start or the end of a file, "" when it is not there."""
+    path = os.path.expanduser(path)
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise ValueError("not a file")          # a pipe or a device may never end
+        with open(path, "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            skipped = from_end and size > statusline.OUTPUT_BYTES
+            if skipped:
+                f.seek(size - statusline.OUTPUT_BYTES)
+            raw = f.read(statusline.OUTPUT_BYTES)
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except OSError as error:
+        raise ValueError(f"cannot be read: {error.strerror}") from None
+    if skipped:
+        raw = raw.split(b"\n", 1)[-1]               # not half a line
+    return raw.decode("utf-8-sig", "replace")
+
+
+def _own_text(text: str, section: dict) -> list:
+    """The lines of `text` the section shows, colours and other escapes taken out."""
+    found = [(S.GRAY, line.expandtabs(4).rstrip())
+             for line in statusline._ESCAPE.sub("", text).strip("\r\n").splitlines()]
+    if not any(line for _, line in found):
+        return []
+    count = section["lines"]
+    return found[-count:] if section["from"] == "end" else found[:count]
+
+
+def _own_look(name: str, section: dict, state: dict) -> None:
+    wait = section["every"]
+    try:
+        if section["kind"] == "file":
+            text, problem = _own_file(section["value"], section["from"] == "end"), ""
+        else:
+            text, problem = statusline.execute(section["value"], statusline.payload(state),
+                                               OWN_TIMEOUT)
+    except Exception as error:
+        text, problem = "", str(error) or type(error).__name__
+    rows = _own_text(text, section)
+    if problem:
+        rows, wait = [(S.WARN, f"✗ {problem}")], min(wait, OWN_RETRY)
+    with _own_lock:
+        _own[name] = {"rows": rows, "due": time.monotonic() + wait, "running": False}
+
+
+def _own_rows(name: str, state: dict) -> list:
+    section = config.SIDEBAR_CUSTOM[name]
+    if section["problem"]:
+        rows = [(S.WARN, f"✗ {section['problem']}")]
+    elif section["kind"] == "text":
+        rows = _own_text(section["value"], section)
+    else:
+        with _own_lock:
+            seen = _own.setdefault(name, {"rows": [], "due": 0.0, "running": False})
+            look = not seen["running"] and time.monotonic() >= seen["due"]
+            seen["running"] = seen["running"] or look
+            rows = seen["rows"]
+        if look:
+            threading.Thread(target=_own_look, args=(name, section, state), daemon=True,
+                             name="sidebar-own").start()
+    return [(S.INFO, section["title"]), *rows, ("", "")] if rows else []
+
+
 def lines(height: int, width: int) -> list:
     """What the panel shows, one (style, text) per row, at most `height` rows."""
     state = {}
@@ -298,7 +374,8 @@ def lines(height: int, width: int) -> list:
 
     for name in config.SIDEBAR_SECTIONS:
         try:
-            rows += SECTIONS[name](state, width)
+            rows += (SECTIONS[name](state, width) if name in SECTIONS
+                     else _own_rows(name, state))
         except Exception:
             pass                  # a section that cannot be read is left out
 

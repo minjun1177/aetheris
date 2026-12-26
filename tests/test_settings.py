@@ -294,6 +294,34 @@ check("so 'default' does not bring the old value back",
 write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["todo", "mpc"], "SIDEBAR_WIDTH": 44})
 check("a wrong name typed in an editor costs that entry only, and is said",
       in_subprocess(SHOW) == f"44 {EVERY}" and "mpc" in in_subprocess(SAID), in_subprocess(SAID))
+OWN = {"Weather": {"command": "echo hi", "every": 600}, "log": {"file": "x", "from": "end", "lines": 5}}
+write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["log", "weather", "todo"], "SIDEBAR_CUSTOM": OWN})
+check("a section of one's own is named in the list, above it in the file or below",
+      in_subprocess(SHOW) == "42 log weather todo" and in_subprocess(SAID) == "[]", in_subprocess(SAID))
+check("/set takes its name too, and keeps what is in the file",
+      in_subprocess("from aetheris import config; "
+                    "print(config.set_setting('SIDEBAR_SECTIONS', 'WEATHER,context')[0])") == "True"
+      and sidebar_file() == {"SIDEBAR_CUSTOM": OWN, "SIDEBAR_SECTIONS": ["weather", "context"]},
+      str(sidebar_file()))
+for entry, why in [
+    ("echo hi", "takes one of command, file or text"),
+    ({}, "takes one of command, file or text"),
+    ({"file": "x", "text": "y"}, "takes one of command, file or text"),
+    ({"text": " "}, "text is not text"),
+    ({"file": "x", "form": "end"}, "form"),
+    ({"file": "x", "from": "bottom"}, "from is start or end"),
+    ({"file": "x", "lines": 0}, "lines is a whole number"),
+    ({"file": "x", "lines": True}, "lines is a whole number"),
+    ({"command": "x", "every": 0}, "every is a number of seconds"),
+    ({"command": "x", "every": "5"}, "every is a number of seconds"),
+]:
+    write(config.SIDEBAR_FILE, {"SIDEBAR_SECTIONS": ["w", "todo"], "SIDEBAR_CUSTOM": {"w": entry}})
+    said = in_subprocess(SAID)
+    check(f"{entry!r} is said, and costs nothing else",
+          why in said and "SIDEBAR_CUSTOM" in said and in_subprocess(SHOW) == "42 w todo", said)
+for names, why in [({"todo": {"text": "x"}}, "already"), ({"a,b": {"text": "x"}}, "comma"), (["x"], "object")]:
+    write(config.SIDEBAR_FILE, {"SIDEBAR_CUSTOM": names})
+    check(f"{names!r} is refused", why in in_subprocess(SAID), in_subprocess(SAID))
 write(config.SIDEBAR_FILE, {"AUTO_ALLOW": True})
 check("nothing but the sidebar can be set from there",
       in_subprocess("from aetheris import config; print(config.AUTO_ALLOW)") == "False"

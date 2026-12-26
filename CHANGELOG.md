@@ -34,6 +34,10 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Sidebar sections of your own.** `SIDEBAR_CUSTOM` in
+  `~/.aetheris/sidebar.json` makes a section from a text, a file - its first
+  lines or its last, as many as you say - or what a command prints, looked at
+  again as often as you say. See [docs/configuration.md](docs/configuration.md#the-sidebar).
 - **Choose what the sidebar shows, and in which order.** `/set SIDEBAR_SECTIONS
   todo,mcp,context` draws those three from the top and turns the others off;
   the names are `context`, `todo`, `agents`, `jobs`, `mcp` and `files`. On a

@@ -243,6 +243,37 @@ hand, make or open that file; it is read at the next start:
 }
 ```
 
+### Sections of your own
+
+`SIDEBAR_CUSTOM`, in the same file, holds sections you make. Each has a name,
+and shows where `SIDEBAR_SECTIONS` lists that name:
+
+```json
+{
+  "SIDEBAR_SECTIONS": ["note", "todo", "log", "weather"],
+  "SIDEBAR_CUSTOM": {
+    "note": {"text": "1.6.0 by Friday"},
+    "log": {"file": "build.log", "from": "end", "lines": 5},
+    "weather": {"command": "curl -s 'wttr.in/Seoul?format=3'", "every": 600}
+  }
+}
+```
+
+| Key | Default | What it does |
+| :--- | :--- | :--- |
+| `text` | | Shown as written; `\n` starts a new line |
+| `file` | | A file's lines. A relative path is looked for in the folder you work in, so `TODO.md` is each project's own |
+| `command` | | What a shell command prints. It is given the session as JSON on stdin, as `STATUS_LINE_COMMAND` is, and has 10 seconds |
+| `lines` | 10 | How many lines are shown |
+| `from` | `start` | Which end they are taken from: `start` or `end` |
+| `every` | 10, a file 2 | Seconds between looks at a command or a file |
+
+Give each section one of `text`, `file` and `command`. A file that is not there,
+or a command that prints nothing, hides its section; a command that fails says
+so in it, and is tried again within 30 seconds. At most 64 KB of a file or an
+output is read, colours are taken out, and a line too long for the panel is cut.
+Commands run only while the panel is on screen.
+
 A name that does not exist is said at start-up, and that entry is left at its
 default. Version 1.5.0 kept these settings in `settings.json`: what is still
 there counts until `sidebar.json` says otherwise.

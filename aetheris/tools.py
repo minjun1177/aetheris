@@ -4077,8 +4077,8 @@ def _harness_controls() -> dict:
     """The files in the home that decide what this harness lets run, by real path.
 
     Each is a privilege, not a document: `settings.json` can turn AUTO_ALLOW
-    on, `permissions.json` can allow `run_cmd`, `hooks.json` and `mcp.json`
-    start commands, and `trusted-configs.json` says which project files were
+    on, `permissions.json` can allow `run_cmd`, `hooks.json`, `mcp.json` and
+    `sidebar.json` start commands, and `trusted-configs.json` says which project files were
     vouched for. A tool writing one of them turns "may write a file" into "may
     run anything", and the approval prompt for a write said nothing of that.
     """

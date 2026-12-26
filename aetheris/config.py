@@ -880,6 +880,9 @@ SIDEBAR_MIN_ROWS = 20
 # What it shows between the title and the folder, top to bottom; one left out is
 # off. A short panel loses the last ones first. Drawn by `sidebar.SECTIONS`.
 SIDEBAR_SECTIONS = ["context", "todo", "agents", "jobs", "mcp", "files"]
+# The person's own sections, by the name that list has for each (`_own_sections`).
+# Not a setting `/set` can write: only `sidebar.json` holds them.
+SIDEBAR_CUSTOM: dict = {}
 # Off until the interactive session lets it draw (`sidebar.release`), so `-p`
 # and the subcommands keep the full width; off again while startup asks and
 # connects (`sidebar.hold`).
@@ -1275,10 +1278,11 @@ def parse_setting(name: str, raw) -> tuple:
         parts = (list(text) if isinstance(text, list)
                  else [part.strip() for part in str(text).split(",") if part.strip()])
         if name in _CHOICES:
+            known = [*_CHOICES[name], *(SIDEBAR_CUSTOM if name == "SIDEBAR_SECTIONS" else ())]
             parts = list(dict.fromkeys(str(part).strip().lower() for part in parts))
-            unknown = [part for part in parts if part not in _CHOICES[name]]
+            unknown = [part for part in parts if part not in known]
             if unknown:
-                return None, (f"{name} takes any of {', '.join(_CHOICES[name])}, "
+                return None, (f"{name} takes any of {', '.join(known)}, "
                               f"not '{', '.join(unknown)}'")
         return parts, ""
 
@@ -1289,6 +1293,58 @@ def parse_setting(name: str, raw) -> tuple:
         return spelling, ""
 
     return str(text), ""
+
+
+# The kinds of section a person can make, and the seconds between looks at each.
+_OWN_KINDS = {"command": 10, "file": 2, "text": 1}
+
+
+def _own_section(entry) -> tuple:
+    """One entry of `SIDEBAR_CUSTOM`, its defaults filled in. (section, problem)."""
+    kinds = [kind for kind in _OWN_KINDS if kind in entry] if isinstance(entry, dict) else []
+    if len(kinds) != 1:
+        return {}, "takes one of command, file or text"
+    kind = kinds[0]
+    unknown = sorted(set(entry) - {kind, "every", "lines", "from"})
+    if unknown:
+        return {}, f"takes every, lines and from beside {kind}, not {', '.join(unknown)}"
+    section = {"kind": kind, "value": entry[kind], "every": entry.get("every", _OWN_KINDS[kind]),
+               "lines": entry.get("lines", 10), "from": entry.get("from", "start")}
+    if not isinstance(section["value"], str) or not section["value"].strip():
+        return {}, f"{kind} is not text"
+    if type(section["every"]) not in (int, float) or not 1 <= section["every"] < math.inf:
+        return {}, "every is a number of seconds, 1 or more"
+    if type(section["lines"]) is not int or section["lines"] < 1:
+        return {}, "lines is a whole number, 1 or more"
+    if section["from"] not in ("start", "end"):
+        return {}, "from is start or end"
+    return section, ""
+
+
+def _own_sections(raw) -> dict:
+    """`SIDEBAR_CUSTOM` as `sidebar.json` has it, checked: {name: section}.
+
+    One that is wrong is kept, holding only its problem: the panel says it in
+    its place, and the list that names it still counts.
+    """
+    if not isinstance(raw, dict):
+        SETTINGS_PROBLEMS.append(f"SIDEBAR_CUSTOM in {SIDEBAR_FILE} is not a JSON object, "
+                                 "so it is ignored")
+        return {}
+    found = {}
+    for title, entry in raw.items():
+        name = title.strip().lower()
+        section, problem = {}, ""
+        if not name or "," in name:
+            problem = "a name is not empty and has no comma"
+        elif name in _CHOICES["SIDEBAR_SECTIONS"]:
+            problem = "there is already a section of that name"
+        else:
+            section, problem = _own_section(entry)
+            found[name] = {"title": title.strip(), "problem": problem, **section}
+        if problem:
+            SETTINGS_PROBLEMS.append(f"'{title}' in SIDEBAR_CUSTOM in {SIDEBAR_FILE}: {problem}")
+    return found
 
 
 _saved: dict = {}           # what the two files hold: only what was changed
@@ -1403,6 +1459,12 @@ def _load(path: str, kind: str) -> list:
         SETTINGS_PROBLEMS.append(f"{path} is not a JSON object, so every {kind} "
                                  "is at its default")
         return []
+
+    if path == SIDEBAR_FILE:
+        # First, wherever it stands in the file: the list of sections names these.
+        global SIDEBAR_CUSTOM
+        for name in [key for key in data if key.strip().upper() == "SIDEBAR_CUSTOM"]:
+            SIDEBAR_CUSTOM = _own_sections(data.pop(name))
 
     applied = []
     allowed = settable()
