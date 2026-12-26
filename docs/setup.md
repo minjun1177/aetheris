@@ -52,7 +52,8 @@ runs `pip install --upgrade aetheris` - or `pipx upgrade aetheris` or
 `uv tool upgrade aetheris` when that is how it was installed. From a git checkout it names `git pull` instead of
 running anything. On Windows, if the running `aetheris.exe` cannot be moved out
 of pip's way, it offers to finish after you quit, in a window of its own.
-`/restart` starts the new version in the conversation you are in.
+`/changelog` shows what the new version brings, and `/restart` starts it in the
+conversation you are in.
 Once a day the program also checks on its own and says so once;
 `/set UPDATE_CHECK off` stops that.
 

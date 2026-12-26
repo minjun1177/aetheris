@@ -213,6 +213,7 @@ COMMANDS = (
     ("/restart", "Start Aetheris again in this conversation - after /update, or an edit to "
                  "sidebar.json"),
     ("/update", "Whether a newer Aetheris is out, and install it if you say so"),
+    ("/changelog", "What is new in this version, and in the ones after it"),
     ("/doctor", "Check the install, the provider, the config files and the tools "
                 "this needs, and say how to fix what is wrong"),
 

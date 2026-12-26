@@ -11,6 +11,7 @@ import atexit
 import builtins
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,80 @@ check("and the pre-release is not newer than the release",
 check("1.1 and 1.1.0 are the same release",
       not update.newer("1.1.0", "1.1") and not update.newer("1.1", "1.1.0"))
 check("a post-release comes after the release", update.newer("1.1.0.post1", "1.1.0"))
+
+print("\n--- /changelog: down to the version that is running ---")
+LOG = """# Changelog
+
+Words about it.
+
+## Compatibility
+
+A promise.
+
+## Unreleased
+
+- soon
+
+## 1.10.0 - 2027-01-01
+
+- ten
+
+## 1.9.0 - 2026-12-01
+
+- nine
+
+## 1.8.0 - 2026-11-01
+
+- eight
+"""
+kept = update.since(LOG, "1.9.0")
+check("what is newer, then this version's own, and no older",
+      [word in kept for word in ("soon", "ten", "nine", "eight")] == [True, True, True, False], kept)
+check("without the pages that are not a version", "promise" not in kept and "Words" not in kept, kept)
+check("a version the log does not have shows what is newer than it",
+      "nine" in update.since(LOG, "1.8.5") and "eight" not in update.since(LOG, "1.8.5"))
+RELEASED = LOG.replace("## Unreleased\n\n- soon\n\n", "")
+check("and one newer than all of it, the newest there is",
+      "ten" in update.since(RELEASED, "3.0") and "nine" not in update.since(RELEASED, "3.0"))
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md"),
+          encoding="utf-8") as handle:
+    kept = update.since(handle.read())
+check("this repository's own is read that way",
+      f"## {__version__} " in kept and "## Compatibility" not in kept and kept.count("\n## ") <= 2,
+      str([row for row in kept.splitlines() if row.startswith("## ")]))
+
+import requests                                # noqa: E402
+real_get, real_kind = requests.get, update.how_installed
+asked_for, offline = [], False
+
+
+def answer(url, timeout):
+    asked_for.append(url)
+    if offline:
+        raise requests.ConnectionError("no network")
+    return type("Response", (), {"content": LOG.replace("soon", "곧").encode("utf-8"),
+                                 "raise_for_status": lambda self: None})()
+
+
+requests.get = answer
+update.how_installed = lambda: ("git", [])
+check("a checkout reads its own file", __version__ in said_by(update.changelog) and not asked_for)
+update.how_installed = lambda: ("pipx", [])
+LOG = LOG.replace("- ten", "- ten `/plugin\n  add` words")
+said = said_by(update.changelog)
+check("an entry is one line again, so code that was cut in two is still code",
+      "/plugin add" in said and "`" not in said, said)
+LOG = LOG.replace("- nine", "- " + "nine " * 60)
+said = re.sub(r"\x1b\[[0-9;]*m", "", said_by(update.changelog))
+check("and is wrapped to the window between words",
+      max(map(len, said.splitlines())) <= config.tw() and said.split().count("nine") == 60, said)
+check("an installed copy asks GitHub, and reads it as UTF-8",
+      set(asked_for) == {update.CHANGELOG_URL} and "곧" in said, said)
+offline = True
+said = said_by(update.changelog)
+check("with no network it says so, and where to read it",
+      "no network" in said and update.CHANGELOG_PAGE in said, said)
+requests.get, update.how_installed = real_get, real_kind
 
 print("\n--- the daily check ---")
 asked = []

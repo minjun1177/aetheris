@@ -2810,7 +2810,7 @@ def _kept_output(cmd: str):
 
 # Reports that open in the viewer (`picker.page`) when taller than the
 # terminal. Not the three whose long listing is already a list to browse.
-_PAGED_COMMANDS = (_KEPT_COMMANDS | {"/system"}) - {"/skills", "/mcp", "/plugin", "/plugins"}
+_PAGED_COMMANDS = (_KEPT_COMMANDS | {"/system", "/changelog"}) - {"/skills", "/mcp", "/plugin", "/plugins"}
 
 
 @contextlib.contextmanager
@@ -4319,6 +4319,11 @@ async def _cmd_update(chat, user_input: str, cmd: str):
     return _HANDLED
 
 
+async def _cmd_changelog(chat, user_input: str, cmd: str):
+    update.changelog()
+    return _HANDLED
+
+
 _restart = None                 # the session `cli` starts again in: "" for a new one
 
 
@@ -5541,6 +5546,7 @@ _COMMANDS = (
     (lambda cmd: cmd == "/title" or cmd.startswith("/title "), _cmd_title),
     (lambda cmd: cmd == "/fork" or cmd.startswith("/fork "), _cmd_fork),
     (lambda cmd: cmd == "/update", _cmd_update),
+    (lambda cmd: cmd == "/changelog", _cmd_changelog),
     (lambda cmd: cmd == "/restart", _cmd_restart),
     (lambda cmd: cmd == "/context" or cmd.startswith("/context "), _cmd_context),
     (lambda cmd: cmd == "/effort" or cmd.startswith("/effort "), _cmd_effort),

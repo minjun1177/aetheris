@@ -38,6 +38,8 @@ own, and out to a package of its own only when someone needs it there.
   conversation and with the same options: after `/update`, or an edit to
   `sidebar.json`. It asks first when jobs, shells, loops or an unsaved
   conversation would be lost.
+- **`/changelog`.** What is new in the version you run and in the ones after
+  it, read from GitHub.
 - **Sidebar sections of your own.** `SIDEBAR_CUSTOM` in
   `~/.aetheris/sidebar.json` makes a section from a text, a file - its first
   lines or its last, as many as you say - or what a command prints, looked at

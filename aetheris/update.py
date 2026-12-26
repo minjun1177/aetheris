@@ -14,6 +14,7 @@ pipx environment there may be no pip at all.
 import glob
 import json
 import os
+import re
 import site
 import subprocess
 import sys
@@ -27,6 +28,8 @@ from aetheris.config import S
 
 PACKAGE = "aetheris"
 INDEX_URL = f"https://pypi.org/pypi/{PACKAGE}/json"
+CHANGELOG_URL = "https://raw.githubusercontent.com/minjun1177/aetheris/main/CHANGELOG.md"
+CHANGELOG_PAGE = "https://github.com/minjun1177/aetheris/blob/main/CHANGELOG.md"
 CHECK_EVERY = 24 * 3600         # seconds between checks at start-up
 CHECK_TIMEOUT = 5
 STATE_FILE = paths.state("update.json")
@@ -393,3 +396,51 @@ def run(ask, windows: bool = os.name == "nt", scripts_dir: str = "") -> None:
         return
     print(f"  {S.OK}✓ Installed {found}. It takes effect the next time Aetheris "
           f"starts - this session goes on as {__version__}. /restart does that now.{S.R}\n")
+
+
+# ---------------------------------------------------------------------------
+# /changelog
+# ---------------------------------------------------------------------------
+
+def since(text: str, version: str = __version__) -> str:
+    """A changelog from its newest entry down to `version`'s own."""
+    kept = []
+    for section in re.split(r"(?m)^(?=## )", text)[1:]:
+        name = section[3:].split()[0]
+        if name != "Unreleased" and not name[0].isdigit():
+            continue                    # a page about the changelog, not a version
+        if name != "Unreleased" and newer(version, name):
+            # Older than this one. Shown only when nothing else is there to be.
+            return "".join(kept) or section
+        kept.append(section)
+    return "".join(kept)
+
+
+def changelog() -> None:
+    """`/changelog`: what is new up to here, and what an update would bring.
+
+    An installed copy does not carry the file, and one it carried could not
+    tell what came after it, so it is read from GitHub.
+    """
+    from aetheris import renderer
+    try:
+        if how_installed()[0] == "git":
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            with open(os.path.join(root, "CHANGELOG.md"), encoding="utf-8") as handle:
+                text = handle.read()
+        else:
+            import requests
+            response = requests.get(CHANGELOG_URL, timeout=CHECK_TIMEOUT)
+            response.raise_for_status()
+            text = response.content.decode("utf-8")
+    except Exception as error:
+        print(f"  {S.ERR}✗ Could not read the changelog: {error}{S.R}")
+        print(f"  {S.GRAY}It is at {CHANGELOG_PAGE}{S.R}\n")
+        return
+    print(f"  {S.GRAY}This is {__version__}. Newest first:{S.R}\n")
+    # An entry's own line breaks go, since they cut `code` in two; it is wrapped
+    # again for this window.
+    whole = re.sub(r"\n  (?=\S)", " ", since(text).rstrip())
+    for line in renderer._render_full(whole).split("\n"):
+        print("\n    ".join(config.wrap_cells(line, max(20, config.tw() - 6), by_word=True)))
+    print()
