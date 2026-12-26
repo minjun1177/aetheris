@@ -297,13 +297,14 @@ def _own_file(path: str, from_end: bool) -> str:
     """The start or the end of a file, "" when it is not there."""
     from aetheris import vault
     path = os.path.expanduser(path)
-    here = os.path.realpath(os.getcwd())
-    # A link in a cloned project could put a private key on a shared screen. A
-    # path the person wrote out of the folder themselves is theirs to choose.
-    if (git_ops._is_within(os.path.normpath(os.path.join(here, path)), here)
-            and not git_ops._is_within(os.path.realpath(path), here)):
-        raise ValueError("a link out of this folder")
     try:
+        # A link in a cloned project could put a private key on a shared screen.
+        # A path the person wrote in full, or out of the folder, is their choice.
+        if not os.path.isabs(path):
+            here = os.path.realpath(os.getcwd())
+            if (git_ops._is_within(os.path.normpath(os.path.join(here, path)), here)
+                    and not git_ops._is_within(os.path.realpath(path), here)):
+                raise ValueError("a link out of this folder")
         # A pipe or a device may never end. Not waited for either, should one
         # take the file's place in between.
         if not stat.S_ISREG(os.stat(path).st_mode):

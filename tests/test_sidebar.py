@@ -235,6 +235,20 @@ if linked:
           own({"f": {"file": os.path.join(outside, "key")}}, "PRIVATE") == ["f", "PRIVATE"]
           and own({"f": {"file": os.path.relpath(os.path.join(outside, "key"))}}, "PRIVATE")
           == ["f", "PRIVATE"], str(again()))
+if linked:
+    check("a link of the person's own, named in full, is followed",
+          own({"f": {"file": os.path.join(os.getcwd(), "TODO.md")}}, "PRIVATE") == ["f", "PRIVATE"], str(again()))
+if os.name != "nt":
+    here, gone = os.getcwd(), tempfile.mkdtemp()
+    os.chdir(gone)
+    os.rmdir(gone)
+    try:
+        read = sidebar._own_file(os.path.join(outside, "key"), False), sidebar._own_file("TODO.md", False)
+    except Exception as error:
+        read = repr(error)
+    os.chdir(here)
+    check("with the working folder gone a full path is still read, and a relative one is not there",
+          read == ("PRIVATE", ""), str(read))
 started = time.monotonic()
 own({"c": {"command": f'{PY} -c "import time; time.sleep(3)"'}})
 check("drawing does not wait for it", time.monotonic() - started < 1)
@@ -252,7 +266,10 @@ check("both in the colour every other failure has",
 from aetheris import doctor                      # noqa: E402
 said = [line for line in doctor._sidebar() if line.status != "ok"]
 check("/doctor names the command that fails, as it does the status line's",
-      len(said) == 1 and "c: exited 3" in said[0].detail, str(said))
+      [line.detail for line in said] == ["bad: file is not text", "c: exited 3"], str(said))
+own({"bad": {"file": 3}})
+check("nor does it call one that is written wrong all right",
+      [line.status for line in doctor._sidebar()] == ["warn"], str(doctor._sidebar()))
 own({"t": {"text": "x"}})
 check("and has nothing against one that works", [line.status for line in doctor._sidebar()] == ["ok"])
 config.SIDEBAR_CUSTOM = {}

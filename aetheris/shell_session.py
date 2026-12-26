@@ -87,7 +87,16 @@ def kill_process_tree(process) -> None:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
                            capture_output=True, check=False)
         else:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            try:
+                group = os.getpgid(process.pid)
+            except ProcessLookupError:
+                # macOS has no group for one that ended and was not waited for,
+                # while its children live on in it. Waited for, the number may
+                # be somebody else's by now.
+                if process.returncode is not None:
+                    raise
+                group = process.pid
+            os.killpg(group, signal.SIGKILL)
     except Exception:
         try:
             process.kill()

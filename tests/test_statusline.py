@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 tempfile.tempdir = tempfile.mkdtemp(prefix="statusline-run-")  # every temp path below lands here
 atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
@@ -75,16 +76,47 @@ check("an endless output is cut at its limit, and is no fault",
 said = statusline.execute(f'{PY} -c "for n in range(30000): print(n)"', {}, 8, tail=True)
 check("asked for the end of a long output, it gives the end",
       said[0].splitlines()[-1] == "29999" and len(said[0]) <= statusline.OUTPUT_BYTES, said[0][-20:])
+real_fallback, shell_session._fallback_encodings = shell_session._fallback_encodings, lambda: ["cp949"]
+garbled = []
+for count in (30001, 30002, 30003):     # each cuts the text at another byte
+    said = statusline.execute(f'{PY} -X utf8 -c "for n in range({count}): print(\'한글 로그 줄\', n)"',
+                              {}, 20, tail=True)
+    if said[0].splitlines()[-1:] != [f"한글 로그 줄 {count - 1}"]:
+        garbled.append((count, said[0][-30:]))
+shell_session._fallback_encodings = real_fallback
+check("an end that starts inside a character is still read as what it is", not garbled, str(garbled))
 check("one that closes its output and goes on is given up on",
       statusline.execute(f'{PY} -c "import os,time; os.close(1); time.sleep(30)"', {}, 1)
       == ("", "took longer than 1s"))
 if os.name != "nt":
     # A child in a session of its own is out of reach of the kill, and holds
     # the pipe: reading to its end waited for as long as the child lived.
+    # Started by Python: macOS has no `setsid` command.
+    leave = os.path.join(tempfile.gettempdir(), "leave.py")
+    with open(leave, "w", encoding="utf-8") as handle:
+        handle.write("import subprocess, sys\n"
+                     "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[3]],\n"
+                     "                 start_new_session=sys.argv[2] == 'own')\nprint('hi')\n")
+
+    def alive(mark):
+        return subprocess.run(["pgrep", "-f", mark], capture_output=True, text=True).stdout.split()
+
     started = time.monotonic()
-    said = statusline.execute("setsid sleep 6 & echo hi", {}, 1)
+    said = statusline.execute(f'{PY} {leave} "import time; time.sleep(6)" own {marker}-a', {}, 1.5)
     check("a daemon it leaves behind holds nothing up, and what it printed counts",
-          said == ("hi\n", "") and time.monotonic() - started < 3, f"{said} {time.monotonic() - started:.1f}s")
+          said == ("hi\n", "") and time.monotonic() - started < 4, f"{said} {time.monotonic() - started:.1f}s")
+    said = statusline.execute(f'{PY} {leave} "import time; time.sleep(60)" group {marker}-b', {}, 1.5)
+    time.sleep(0.3)
+    check("a child that is no daemon is ended, though the command itself is long gone",
+          said == ("hi\n", "") and not alive(f"{marker}-b"), f"{said} {alive(f'{marker}-b')}")
+    before = threading.active_count()
+    said = statusline.execute(f'{PY} {leave} "while True: print(1)" own {marker}-c', {}, 1.5, tail=True)
+    time.sleep(0.7)
+    check("one that prints for ever is not listened to for ever, and ends for want of a reader",
+          threading.active_count() <= before and not said[1] and not alive(f"{marker}-c"),
+          f"{threading.active_count()} {before} {said[1]} {alive(f'{marker}-c')}")
+    for left in alive(f"{marker}-[abc]"):
+        os.kill(int(left), 9)
 said = statusline.execute(f'{PY} -c "import os; print(os.environ[\'{paths.NO_CURRENT_DIR}\'])"', {}, 8)
 check("Windows is told not to take a program from the project's folder", said == ("1\n", "")
       or said[0].strip() == "1", str(said))
@@ -93,9 +125,11 @@ said = statusline.execute(f'{PY} -c "import sys; sys.stdout.buffer.write(\'한�
 shell_session._fallback_encodings = real_fallback
 check("a console that does not speak UTF-8 is still read", said[0] == "한글", str(said))
 if os.name != "nt":
+    # The mark is on the shell and on what it starts: ending the first alone is not enough.
+    hang = f'{PY} -c "import time; time.sleep(41)" {marker}-exit; true'
     code = (f"import sys, threading, time; sys.path.insert(0, {ROOT!r})\n"
             "from aetheris import statusline\n"
-            f"threading.Thread(target=statusline.execute, args=('sleep 41 # {marker}-exit', {{}}, 30), "
+            f"threading.Thread(target=statusline.execute, args=({hang!r}, {{}}, 30), "
             "daemon=True).start()\ntime.sleep(1)")
     subprocess.run([sys.executable, "-c", code], timeout=30)
     time.sleep(0.3)

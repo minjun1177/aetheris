@@ -168,7 +168,7 @@ def execute(command_line: str, data: dict, timeout: float, tail: bool = False) -
     except Exception as error:
         return "", f"could not start: {error}"
     _running_now.add(process)
-    printed = bytearray()
+    printed, over = bytearray(), threading.Event()
 
     def talk() -> None:
         try:
@@ -179,7 +179,7 @@ def execute(command_line: str, data: dict, timeout: float, tail: bool = False) -
         with process.stdout as pipe:
             while tail or len(printed) < OUTPUT_BYTES:
                 more = os.read(pipe.fileno(), OUTPUT_BYTES if tail else OUTPUT_BYTES - len(printed))
-                if not more:
+                if not more or over.is_set():       # a daemon may go on for ever
                     break
                 printed.extend(more)
                 del printed[:-OUTPUT_BYTES]
@@ -193,6 +193,7 @@ def execute(command_line: str, data: dict, timeout: float, tail: bool = False) -
         reader.join(timeout)
         cut = not tail and len(printed) >= OUTPUT_BYTES
         late = reader.is_alive()
+        over.set()
         if not late and not cut:
             try:
                 process.wait(max(0.0, ends - time.monotonic()))
@@ -211,6 +212,8 @@ def execute(command_line: str, data: dict, timeout: float, tail: bool = False) -
     if process.returncode != 0 and not cut:
         return "", f"took longer than {timeout:g}s" if late else f"exited {process.returncode}"
     raw = bytes(printed)
+    if tail and len(raw) >= OUTPUT_BYTES:
+        raw = raw.partition(b"\n")[2] or raw    # not half a line, or half a character
     text, _, decoded = shell_session._decode_ready(raw, "utf-8")
     if not decoded:
         text = raw.decode(next(iter(shell_session._fallback_encodings()), "utf-8"), "replace")

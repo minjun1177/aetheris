@@ -202,9 +202,8 @@ def _sidebar() -> list:
     from aetheris import sidebar
     if not config.SIDEBAR_CUSTOM:
         return [Line("ok", "sidebar", "no sections of your own", "")]
-    failing = [(config.SIDEBAR_CUSTOM[name]["title"], seen["problem"])
-               for name, seen in list(sidebar._own.items())
-               if seen["problem"] and name in config.SIDEBAR_CUSTOM]
+    failing = [(section["title"], problem) for name, section in config.SIDEBAR_CUSTOM.items()
+               if (problem := section["problem"] or sidebar._own.get(name, {}).get("problem"))]
     if failing:
         return [Line("warn", "sidebar", f"{title}: {problem}",
                      f"fix it in {config.SIDEBAR_FILE}, then /restart") for title, problem in failing]
