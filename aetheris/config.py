@@ -1451,6 +1451,7 @@ def _load(path: str, kind: str) -> list:
     file that cannot be read at all its copy is used, and with none every
     default is as written above - the harness must still start.
     """
+    global SIDEBAR_CUSTOM
     try:
         data, problem = atomic.read_or_backup(path, renew=False)    # an import writes nothing
     except FileNotFoundError:
@@ -1463,7 +1464,6 @@ def _load(path: str, kind: str) -> list:
 
     if path == SIDEBAR_FILE:
         # First, wherever it stands in the file: the list of sections names these.
-        global SIDEBAR_CUSTOM
         for name in [key for key in data if key.strip().upper() == "SIDEBAR_CUSTOM"]:
             SIDEBAR_CUSTOM = _own_sections(data.pop(name))
 

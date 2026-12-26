@@ -115,6 +115,9 @@ def answer(url, timeout):
 requests.get = answer
 update.how_installed = lambda: ("git", [])
 said = said_by(update.changelog)
+check("it opens as every other report does: a title and a rule under it",
+      said.split("\n")[1].startswith(f"  {config.S.BOLD}{config.S.ACCENT}Changelog{config.S.R}")
+      and "─────" in said.split("\n")[2] and f"this is {__version__}" in said.split("\n")[1], said[:200])
 check("a checkout reads its own file", "/changelog" in said and len(said) > 2000 and not asked_for)
 update.how_installed = lambda: ("pipx", [])
 LOG = LOG.replace("- ten", "- ten `/plugin\n  add` words")
@@ -131,7 +134,7 @@ real_log = LOG
 for LOG in ("<html>Sign in to this network</html>", "## \n\nodd\n", ""):
     said = said_by(update.changelog)
     check(f"an answer that is no changelog is not shown as one: {LOG[:20]!r}",
-          "Could not read" in said and "Newest first" not in said, said)
+          "Could not read" in said and "newest first" not in said, said)
 LOG, offline = real_log, True
 said = said_by(update.changelog)
 check("with no network it says so, and where to read it",

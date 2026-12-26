@@ -289,7 +289,7 @@ def _footer(width: int) -> str:
 # a slow disk nor a slow command holds up the prompt.
 OWN_TIMEOUT = 10.0            # seconds a command gets
 OWN_RETRY = 30                # seconds at most until one that failed is tried again
-_own: dict = {}               # name -> {"rows", "due", "running"}
+_own: dict = {}               # name -> {"rows", "due", "running", "problem"}
 _own_lock = threading.Lock()
 
 
@@ -349,20 +349,22 @@ def _own_look(name: str, section: dict, state: dict) -> None:
         text, problem = "", str(error) or type(error).__name__
     rows = _own_text(text, section)
     if problem:
-        rows, wait = [(S.WARN, f"✗ {problem}")], min(wait, OWN_RETRY)
+        rows, wait = [(S.ERR, f"✗ {problem}")], min(wait, OWN_RETRY)
     with _own_lock:
-        _own[name] = {"rows": rows, "due": time.monotonic() + wait, "running": False}
+        _own[name] = {"rows": rows, "due": time.monotonic() + wait, "running": False,
+                      "problem": problem}
 
 
 def _own_rows(name: str, state: dict) -> list:
     section = config.SIDEBAR_CUSTOM[name]
     if section["problem"]:
-        rows = [(S.WARN, f"✗ {section['problem']}")]
+        rows = [(S.ERR, f"✗ {section['problem']}")]
     elif section["kind"] == "text":
         rows = _own_text(section["value"], section)
     else:
         with _own_lock:
-            seen = _own.setdefault(name, {"rows": [], "due": 0.0, "running": False})
+            seen = _own.setdefault(name, {"rows": [], "due": 0.0, "running": False,
+                                          "problem": ""})
             look = not seen["running"] and time.monotonic() >= seen["due"]
             seen["running"] = seen["running"] or look
             rows = seen["rows"]

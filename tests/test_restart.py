@@ -108,6 +108,9 @@ check("a loop would be lost, so it asks, and no stays",
       restart(TALK) is app._HANDLED and not left and app._restart is None and "1 " in asked[0], str(asked))
 answers[:] = ["y"]
 check("and yes goes", restart(TALK) is app._LEAVE and left)
+answers[:] = [connect.Cancelled("")]
+said, _ = said_by(asyncio.run, app._cmd_restart(app._Chat(TALK, None, []), "/restart", "/restart"))
+check("Ctrl+C there has said Cancelled already, and nothing is added", said == "", said)
 scheduler.clear()
 background._jobs["b1"] = types.SimpleNamespace(id="b1", running=True)
 answers[:] = [""]
@@ -188,6 +191,12 @@ check("so do the provider and its model, whatever another window chose since",
       (providers.current().name, providers.current().model) == ("anthropic", "claude-x"),
       str((providers.current().name, providers.current().model)))
 check("nothing the program runs sees it", app._HANDED_OVER not in os.environ)
+# /restore changes what is chosen, not the provider this session goes on with.
+providers.load_state()["active"], providers._active = "anthropic", None
+providers.current()
+providers.load_state()["active"] = "openai"
+check("after a /restore it is the restored provider that starts",
+      app._handed_over()["provider"][0] == "openai", str(app._handed_over()["provider"]))
 for odd in ("{not json", "[]", '{"settings": {"NO_SUCH": 1, "NUM_CTX": "lots"}}'):
     os.environ[app._HANDED_OVER] = odd
     app._take_over()

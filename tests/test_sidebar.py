@@ -246,6 +246,15 @@ check("an endless output is cut off, not collected",
 check("a wrong entry says so in its place and leaves the others",
       own({"bad": {"file": 3}, "good": {"text": "here"}}) == ["bad", "✗ file is not text", "good", "here"],
       str(again()))
+own({"bad": {"file": 3}, "c": {"command": f'{PY} -c "raise SystemExit(3)"'}}, "exited")
+check("both in the colour every other failure has",
+      {style for style, text in sidebar.lines(80, 39) if text.startswith("✗")} == {config.S.ERR})
+from aetheris import doctor                      # noqa: E402
+said = [line for line in doctor._sidebar() if line.status != "ok"]
+check("/doctor names the command that fails, as it does the status line's",
+      len(said) == 1 and "c: exited 3" in said[0].detail, str(said))
+own({"t": {"text": "x"}})
+check("and has nothing against one that works", [line.status for line in doctor._sidebar()] == ["ok"])
 config.SIDEBAR_CUSTOM = {}
 config.SIDEBAR_SECTIONS = config.defaults()["SIDEBAR_SECTIONS"]
 os.chdir(came_from)

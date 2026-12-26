@@ -638,7 +638,7 @@ def add_rule(rule: str, verdict: str = "allow") -> tuple[bool, str]:
         # whatever `allow` rules the repository put there - on the strength of
         # one rule the person wrote. They decide about the file first.
         return False, (f"{path} is not trusted, so nothing is added to it. "
-                       f"Restart and trust it, or add the rule by hand.")
+                       f"/restart and trust it, or add the rule by hand.")
     data = {}
     if existed:
         try:
@@ -794,7 +794,7 @@ def _edit_project_file(change) -> tuple:
     existed = os.path.isfile(path)
     if existed and not trust.is_trusted(path):
         return False, (f"{path} is not trusted, so nothing is added to it. "
-                       f"Restart and trust it, or edit it by hand.")
+                       f"/restart and trust it, or edit it by hand.")
     data = {}
     if existed:
         try:

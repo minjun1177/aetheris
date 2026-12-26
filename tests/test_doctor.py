@@ -50,6 +50,15 @@ check("the provider line is a real answer, not a check that crashed",
       any(line.name == "provider" and "this check itself failed" not in line.fix
           for line in lines), repr([line for line in lines if line.name == "provider"]))
 
+from aetheris import config as _config, providers as _providers   # noqa: E402
+_config.SETTINGS_PROBLEMS.append("settings.json cannot be read (x)")
+was, _providers.file_problem = _providers.file_problem, "providers.json cannot be read"
+said = [line.detail for line in doctor._config_files() if line.status == "fail"]
+_config.SETTINGS_PROBLEMS.pop()
+_providers.file_problem = was
+check("a broken settings or providers file is in the report too",
+      any("settings.json" in detail for detail in said)
+      and any("providers.json" in detail for detail in said), str(said))
 doctor.CHECKS.append(lambda: 1 / 0)
 try:
     broken = doctor.checks(probe_provider=False)

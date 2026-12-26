@@ -340,7 +340,7 @@ finally:
     app.connect._ask = real_ask
 said = printed.getvalue()
 check("/restore <file> brings the chosen part in and says a restart applies it",
-      os.path.isfile(os.path.join(HOME, "settings.json")) and "restart" in said.lower(), said)
+      os.path.isfile(os.path.join(HOME, "settings.json")) and "/restart" in said, said)
 check("without a file it says how it is used", "/restore <file>" in said, said)
 check("a file that is not there, or not safe, is said so - not a crash",
       "nope.zip" in said and "outside its own folder" in said, said)

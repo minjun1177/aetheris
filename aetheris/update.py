@@ -440,7 +440,9 @@ def changelog() -> None:
         print(f"  {S.ERR}✗ Could not read the changelog: {error}{S.R}")
         print(f"  {S.GRAY}It is at {CHANGELOG_PAGE}{S.R}\n")
         return
-    print(f"  {S.GRAY}This is {__version__}. Newest first:{S.R}\n")
+    print(f"\n  {S.BOLD}{S.ACCENT}Changelog{S.R}  "
+          f"{S.MUTED}(newest first; this is {__version__}){S.R}")
+    print(f"  {config._hr(width=44)}")
     # An entry's own line breaks go, since they cut `code` in two; it is wrapped
     # again for this window.
     whole = re.sub(r"\n  (?=\S)", " ", text)

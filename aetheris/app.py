@@ -4338,10 +4338,11 @@ def _handed_over() -> dict:
     setting says so.
     """
     saved = {**config.defaults(), **config.saved_settings()}
-    provider = providers.current()
+    # As it is chosen, not `current()`: after a /restore those are two things.
+    provider = providers.load_state()["active"]
     return {"settings": {name: value for name, value in config.settable().items()
                          if value != saved[name]},
-            "provider": [provider.name, provider.model],
+            "provider": [provider, providers.settings_for(provider).get("model", "")],
             "dirs": config.ADDED_DIRS,
             "checkpoints": checkpoint._MINE,        # whose writes /undo takes back
             "head": _session_start_head}            # what /diff counts from
@@ -4369,7 +4370,8 @@ def _take_over() -> None:
         checkpoint._MINE = handed["checkpoints"]
         _session_start_head = handed["head"]
     except Exception as error:
-        print(f"  {S.WARN}⚠ Not everything was carried over the restart: {error!r}{S.R}")
+        print(f"  {S.WARN}⚠ Not everything was carried over the restart: "
+              f"{type(error).__name__}: {error}{S.R}")
 
 
 def _is_saved(messages: list, session_id: str) -> bool:
@@ -4411,7 +4413,8 @@ async def _cmd_restart(chat, user_input: str, cmd: str):
         answer = connect._ask(f"  {S.WARN}This ends {', '.join(lost)}.{S.R} "
                               f"{S.INFO}Restart anyway? (y/N) ›{S.R} ")
         if (answer or "").strip().lower() not in ("y", "yes"):
-            print(f"  {S.GRAY}Not restarted.{S.R}\n")
+            if not isinstance(answer, connect.Cancelled):
+                print(f"  {S.GRAY}Not restarted.{S.R}\n")
             return _HANDLED
     # Only one that has a file: the next would look for a name like it.
     _restart = chat.session_id if chat.session_id and load_session(chat.session_id) else ""
@@ -4707,7 +4710,7 @@ async def _cmd_restore(chat, user_input: str, cmd: str):
         return _HANDLED
     if done:
         labels = ", ".join(transfer.BY_KEY[key].label.lower() for key in done)
-        print(f"  {S.OK}✓ Restored {labels}.{S.R} {S.GRAY}Restart Aetheris to use the "
+        print(f"  {S.OK}✓ Restored {labels}.{S.R} {S.GRAY}/restart to use the "
               f"restored settings, providers and MCP servers.{S.R}\n")
     return _HANDLED
 

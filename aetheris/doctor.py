@@ -94,8 +94,9 @@ def _provider() -> list:
 
 
 def _config_files() -> list:
-    from aetheris import commands, hooks, mcp_client, permissions, tui
-    problems = (list(permissions.errors) + list(hooks.errors)
+    from aetheris import commands, hooks, mcp_client, permissions, providers, tui
+    problems = (list(config.SETTINGS_PROBLEMS) + list(filter(None, [providers.file_problem]))
+                + list(permissions.errors) + list(hooks.errors)
                 + list(getattr(mcp_client.load_servers, "errors", [])))
     try:
         problems += list(commands.discover(tui.reserved_names())[1])
@@ -105,7 +106,7 @@ def _config_files() -> list:
     waiting = list(hooks.untrusted) + list(mcp_client.untrusted) + list(permissions.untrusted)
     for path in dict.fromkeys(waiting):
         lines.append(Line("warn", "config", f"{path} is not trusted, so it is not used",
-                          "restart in this folder to be asked about it"))
+                          "/restart in this folder to be asked about it"))
     return lines or [Line("ok", "config", "every config file reads", "")]
 
 
@@ -196,8 +197,23 @@ def _sandbox() -> list:
     return [Line("ok", "sandbox", ("on" if on else "available, off") + f" ({net})", "")]
 
 
+def _sidebar() -> list:
+    """The sections the person made, and the ones whose command or file fails."""
+    from aetheris import sidebar
+    if not config.SIDEBAR_CUSTOM:
+        return [Line("ok", "sidebar", "no sections of your own", "")]
+    failing = [(config.SIDEBAR_CUSTOM[name]["title"], seen["problem"])
+               for name, seen in list(sidebar._own.items())
+               if seen["problem"] and name in config.SIDEBAR_CUSTOM]
+    if failing:
+        return [Line("warn", "sidebar", f"{title}: {problem}",
+                     f"fix it in {config.SIDEBAR_FILE}, then /restart") for title, problem in failing]
+    return [Line("ok", "sidebar", ", ".join(section["title"] for section in
+                                            config.SIDEBAR_CUSTOM.values()), "")]
+
+
 CHECKS = [_python, _version, _provider, _config_files, _mcp, _plugins, _external_tools,
-          _clipboard, _terminal, _status_line, _sandbox]
+          _clipboard, _terminal, _status_line, _sidebar, _sandbox]
 
 
 def checks(probe_provider: bool = True) -> list:
