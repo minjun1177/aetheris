@@ -4327,31 +4327,97 @@ async def _cmd_changelog(chat, user_input: str, cmd: str):
 _restart = None                 # the session `cli` starts again in: "" for a new one
 
 
-def _lost_by_restart(messages: list) -> list:
+_HANDED_OVER = "AETHERIS_RESTARTED"      # what `/restart` tells the program it starts
+
+
+def _handed_over() -> dict:
+    """What this session has that is in no file, for the program after it.
+
+    Above all the switches changed for this session only: approvals turned back
+    on with `/automode off` were off again after a restart, where the saved
+    setting says so.
+    """
+    saved = {**config.defaults(), **config.saved_settings()}
+    provider = providers.current()
+    return {"settings": {name: value for name, value in config.settable().items()
+                         if value != saved[name]},
+            "provider": [provider.name, provider.model],
+            "dirs": config.ADDED_DIRS,
+            "checkpoints": checkpoint._MINE,        # whose writes /undo takes back
+            "head": _session_start_head}            # what /diff counts from
+
+
+def _take_over() -> None:
+    """Go on from what `/restart` handed over, if it did. Never raises."""
+    global _session_start_head
+    handed = os.environ.pop(_HANDED_OVER, "")
+    if not handed:
+        return
+    try:
+        handed = json.loads(handed)
+        for name, value in handed["settings"].items():
+            if name in config.settable():
+                value, problem = config.parse_setting(name, value)
+                if not problem:
+                    setattr(config, name, value)
+        # In memory only: another window may have saved a choice of its own.
+        name, model = handed["provider"]
+        providers.load_state()["active"] = name
+        if model:
+            providers.settings_for(name)["model"] = model
+        config.ADDED_DIRS[:] = handed["dirs"]
+        checkpoint._MINE = handed["checkpoints"]
+        _session_start_head = handed["head"]
+    except Exception as error:
+        print(f"  {S.WARN}⚠ Not everything was carried over the restart: {error!r}{S.R}")
+
+
+def _is_saved(messages: list, session_id: str) -> bool:
+    """Whether the session's file holds these messages: a failed save only says so."""
+    held = load_session(session_id)
+    return isinstance(held, dict) and held.get("messages") == json.loads(
+        json.dumps(config.repair_messages(messages)))
+
+
+def _lost_by_restart(chat) -> list:
     """What `/restart` would end and not bring back, in words."""
     counted = [(len(background.running()), "running job"),
                (len(shell_session.active()), "open shell"),
                (len(scheduler.tasks()), "loop or scheduled prompt")]
     lost = [f"{count} {what}{'s' if count > 1 else ''}" for count, what in counted if count]
-    if len(messages) > 1 and not config.SAVE_CHAT_HISTORY:
-        lost.append("this conversation, which is not being saved")
+    if remote.running():
+        lost.append("the remote's link")
+    if len(chat.messages) > 1:
+        if not config.SAVE_CHAT_HISTORY:
+            lost.append("this conversation, which is not being saved")
+        elif not _is_saved(chat.messages, chat.session_id):
+            lost.append("the last of this conversation, which could not be saved")
     return lost
 
 
 async def _cmd_restart(chat, user_input: str, cmd: str):
     """Leave, and have `cli` start the program again in this conversation."""
     global _restart
-    lost = _lost_by_restart(chat.messages)
+    try:
+        os.getcwd()
+    except OSError:
+        print(f"  {S.ERR}✗ The folder this works in is gone, so it cannot start there "
+              f"again.{S.R}\n")
+        return _HANDLED
+    if len(chat.messages) > 1:
+        chat.session_id = save_session(chat.messages, chat.session_id)
+    lost = _lost_by_restart(chat)
     if lost:
         answer = connect._ask(f"  {S.WARN}This ends {', '.join(lost)}.{S.R} "
                               f"{S.INFO}Restart anyway? (y/N) ›{S.R} ")
         if (answer or "").strip().lower() not in ("y", "yes"):
             print(f"  {S.GRAY}Not restarted.{S.R}\n")
             return _HANDLED
-    if len(chat.messages) > 1:
-        chat.session_id = save_session(chat.messages, chat.session_id)
-    _restart = chat.session_id or ""
+    # Only one that has a file: the next would look for a name like it.
+    _restart = chat.session_id if chat.session_id and load_session(chat.session_id) else ""
+    handed = json.dumps(_handed_over())
     _shut_down()
+    os.environ[_HANDED_OVER] = handed
     print(f"\n  {S.GRAY}Restarting...{S.R}\n")
     return _LEAVE
 
@@ -5678,7 +5744,8 @@ async def main(resume_id: str = "") -> None:
     sidebar.hold()
     print("\033[2J\033[H", end="")
     global _session_start_head
-    _session_start_head = git_ops.head()
+    if _session_start_head is None:         # else it came with `/restart`
+        _session_start_head = git_ops.head()
     paths.close_home()
     sandbox.release()           # labels a crashed Windows run left low
     providers.apply_startup()
@@ -6527,6 +6594,8 @@ def _start_again(command: list, session_id: str) -> None:
             os.execv(command[0], command)
         # Windows has no such thing: its `execv` starts another process and
         # ends this one, and the shell takes the terminal back under both.
+        # shortcut: every restart there leaves one more process waiting; have
+        # the first start them all if somebody restarts by the dozen.
         signal.signal(signal.SIGINT, signal.SIG_IGN)        # Ctrl+C is the new one's
         status = subprocess.call(command)
     except OSError as error:
@@ -6548,6 +6617,7 @@ def cli() -> None:
     paths.search_path_only()        # before git, or anything else, is started
     shell_session.exit_on_signals()
     _use_utf8_output()
+    _take_over()                    # out of the environment before anything runs in it
     args = _parse_args(sys.argv[1:])
     # Before anything is started, and before the first turn can ask to run a
     # command: what this does to the machine it is on. Asked once per machine.

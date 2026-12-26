@@ -176,7 +176,11 @@ check("only the end of a long file is read for its end",
       own({"f": {"file": "big.log", "lines": 1, "from": "end"}}, "line") == ["f", "line 20"], str(again()))
 own({"f": {"file": "not-there.md"}, "t": {"text": "here"}})
 time.sleep(0.3)
-check("a file that is not there hides its section", again() == ["t", "here"], str(again()))
+check("a file that is not there hides its section",
+      again() == ["t", "here"] and sidebar._own["f"]["due"] > 0, str(again()))
+write("many.py", "for n in range(30000):\n    print(n)\n")
+check("the end of a command's long output is its end",
+      own({"c": {"command": f"{PY} many.py", "from": "end", "lines": 1}}, "9") == ["c", "29999"], str(again()))
 check("a folder is said not to be a file",
       any("not a file" in row for row in own({"f": {"file": "."}}, "not a file")), str(again()))
 if hasattr(os, "mkfifo"):

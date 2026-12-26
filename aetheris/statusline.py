@@ -146,12 +146,13 @@ def _kill_running() -> None:
         shell_session.kill_process_tree(process)
 
 
-def execute(command_line: str, data: dict, timeout: float) -> tuple:
+def execute(command_line: str, data: dict, timeout: float, tail: bool = False) -> tuple:
     """(what the command printed, what went wrong), given `data` as JSON. Never raises.
 
     One that prints without end is stopped at `OUTPUT_BYTES`, which is no
-    fault: what it printed so far is what it had to say. Neither is a daemon it
-    leaves behind, which holds its output open for as long as it lives.
+    fault: what it printed so far is what it had to say. With `tail` it is run
+    to its end, and the last `OUTPUT_BYTES` are kept. A daemon it leaves behind,
+    which holds its output open for as long as it lives, is no fault either.
     """
     from aetheris import paths, providers, shell_session
     # Not from the current folder on Windows, unlike a command somebody types:
@@ -176,11 +177,12 @@ def execute(command_line: str, data: dict, timeout: float) -> tuple:
         except OSError:
             pass                    # it does not read its input
         with process.stdout as pipe:
-            while len(printed) < OUTPUT_BYTES:
-                more = os.read(pipe.fileno(), OUTPUT_BYTES - len(printed))
+            while tail or len(printed) < OUTPUT_BYTES:
+                more = os.read(pipe.fileno(), OUTPUT_BYTES if tail else OUTPUT_BYTES - len(printed))
                 if not more:
                     break
                 printed.extend(more)
+                del printed[:-OUTPUT_BYTES]
 
     # On a thread, which is left behind when nothing can end the read: a child
     # in a session of its own is out of reach, and has the pipe too.
@@ -189,7 +191,7 @@ def execute(command_line: str, data: dict, timeout: float) -> tuple:
     try:
         reader.start()
         reader.join(timeout)
-        cut = len(printed) >= OUTPUT_BYTES
+        cut = not tail and len(printed) >= OUTPUT_BYTES
         late = reader.is_alive()
         if not late and not cut:
             try:

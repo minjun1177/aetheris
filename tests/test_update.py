@@ -114,7 +114,8 @@ def answer(url, timeout):
 
 requests.get = answer
 update.how_installed = lambda: ("git", [])
-check("a checkout reads its own file", __version__ in said_by(update.changelog) and not asked_for)
+said = said_by(update.changelog)
+check("a checkout reads its own file", "/changelog" in said and len(said) > 2000 and not asked_for)
 update.how_installed = lambda: ("pipx", [])
 LOG = LOG.replace("- ten", "- ten `/plugin\n  add` words")
 said = said_by(update.changelog)
@@ -126,7 +127,12 @@ check("and is wrapped to the window between words",
       max(map(len, said.splitlines())) <= config.tw() and said.split().count("nine") == 60, said)
 check("an installed copy asks GitHub, and reads it as UTF-8",
       set(asked_for) == {update.CHANGELOG_URL} and "곧" in said, said)
-offline = True
+real_log = LOG
+for LOG in ("<html>Sign in to this network</html>", "## \n\nodd\n", ""):
+    said = said_by(update.changelog)
+    check(f"an answer that is no changelog is not shown as one: {LOG[:20]!r}",
+          "Could not read" in said and "Newest first" not in said, said)
+LOG, offline = real_log, True
 said = said_by(update.changelog)
 check("with no network it says so, and where to read it",
       "no network" in said and update.CHANGELOG_PAGE in said, said)

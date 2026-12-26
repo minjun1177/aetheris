@@ -406,8 +406,8 @@ def since(text: str, version: str = __version__) -> str:
     """A changelog from its newest entry down to `version`'s own."""
     kept = []
     for section in re.split(r"(?m)^(?=## )", text)[1:]:
-        name = section[3:].split()[0]
-        if name != "Unreleased" and not name[0].isdigit():
+        name = (section[3:].split() or [""])[0]
+        if not re.match(r"Unreleased$|\d", name):
             continue                    # a page about the changelog, not a version
         if name != "Unreleased" and newer(version, name):
             # Older than this one. Shown only when nothing else is there to be.
@@ -433,6 +433,9 @@ def changelog() -> None:
             response = requests.get(CHANGELOG_URL, timeout=CHECK_TIMEOUT)
             response.raise_for_status()
             text = response.content.decode("utf-8")
+        text = since(text).rstrip()
+        if not text:
+            raise ValueError("what came back is not one")       # a sign-in page, say
     except Exception as error:
         print(f"  {S.ERR}✗ Could not read the changelog: {error}{S.R}")
         print(f"  {S.GRAY}It is at {CHANGELOG_PAGE}{S.R}\n")
@@ -440,7 +443,7 @@ def changelog() -> None:
     print(f"  {S.GRAY}This is {__version__}. Newest first:{S.R}\n")
     # An entry's own line breaks go, since they cut `code` in two; it is wrapped
     # again for this window.
-    whole = re.sub(r"\n  (?=\S)", " ", since(text).rstrip())
+    whole = re.sub(r"\n  (?=\S)", " ", text)
     for line in renderer._render_full(whole).split("\n"):
         print("\n    ".join(config.wrap_cells(line, max(20, config.tw() - 6), by_word=True)))
     print()

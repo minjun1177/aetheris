@@ -320,7 +320,8 @@ for entry, why in [
     said = in_subprocess(SAID)
     check(f"{entry!r} is said, and costs nothing else",
           why in said and "SIDEBAR_CUSTOM" in said and in_subprocess(SHOW) == "42 w todo", said)
-for names, why in [({"todo": {"text": "x"}}, "already"), ({"a,b": {"text": "x"}}, "comma"), (["x"], "object")]:
+for names, why in [({"todo": {"text": "x"}}, "already"),
+                   ({"Log": {"text": "x"}, "log ": {"text": "y"}}, "already"), ({"a,b": {"text": "x"}}, "comma"), (["x"], "object")]:
     write(config.SIDEBAR_FILE, {"SIDEBAR_CUSTOM": names})
     check(f"{names!r} is refused", why in in_subprocess(SAID), in_subprocess(SAID))
 write(config.SIDEBAR_FILE, {"AUTO_ALLOW": True})
@@ -328,6 +329,26 @@ check("nothing but the sidebar can be set from there",
       in_subprocess("from aetheris import config; print(config.AUTO_ALLOW)") == "False"
       and "AUTO_ALLOW" in in_subprocess(SAID), in_subprocess(SAID))
 
+write(config.SETTINGS_FILE, {"SIDEBAR_CUSTOM": OWN})
+check("one put in settings.json is told where it goes", "sidebar.json" in in_subprocess(SAID), in_subprocess(SAID))
+# A settings.json that cannot be written - somebody's dotfiles - does not make
+# what was saved in sidebar.json unsaved.
+write(config.SETTINGS_FILE, {"SIDEBAR_WIDTH": 50})
+real_write = config.atomic.write_json
+
+
+def only_sidebar(path, *args, **kwargs):
+    if path == config.SETTINGS_FILE:
+        raise PermissionError("Permission denied")
+    return real_write(path, *args, **kwargs)
+
+
+config.atomic.write_json = only_sidebar
+ok, message = config.set_setting("SIDEBAR_WIDTH", "60")
+config.atomic.write_json = real_write
+check("an old value that cannot be taken out is said, and no more than that",
+      ok and "this session only" not in message and "settings.json" in message
+      and in_subprocess(SHOW).startswith("60"), message)
 config.set_setting("SIDEBAR_SECTIONS", "default")     # or this process would save it again
 write(config.SETTINGS_FILE, {"VM_TIMEOUT": 45})
 write(config.SIDEBAR_FILE, '{"SIDEBAR_WIDTH": 44,}')

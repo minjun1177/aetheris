@@ -344,7 +344,7 @@ def _own_look(name: str, section: dict, state: dict) -> None:
             text, problem = _own_file(section["value"], section["from"] == "end"), ""
         else:
             text, problem = statusline.execute(section["value"], statusline.payload(state),
-                                               OWN_TIMEOUT)
+                                               OWN_TIMEOUT, section["from"] == "end")
     except Exception as error:
         text, problem = "", str(error) or type(error).__name__
     rows = _own_text(text, section)
@@ -606,12 +606,16 @@ def _tick() -> None:
 
 
 def _erase_on_exit() -> None:
+    global _drawn
     if _drawn and config.sidebar_shown():
         try:
             sys.__stdout__.write(clear())
             sys.__stdout__.flush()
         except Exception:
             pass
+    # And no more: after `/restart` the terminal is another program's, while on
+    # Windows this one waits for it with `_tick` still running.
+    config._sidebar_held, _drawn = True, False
 
 
 _held_from = 0

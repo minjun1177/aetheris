@@ -55,8 +55,13 @@ only takes effect at the next start.
 
 * The options the program was started with are kept; `-c` and `--resume`
   become this session.
+* What was changed for this session only goes along, in an environment
+  variable read once: the switches (approvals turned back on must not be off
+  again), the provider and model, the added folders, and what `/undo` and
+  `/diff` count from.
 * Asked first when something would be lost: running jobs, open shells, `/loop`
-  and `/schedule` tasks, or a conversation that is not being saved.
+  and `/schedule` tasks, the remote's link, or a conversation that is not being
+  saved or could not be.
 * Not from the phone, as `/exit`.
 * Linux and macOS replace the process. Windows cannot, so there the old one
   waits for the new one and passes on its exit code **(call)**.

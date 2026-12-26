@@ -72,6 +72,9 @@ said = statusline.execute(f'{PY} -c "while True: print(1)"', {}, 8)
 check("an endless output is cut at its limit, and is no fault",
       len(said[0]) == statusline.OUTPUT_BYTES and said[1] == "" and time.monotonic() - started < 6,
       f"{len(said[0])} {said[1]}")
+said = statusline.execute(f'{PY} -c "for n in range(30000): print(n)"', {}, 8, tail=True)
+check("asked for the end of a long output, it gives the end",
+      said[0].splitlines()[-1] == "29999" and len(said[0]) <= statusline.OUTPUT_BYTES, said[0][-20:])
 check("one that closes its output and goes on is given up on",
       statusline.execute(f'{PY} -c "import os,time; os.close(1); time.sleep(30)"', {}, 1)
       == ("", "took longer than 1s"))

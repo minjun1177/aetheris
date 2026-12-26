@@ -22,7 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["AETHERIS_HOME"] = tempfile.mkdtemp(prefix="restart-home-")
 
-from aetheris import app, background, config, connect, remote, scheduler, session   # noqa: E402
+from aetheris import (app, background, checkpoint, config, connect, providers, remote,   # noqa: E402
+                      scheduler, session, sidebar)
 
 failures = []
 
@@ -118,12 +119,111 @@ check("and a conversation that is not being saved",
       restart(TALK) is app._HANDLED and "conversation" in asked[0], str(asked))
 check("unless there is none", restart(TALK[:1]) is app._LEAVE and not asked)
 config.SAVE_CHAT_HISTORY = True
+
+real_write = session.atomic.write_json
+
+
+def full_disk(*_, **__):
+    raise OSError("No space left on device")
+
+
+kept = session.save_session(TALK, None)
+session.atomic.write_json = full_disk
+answers[:] = ["n"]
+check("and one whose last words could not be written",
+      restart([*TALK, {"role": "assistant", "content": "new"}], kept) is app._HANDLED
+      and "could not be saved" in asked[0], str(asked))
+answers[:] = ["y"]
+check("which starts afresh when there is no file at all, not in one with a name like it",
+      restart(TALK) is app._LEAVE and app._restart == "", str(app._restart))
+session.atomic.write_json = real_write
+real_running, remote.running = remote.running, lambda: True
+answers[:] = ["n"]
+check("and a phone's link", restart(TALK) is app._HANDLED and "remote" in asked[0], str(asked))
+remote.running = real_running
+if os.name != "nt":                 # Windows refuses to delete a process's working folder
+    came_from, gone = os.getcwd(), tempfile.mkdtemp()
+    os.chdir(gone)
+    os.rmdir(gone)
+    check("where the folder is gone it stays, for it could not start there",
+          restart(TALK[:1]) is app._HANDLED and not left)
+    os.chdir(came_from)
 connect._ask = real_ask
 
 real_driven, remote.driven = remote.driven, lambda: True
 check("the phone cannot, as it cannot /exit", said_by(app._refused_from_remote, "/restart")[1])
 remote.driven = real_driven
 check("nor can a loop", said_by(app._schedulable, "/restart")[1] is False)
+
+print("\n--- what the session had switched goes along ---")
+# Saved: nothing is asked, the remote is on. Switched the other way for this session.
+config.set_setting("AUTO_ALLOW", "on")
+config.set_setting("REMOTE_ENABLED", "on")
+config.set_setting("NUM_CTX", "16384")
+config.AUTO_ALLOW, config.PLANMODE, config.GIT_AUTO_COMMIT = False, True, False
+config.REMOTE_ENABLED = False                # as /remote off leaves it
+config.ADDED_DIRS[:] = [tempfile.gettempdir()]
+app._session_start_head, mine = "abc123", checkpoint._MINE
+providers.load_state()["active"], providers._active = "anthropic", None
+providers.settings_for("anthropic")["model"] = "claude-x"
+handed = app.json.loads(app.json.dumps(app._handed_over()))
+check("only what differs from the saved settings",
+      handed["settings"] == {"AUTO_ALLOW": False, "GIT_AUTO_COMMIT": False, "PLANMODE": True,
+                             "REMOTE_ENABLED": False}, str(handed["settings"]))
+# As a new process has them, with a setting edited in between.
+config.AUTO_ALLOW, config.PLANMODE, config.GIT_AUTO_COMMIT = True, False, True
+config.REMOTE_ENABLED, config.NUM_CTX = True, 8192
+config.ADDED_DIRS[:], app._session_start_head, checkpoint._MINE = [], None, "other"
+providers.load_state()["active"], providers._active = "ollama", None
+os.environ[app._HANDED_OVER] = app.json.dumps(handed)
+app._take_over()
+check("approvals stay on, and plan mode with them",
+      not config.AUTO_ALLOW and config.PLANMODE and not config.GIT_AUTO_COMMIT)
+check("a remote that was closed stays closed", config.REMOTE_ENABLED is False)
+check("a setting that was not switched is as its file says now", config.NUM_CTX == 8192)
+check("the added folders, /undo and /diff go on from where they were",
+      config.ADDED_DIRS == [tempfile.gettempdir()] and checkpoint._MINE == mine
+      and app._session_start_head == "abc123")
+check("so do the provider and its model, whatever another window chose since",
+      (providers.current().name, providers.current().model) == ("anthropic", "claude-x"),
+      str((providers.current().name, providers.current().model)))
+check("nothing the program runs sees it", app._HANDED_OVER not in os.environ)
+for odd in ("{not json", "[]", '{"settings": {"NO_SUCH": 1, "NUM_CTX": "lots"}}'):
+    os.environ[app._HANDED_OVER] = odd
+    app._take_over()
+check("and one that cannot be read stops nothing", config.NUM_CTX == 8192)
+for name in ("AUTO_ALLOW", "REMOTE_ENABLED", "NUM_CTX", "PLANMODE", "GIT_AUTO_COMMIT"):
+    config.set_setting(name, "default")
+config.ADDED_DIRS[:], providers._active = [], None
+providers.load_state()["active"] = "ollama"
+
+print("\n--- and `cli` does it ---")
+real_main, real_start, real_terms = app.main, app._start_again, app.terms.require
+started = []
+
+
+async def session_that(ends):
+    app._restart = ends
+
+
+for ends, expected in ((None, 0), ("my-session", 1), ("", 1)):
+    started.clear()
+    app.main = lambda resume, ends=ends: session_that(ends)
+    app._start_again = lambda command, name: started.append((command, name))
+    app.terms.require = lambda *a: True
+    sys.argv, sys.orig_argv = ["/x/aetheris"], ["python", "/x/aetheris"]
+    app.cli()
+    sys.argv, sys.orig_argv = real
+    check(f"after a session that ends with {ends!r}: {expected} new one",
+          len(started) == expected and (not started or started[0][1] == ends), str(started))
+app.main, app._start_again, app.terms.require = real_main, real_start, real_terms
+
+sidebar._drawn = True
+config._sidebar_held = False
+config.sidebar_capable = lambda: True
+sidebar._erase_on_exit()
+check("the old one draws no more panels, for on Windows it is still there, waiting",
+      not config.sidebar_shown(os.terminal_size((200, 50))) and not sidebar._drawn)
 
 print("\n--- the new program in place of this one ---")
 script = os.path.join(tempfile.gettempdir(), "again.py")

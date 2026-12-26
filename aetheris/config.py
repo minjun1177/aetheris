@@ -1339,7 +1339,7 @@ def _own_sections(raw) -> dict:
         section, problem = {}, ""
         if not name or "," in name:
             problem = "a name is not empty and has no comma"
-        elif name in _CHOICES["SIDEBAR_SECTIONS"]:
+        elif name in _CHOICES["SIDEBAR_SECTIONS"] or name in found:
             problem = "there is already a section of that name"
         else:
             section, problem = _own_section(entry)
@@ -1415,15 +1415,19 @@ def set_setting(name: str, raw) -> tuple:
     try:
         paths.ensure_home()
         kept = _record(path, name)
+        if kept:
+            return True, f"{path}; the one that was there could not be read and is kept as {kept}"
+    except Exception as error:
+        return True, (f"changed for this session only - {path} could "
+                      f"not be written ({error})")
+    try:
         # 1.5.0 kept the sidebar's in settings.json, which is still read: an
         # old value left there would come back once sidebar.json has none.
         if path != SETTINGS_FILE and any(str(key).strip().upper() == name
                                          for key in _on_disk(SETTINGS_FILE) or ()):
             _record(SETTINGS_FILE, name)
-        if kept:
-            return True, f"{path}; the one that was there could not be read and is kept as {kept}"
     except Exception as error:
-        return True, (f"changed for this session only - {path} could "
+        return True, (f"{path}; an older value is still in {SETTINGS_FILE}, which could "
                       f"not be written ({error})")
     return True, path
 
@@ -1475,8 +1479,10 @@ def _load(path: str, kind: str) -> list:
         if name not in allowed or (path == SIDEBAR_FILE and _file_of(name) != path):
             # Said, not dropped: a misspelt name otherwise does nothing in
             # silence. Left in the file for the version that knows it.
-            SETTINGS_PROBLEMS.append(f"{name} in {path} is not a {kind} this "
-                                     "version knows, so it is ignored")
+            SETTINGS_PROBLEMS.append(
+                f"{name} in {path} is ignored: it goes in {SIDEBAR_FILE}"
+                if name == "SIDEBAR_CUSTOM" else
+                f"{name} in {path} is not a {kind} this version knows, so it is ignored")
             continue
         parsed, problem = parse_setting(name, value)
         if problem:
