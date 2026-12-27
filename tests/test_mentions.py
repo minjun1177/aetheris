@@ -316,6 +316,57 @@ try:
               sum(bool(row.strip()) for row in menu) == app.MENU_ROWS <= 8, str(menu))
         check("and lists the commands", any(row.strip().startswith("/help") for row in rows[:-4]), str(rows))
 
+        print("\n--- the prompt closed under a half-typed line ---")
+        import io                                                  # noqa: E402
+        from aetheris import providers, screen                     # noqa: E402
+        from prompt_toolkit.output.vt100 import Vt100_Output       # noqa: E402
+
+        def closed_by(what):
+            """Whether it was up, what is drawn since, what is on record, what is kept."""
+            drawn, shown = io.StringIO(), []
+            screen.ledger.rows.clear()
+            app._kept_typing = "half a line"
+            real_call, real_activity = app._attacca_call, app._attacca_activity
+            real_active, providers._active = providers._active, type(
+                "Away", (), {"drives_turns": True, "name": "away"})()
+
+            async def soon():
+                await asyncio.sleep(0.4)
+                shown.append(drawn.getvalue())
+                return True
+
+            async def never():
+                await asyncio.sleep(60)
+            app._attacca_activity = soon if what == "a turn elsewhere" else never
+            app._attacca_call = never
+
+            async def run(session):
+                typed = asyncio.ensure_future(
+                    app._typed_or_remote(session, lambda: config.ANSI(app._open_prompt())))
+                if what == "a stray Ctrl+C":
+                    await asyncio.sleep(0.4)
+                    shown.append(drawn.getvalue())
+                    typed.cancel()
+                await asyncio.wait({typed}, timeout=10)
+            try:
+                with create_pipe_input() as pipe:
+                    asyncio.run(run(app._prompt_session(input=pipe, output=Vt100_Output(
+                        drawn, lambda: Size(rows=20, columns=70), term="xterm", enable_cpr=False))))
+            finally:
+                app._attacca_call, app._attacca_activity = real_call, real_activity
+                providers._active = real_active
+            kept, app._kept_typing = app._kept_typing, ""
+            before = shown[0] if shown else ""
+            return ("half a line" in before, drawn.getvalue()[len(before):],
+                    [row.plain for row in screen.ledger.rows], kept)
+
+        for what in ("a turn elsewhere", "a stray Ctrl+C"):
+            opened, after, recorded, kept = closed_by(what)
+            check(f"{what}: the line is not left behind as if it had been sent",
+                  opened and "\x1b[J" in after and "half" not in after
+                  and not any("half" in row for row in recorded), repr((opened, after[-200:], recorded)))
+            check(f"{what}: it is in the next prompt", kept == "half a line", repr(kept))
+
         # Typing while the model works already works - the terminal buffers the
         # line and the next prompt picks it up. What it must never do is answer
         # a question that appeared in the meantime, so the buffer is emptied

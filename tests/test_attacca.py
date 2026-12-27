@@ -698,6 +698,7 @@ class FakeBuffer:
 
 
 class FakeSession:
+    app = type("App", (), {"erase_when_done": False})()
     def __init__(self):
         self.default_buffer = FakeBuffer()
         self.defaults = []

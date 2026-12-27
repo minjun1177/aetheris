@@ -533,7 +533,8 @@ def read_line(session_pt, timeout=10):
 
 
 class FakePromptApp:
-    """Only the three things `_maybe_auto_turn` asks a prompt_toolkit app for."""
+    """Only the few things the prompt's own code asks a prompt_toolkit app for."""
+    erase_when_done = False
 
     def __init__(self, typed=""):
         self.is_running = True

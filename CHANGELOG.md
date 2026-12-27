@@ -34,6 +34,10 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **A half-typed line is no longer left on screen as if it had been sent.** When
+  the prompt was closed for a moment under it - with Attacca, right after Esc,
+  by the end of the stopped turn - the line stayed above and came back in the
+  box, and stood there twice once it was sent.
 - **Hangul in the typing box while a turn runs.** The syllable being composed
   shows in the box: the terminal's cursor is there now, not in the answer. On
   Windows keys are read as at the prompt, and Enter on an unfinished syllable

@@ -3015,14 +3015,21 @@ def _leave_expanded(user_input) -> None:
 
 
 async def _set_aside(session_pt, typed) -> None:
-    """Close the prompt for something other than Enter, keeping the line."""
+    """Close the prompt for something other than Enter, keeping the line.
+
+    Taken off the screen as well: it comes back in the next prompt, and left
+    here it read as a line that had been sent - and stood there twice once it was.
+    """
     global _kept_typing
     _kept_typing = session_pt.default_buffer.text
+    session_pt.app.erase_when_done = True
     typed.cancel()
     try:
         await typed
     except (asyncio.CancelledError, Exception):
         pass
+    finally:
+        session_pt.app.erase_when_done = False
 
 
 # Ctrl+C stops what is running. Leaving takes a second one within this many
@@ -3359,7 +3366,7 @@ def _account_for_prompt(session_pt, line) -> None:
     screen never saw it - and the line it leaves is a row like any other,
     between the answer above it and the one about to be printed.
     """
-    if isinstance(line, promptkeys.Expand):
+    if isinstance(line, promptkeys.Expand) or session_pt.app.erase_when_done:
         return        # Ctrl+O draws the screen again; the prompt row goes with it
     try:
         if line is None:
@@ -3400,8 +3407,9 @@ async def _typed_or_remote(session_pt, message) -> str:
     except asyncio.CancelledError:
         # `wait` does not cancel what it was waiting on. Left alone the prompt
         # would go on holding the terminal under whatever is drawn next.
-        for contestant in contestants:
+        for contestant in contestants - {typed}:
             contestant.cancel()
+        await _set_aside(session_pt, typed)
         await asyncio.gather(*contestants, return_exceptions=True)
         raise
     if typed in done:
