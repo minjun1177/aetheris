@@ -13,6 +13,7 @@ match on, and must never be guessed at.
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -317,6 +318,27 @@ try:
     chosen, _, _ = pick(["9"])
     check("a number past the rows shown is not a pick", chosen == "", chosen)
     app.SESSIONS_SHOWN = saved_shown
+
+
+    print("\n--- leaving says how to come back ---")
+    real_shut_down, app._shut_down = app._shut_down, lambda: None
+
+    def leaving(session_id):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            app._leave(session_id)
+        return [line.strip() for line in re.sub(r"\x1b\[[0-9;]*m", "", said.getvalue()).splitlines() if line.strip()]
+
+    kept = saved_in(HOME, "come back to me")
+    check("a saved session gets its command on a line of its own",
+          leaving(kept) == ["Goodbye!", "Resume this session with:", f"aetheris --resume {kept}"], str(leaving(kept)))
+    check("which opens it", app._session_to_resume(app._parse_args(["--resume", kept])) == kept)
+    os.rename(session._saved_path(kept), os.path.join(config.SESSION_DIR, "two words.json"))
+    check("an id with a space is quoted", leaving("two words")[-1] in (
+        "aetheris --resume 'two words'", 'aetheris --resume "two words"'), str(leaving("two words")))
+    check("nothing saved, nothing to resume",
+          leaving(None) == leaving("never-saved") == ["Goodbye!"], str(leaving("never-saved")))
+    app._shut_down = real_shut_down
 
 finally:
     os.chdir(origin)

@@ -5,6 +5,7 @@ import concurrent.futures
 import contextlib
 import io
 import json
+import shlex
 import signal
 import stat
 import subprocess
@@ -3190,6 +3191,19 @@ def _shut_down() -> None:
         attacca.disconnect()
 
 
+def _leave(session_id) -> None:
+    """Shut down and say goodbye, with how to open this session again when it
+    was saved."""
+    _shut_down()
+    print(f"\n  {S.GRAY}Goodbye!{S.R}")
+    if session_id and isinstance(load_session(session_id), dict):
+        quoted = (subprocess.list2cmdline([session_id]) if config.CURRENT_OS == "Windows"
+                  else shlex.quote(session_id))
+        print(f"  {S.GRAY}Resume this session with:{S.R}\n"
+              f"  {S.ACCENT}aetheris --resume {quoted}{S.R}")
+    print()
+
+
 def _attacca_listening() -> bool:
     """Whether a call from Attacca can arrive while the prompt is open."""
     if not providers.current().drives_turns:
@@ -4583,8 +4597,7 @@ async def _cmd_btw(chat, user_input: str, cmd: str):
     finally:
         _stoppable = False
     if leaving:
-        _shut_down()
-        print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+        _leave(chat.session_id)
         return _LEAVE
     return _HANDLED
 
@@ -4626,8 +4639,7 @@ async def _cmd_compact(chat, user_input: str, cmd: str):
     finally:
         _stoppable = False
     if leaving:
-        _shut_down()
-        print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+        _leave(chat.session_id)
         return _LEAVE
     return _HANDLED
 
@@ -5981,13 +5993,13 @@ async def main(resume_id: str = "") -> None:
             if not leaving:
                 _say_how_to_leave()
                 continue
-            _shut_down()
-            print(f"\n\n  {S.GRAY}Goodbye!{S.R}\n")
+            print()
+            _leave(current_session_id)
             break
         except EOFError:
             # Ctrl+D is not pressed by accident the way Ctrl+C is.
-            _shut_down()
-            print(f"\n\n  {S.GRAY}Goodbye!{S.R}\n")
+            print()
+            _leave(current_session_id)
             break
         finally:
             _stoppable = False
@@ -6010,8 +6022,7 @@ async def main(resume_id: str = "") -> None:
             finally:
                 _stoppable = False
             if await _settle_caught(pressed_at):
-                _shut_down()
-                print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+                _leave(current_session_id)
                 break
             continue
 
@@ -6033,8 +6044,7 @@ async def main(resume_id: str = "") -> None:
             finally:
                 _stoppable = False
             if leaving:
-                _shut_down()
-                print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+                _leave(current_session_id)
                 break
             continue
 
@@ -6066,8 +6076,7 @@ async def main(resume_id: str = "") -> None:
                 _fmt_tool_result(command, output, max_lines=tui.SHELL_LINES, ref=ref)
             print()
             if await _settle_caught(pressed_at):
-                _shut_down()
-                print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+                _leave(current_session_id)
                 break
             if not config.RETURN_SHELL_OUTPUT:
                 # Theirs alone: run, shown, and in no copy a model reads.
@@ -6103,8 +6112,7 @@ async def main(resume_id: str = "") -> None:
         if _refused_from_remote(cmd):
             continue
         if cmd in ("/exit", "/quit"):
-            _shut_down()
-            print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+            _leave(current_session_id)
             break
         # The slash commands, one handler each: see `_COMMANDS`.
         chat.messages, chat.session_id = messages, current_session_id
@@ -6348,8 +6356,7 @@ async def main(resume_id: str = "") -> None:
                 print(f"  {S.MUTED}◆ /tdd lifted - the test files are writable "
                       f"again.{S.R}\n")
         if leaving:
-            _shut_down()
-            print(f"\n  {S.GRAY}Goodbye!{S.R}\n")
+            _leave(current_session_id)
             break
 
     give_back_ctrl_c()

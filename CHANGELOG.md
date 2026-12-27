@@ -34,6 +34,8 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Leaving says how to come back.** Under `Goodbye!` is the command that opens
+  this session again, `aetheris --resume <id>`, when it was saved.
 - **A tidier first screen.** What a hook says (`systemMessage`) is one grey row
   with whose hook it is, and Ctrl+O opens the rest in its own colours; it was a
   warning whose second line on started at the left edge. A failed hook names its
