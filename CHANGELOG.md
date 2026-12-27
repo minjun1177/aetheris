@@ -34,6 +34,9 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Windows Terminal is recognised when it is the default terminal.** Opened
+  that way it sets no `WT_SESSION`, so it was taken for the old console: no
+  sidebar, and no typing box while a turn runs.
 - **The box stays while the model works.** It was gone from Enter until the
   turn was over, and what was typed meanwhile was kept unseen. Now it is at the
   bottom of the terminal the whole time, with what is printed scrolling above
@@ -52,7 +55,8 @@ own, and out to a package of its own only when someone needs it there.
   warning whose second line on started at the left edge. A failed hook names its
   arguments and its plugin or file. The line being typed is at the bottom of the
   terminal, with a rule above and below it, gone once it is sent; the menu for
-  `/` and `@` opens above it, so the line stays where it is. A note such as
+  `/` and `@` opens above it, six rows at a time, so the line stays where it
+  is. A note such as
   `Press Ctrl+C again to quit` is shown where the mode is. The banner is
   `model`, `workspace` and `loaded`, with `rules` and `memory` when there are
   any. The mode line lost its `⏸`, which Windows Terminal drew over the next

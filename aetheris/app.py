@@ -2259,9 +2259,12 @@ def _prompt_session(input=None, output=None):
     return session_pt
 
 
+MENU_ROWS = 6                 # of the completion menu at once; the arrows reach the rest
+
+
 def _pin_to_bottom(session_pt) -> None:
     """The prompt at the bottom of the terminal, its menu above it."""
-    from prompt_toolkit.layout import ConditionalContainer, FloatContainer, Window, walk
+    from prompt_toolkit.layout import ConditionalContainer, Dimension, FloatContainer, Window, walk
     from prompt_toolkit.layout.menus import CompletionsMenu
     root = session_pt.layout.container
     # The completion menu is a row of the layout, over the box: as the float it
@@ -2270,6 +2273,7 @@ def _pin_to_bottom(session_pt) -> None:
         if isinstance(box, FloatContainer):
             for menu in [each for each in box.floats if isinstance(each.content, CompletionsMenu)]:
                 menu.content.content.dont_extend_height = config.Condition(lambda: True)
+                menu.content.content.height = Dimension(min=1, max=MENU_ROWS)
                 root.children.insert(0, menu.content)
                 box.floats.remove(menu)
     # The prompt has every row left on the screen. They go over it, not between

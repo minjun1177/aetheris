@@ -5,6 +5,7 @@
 # the import graph (ARCHITECTURE 5.2). A machine with no `bs4` could not open a
 # chat window, let alone search.
 import contextvars
+import functools
 import json
 import math
 import os
@@ -893,15 +894,38 @@ SIDEBAR_CUSTOM: dict = {}
 _sidebar_held = True
 
 
+@functools.lru_cache(maxsize=None)
+def _console_window() -> str:
+    """Windows: the class of this console's window, "" when there is none.
+
+    `PseudoConsoleWindow` is the stand-in a console has when a terminal program
+    draws it - Windows Terminal, VS Code - rather than a window of its own.
+    """
+    if CURRENT_OS != "Windows":
+        return ""
+    try:
+        import ctypes
+        kernel32, user32 = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
+        kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+        user32.GetClassNameW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int)
+        name = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(kernel32.GetConsoleWindow(), name, len(name))
+        return name.value
+    except Exception:
+        return ""
+
+
 def sidebar_capable() -> bool:
     """A terminal the panel can be drawn on: a real one, and not a legacy console.
 
-    The Windows console before Windows Terminal (no `WT_SESSION`) and `dumb`
-    terminals get no panel at all rather than a broken one.
+    The old Windows console and `dumb` terminals get no panel at all rather
+    than a broken one. Windows Terminal says who it is with `WT_SESSION`, but
+    not when it was opened as the default terminal (microsoft/terminal#13006).
     """
     if os.environ.get("TERM", "") == "dumb":
         return False
-    if CURRENT_OS == "Windows" and not os.environ.get("WT_SESSION"):
+    if (CURRENT_OS == "Windows" and not os.environ.get("WT_SESSION")
+            and _console_window() != "PseudoConsoleWindow"):
         return False
     try:
         return os.isatty(1)

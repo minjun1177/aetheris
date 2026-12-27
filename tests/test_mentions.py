@@ -311,6 +311,9 @@ try:
         finally:
             pt_layout.walk = real_named
         rows = with_menu("/")
+        menu = rows[:rows.index("\u2500" * 70)]
+        check("a few of them, not a screenful: the arrows reach the rest",
+              sum(bool(row.strip()) for row in menu) == app.MENU_ROWS <= 8, str(menu))
         check("and lists the commands", any(row.strip().startswith("/help") for row in rows[:-4]), str(rows))
 
         # Typing while the model works already works - the terminal buffers the

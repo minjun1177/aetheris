@@ -28,7 +28,7 @@ def check(label, ok, extra=""):
 
 
 print("--- when it is shown ---")
-config.sidebar_capable = lambda: True      # a tty is not needed to ask about a size
+real_capable, config.sidebar_capable = config.sidebar_capable, lambda: True      # a tty is not needed to ask about a size
 check("not before the session lets it draw: -p and the subcommands keep the full width",
       not config.sidebar_shown(os.terminal_size((200, 40))))
 config._sidebar_held = False               # as `sidebar.release` leaves it
@@ -407,6 +407,29 @@ try:
 finally:
     config.sidebar_shown = real_shown
     config.shutil.get_terminal_size = real_size
+
+print("\n--- which terminals can be drawn on ---")
+kept = config.CURRENT_OS, os.isatty, config._console_window, dict(os.environ)
+os.isatty = lambda fd: True
+os.environ.pop("TERM", None)
+os.environ.pop("WT_SESSION", None)
+for system, window, session, wanted, label in (
+        ("Windows", "ConsoleWindowClass", "", False, "not the old Windows console"),
+        ("Windows", "PseudoConsoleWindow", "", True,
+         "Windows Terminal opened as the default terminal, which then sets no WT_SESSION"),
+        ("Windows", "", "abc", True, "Windows Terminal that says so"),
+        ("Windows", "", "", False, "not where neither is known"),
+        ("Linux", "", "", True, "any other terminal")):
+    config.CURRENT_OS, config._console_window = system, lambda window=window: window
+    os.environ.pop("WT_SESSION", None)
+    if session:
+        os.environ["WT_SESSION"] = session
+    check(label, real_capable() == wanted)
+config.CURRENT_OS, os.isatty, config._console_window = kept[:3]
+os.environ.clear()
+os.environ.update(kept[3])
+check("asking what the console's window is never fails", isinstance(config._console_window(), str),
+      repr(config._console_window()))
 
 print("\n--- a panel too narrow for its footer ---")
 # The footer lost one character a turn until it fitted, and at width 0 or
