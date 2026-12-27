@@ -2199,6 +2199,7 @@ def _prompt_session(input=None, output=None):
     """The prompt the main loop reads from. `input`/`output` are for tests."""
     from aetheris.config import (SlashCommandCompleter, PathMentionCompleter,
                                   merge_completers, PromptSession, FileHistory)
+    from prompt_toolkit.layout import ConditionalContainer, Window
     # Driven by the same table `/help` renders, so the menu and the help
     # cannot disagree about what exists - which is how several commands
     # ended up working, completable and undocumented - and so the menu can
@@ -2244,9 +2245,12 @@ def _prompt_session(input=None, output=None):
         # `config._wants_the_menu`.
         complete_while_typing=config.COMPLETE_WHILE_TYPING,
     )
-    # Or the line takes every row left on the screen, and the rule under it is
-    # drawn at the bottom of the terminal.
+    # The prompt has every row left on the screen. They go over it, not between
+    # the line and the rule under it, so that it is at the bottom of the
+    # terminal - until the line is sent, which stays under what is above it.
     session_pt.layout.current_window.dont_extend_height = config.Condition(lambda: True)
+    session_pt.layout.container.children.insert(0, ConditionalContainer(
+        Window(), filter=config.Condition(lambda: not session_pt.app.is_done)))
     # Deleting the `/` has to take the menu - and the rows held for it -
     # away again. prompt_toolkit keeps a completion state until something
     # cancels it, and the height it reserves is `while_typing OR a state is

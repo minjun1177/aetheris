@@ -35,10 +35,10 @@ own, and out to a package of its own only when someone needs it there.
 ## Unreleased
 
 - **A tidier first screen.** What a hook says (`systemMessage`) is one grey row
-  with whose hook it is, and Ctrl+O opens the rest; it was a warning whose
-  second line on started at the left edge. A failed hook names its arguments
-  and its plugin or file. The line being typed has a rule above and below it,
-  gone once it is sent, and a note such as `Press Ctrl+C again to quit` is shown
+  with whose hook it is, and Ctrl+O opens the rest in its own colours; it was a
+  warning whose second line on started at the left edge. A failed hook names its
+  arguments and its plugin or file. The line being typed is at the bottom of the
+  terminal, with a rule above and below it, gone once it is sent, and a note such as `Press Ctrl+C again to quit` is shown
   where the mode is. The banner is `model`, `workspace` and `loaded`, with
   `rules` and `memory` when there are any. The mode line lost its `⏸`, which
   Windows Terminal drew over the next letter.

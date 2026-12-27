@@ -170,16 +170,27 @@ def _welcome():
     print()
 
 
-def _hook_rows(text: str) -> list:
-    """What a hook said, as rows to draw in a gutter: its own colours and
-    cursor movements dropped, no wider than the terminal."""
+_COLOUR = re.compile(r"\033\[[0-9;]*m")
+
+
+def _hook_rows(text: str, colours: bool = False) -> list:
+    """What a hook said, as rows to draw in a gutter, no wider than the
+    terminal: nothing in it moves the cursor, and `colours` keeps its own."""
     # U+2600-26FF (a cloud, a warning sign) are drawn two cells wide by some
     # terminals and counted as one: a second space keeps the next letter clear.
-    text = re.sub(r"([\u2600-\u26ff]\ufe0f?) (?! )", r"\1  ", config._ESCAPE.sub("", text))
-    rows = []
+    text = re.sub(r"([\u2600-\u26ff]\ufe0f?) (?! )", r"\1  ", text)
+    text = config._ESCAPE.sub(
+        lambda code: code[0] if colours and _COLOUR.fullmatch(code[0]) else "", text)
+    rows, lit = [], ""
     for line in text.splitlines():
-        rows += config.wrap_cells(config._CONTROL.sub(" ", line.expandtabs(4)).rstrip(),
-                                  max(20, config.tw() - 6), by_word=True) or [""]
+        line = "".join(part if _COLOUR.fullmatch(part) else config._CONTROL.sub(" ", part)
+                       for part in config._ESCAPE.split(line.expandtabs(4)))
+        for row in config.wrap_cells(line.rstrip(), max(20, config.tw() - 6), by_word=True):
+            rows.append(lit + row if row else "")
+            # Every row is closed where it ends, so what is still lit there is
+            # lit again on the next.
+            for code in _COLOUR.findall(row):
+                lit = "" if code in ("\033[m", "\033[0m") else lit + code
     return rows
 
 
@@ -192,12 +203,12 @@ def show_hook_note(who: str, text: str, full: bool = False) -> None:
     """A hook's `systemMessage`: one row, and Ctrl+O has the rest of it."""
     from aetheris import screen
     who = config.clip_cells(who, 40)
-    rows = _hook_rows(text)
     if full:
         print(f"  {S.GRAY}◆ {who}{S.R}")
-        for row in rows:
-            print(f"    {S.GRAY}{row}{S.R}" if row else "")
+        for row in _hook_rows(text, colours=True):
+            print(f"    {row}{S.R}" if row else "")
         return
+    rows = _hook_rows(text)
     lines = [line for line in config._ESCAPE.sub("", text).splitlines() if line.strip()]
     room = max(1, config.tw() - len("  ◆   ") - sum(map(config.cell_width, who)) - 1)
     first = rows[0] if rows else ""

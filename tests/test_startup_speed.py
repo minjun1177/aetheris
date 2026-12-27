@@ -604,8 +604,6 @@ try:
                     return
                 rows = ["".join(shown.data_buffer[y][x].char for x in range(60)).rstrip()
                         for y in range(shown.height)]
-                while rows and not rows[-1]:
-                    rows.pop()
                 open_rows[:] = rows
                 if session.default_buffer.text == typed:
                     running.loop.call_later(0.2, lambda: pipe.send_text("\r"))
@@ -628,7 +626,9 @@ try:
             finally:
                 config.tw = real_width
                 promptkeys._note, promptkeys._note_timer = ("", 0.0), None
-        return open_rows, sent
+        check("the box is at the bottom of the terminal, and nothing is over it",
+              len(open_rows) == 20 and bool(open_rows[-1]) and not any(open_rows[:-5]), str(open_rows))
+        return [row for row in open_rows if row], sent
 
     rows, sent = drawn("hello")
     check("the line that stays behind once it is sent has no rule",

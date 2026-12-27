@@ -521,8 +521,16 @@ plain = [r.plain.rstrip() for r in opened]
 check("Ctrl+O has the whole of it", any("Dec 18, 2026" in r for r in plain)
       and any("#2616 login" in r for r in plain), str(plain))
 check("and no row of it starts at the left edge", all(not r or r.startswith("  ") for r in plain), str(plain))
-check("its own escapes do not reach the terminal",
-      not any("\x1b[36m" in r.raw or "\x1b]" in r.raw or "\x07" in r.raw for r in opened))
+check("opened, it has its own colours; folded, it has none",
+      any("\x1b[36mDec 18, 2026" in r.raw for r in opened)
+      and not any("\x1b[36m" in r.raw for r in screen.snapshot()), str([r.raw for r in opened]))
+opened = transcript.expand([r for r in (hook_said(("m", "one\n\x1b[2J\x1b[5A\x1b[35mtwo " + "word " * 60
+                                                   + "\nthree\x1b[0m\nfour\x1b]0;t\x07")), screen.snapshot())[1]]) or []
+raws = [r.raw for r in opened if r.plain.strip()]
+check("a colour goes on over a wrapped row and the next line, until it is ended",
+      len(raws) > 5 and all("\x1b[35m" in r for r in raws[2:-1]) and "\x1b[35m" not in raws[1] + raws[-1], str(raws))
+check("nothing but colours reaches the terminal",
+      not any(bad in r for r in raws for bad in ("\x1b[2J", "\x1b[5A", "\x1b]", "\x07")), str(raws))
 check("it is no turn of the conversation", transcript.turns() == [])
 real_restore, screen.restore = screen.restore, lambda rows, out: put.append(rows)
 put = []

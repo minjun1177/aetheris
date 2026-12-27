@@ -11,12 +11,12 @@ most of which nobody needs at start-up.
 
 1. **Hook messages** (`hooks.say`). A `systemMessage` is a note, not a warning:
    `◆ <who>  <first line> … +N lines (Ctrl+O)` on one row, whole when it fits.
-   Ctrl+O opens it, indented. Its own escapes are dropped. A failure stays `⚠`,
+   Ctrl+O opens it, indented and in its own colours; any other escape is dropped. A failure stays `⚠`,
    names the whole command and where the hook comes from (plugin name or
    settings file), and every row of it is indented.
 2. **Prompt.** A grey rule above and below the line being typed, both gone once
-   it is sent. The rule below sits right under the line, not at the bottom of
-   the terminal. The short notes that were on the right of the first row
+   it is sent. While the prompt is open the whole box is at the bottom of the
+   terminal (asked for after the first version, which kept it under the text). The short notes that were on the right of the first row
    (`copied`, `Press Ctrl+C again to quit`) would be hidden by the rule, so they
    take the place of the mode line while they last.
 3. **Banner.** `model`, `workspace` with git, and `loaded` with the counts;
