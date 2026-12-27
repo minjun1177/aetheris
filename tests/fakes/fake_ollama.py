@@ -95,10 +95,11 @@ class FakeOllama:
     def __init__(self, script=(), *, native_tools: bool = False, models=(DEFAULT_MODEL,),
                  context_length: int = 32768, chunk: int = 7,
                  after_tool: str = "Done.", default: str = "Hello.", port: int = 0,
-                 thinking=None):
+                 thinking=None, delay: float = 0):
         self.script = list(script)
         self.thinking = thinking      # /api/show's `thinking` object, or None to leave it out
         self.native_tools = native_tools
+        self.delay = delay            # seconds between a chat's pieces: a reply to type during
         self.models = list(models)
         self.context_length = context_length
         self.chunk = max(1, chunk)
@@ -191,6 +192,20 @@ class FakeOllama:
                 pass
 
             def _send(self, status, payload, ndjson=False):
+                if ndjson and fake.delay:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.close_connection = True
+                    try:
+                        for line in payload:
+                            self.wfile.write((json.dumps(line, ensure_ascii=False) + "\n").encode())
+                            self.wfile.flush()
+                            time.sleep(fake.delay)
+                    except OSError:
+                        pass                  # stopped: nobody is reading any more
+                    return
                 if ndjson:
                     body = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in payload)
                     kind = "application/x-ndjson"
@@ -299,13 +314,14 @@ def main(argv=None) -> int:
     parser.add_argument("--script", help="JSON file: {trigger: [reply, ...]}")
     parser.add_argument("--native", action="store_true", help="say the model can call tools")
     parser.add_argument("--model", action="append", help=f"a model it has (default {DEFAULT_MODEL})")
+    parser.add_argument("--delay", type=float, default=0, help="seconds between a reply's pieces")
     parser.add_argument("--log", help="append each chat request's last message here")
     args = parser.parse_args(argv)
     script = []
     if args.script:
         with open(args.script, encoding="utf-8") as handle:
             script = _from_json(json.load(handle))
-    fake = FakeOllama(script, native_tools=args.native, port=args.port,
+    fake = FakeOllama(script, native_tools=args.native, port=args.port, delay=args.delay,
                       models=args.model or [DEFAULT_MODEL]).start()
     print(fake.url, flush=True)
     seen = 0

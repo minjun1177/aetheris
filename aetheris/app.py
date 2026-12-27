@@ -52,6 +52,7 @@ from aetheris import sidebar
 from aetheris import transcript
 from aetheris import update
 from aetheris import tui
+from aetheris import typebox
 from aetheris import tools
 from aetheris import background
 from aetheris import scheduler
@@ -3144,8 +3145,12 @@ def _own_ctrl_c():
         return lambda: None
 
     def pressed(signum, frame):
-        global _deferred_interrupt
-        _count_interrupt()
+        global _deferred_interrupt, _leaving
+        from aetheris import tui
+        if tui.escaped:           # Esc (`typebox._stop_turn`): never one towards leaving
+            _leaving = False
+        else:
+            _count_interrupt()
         # Whether the main coroutine is what the signal interrupted: a tool
         # running, a command being waited on. Otherwise the loop is idle and
         # the coroutine is parked at an `await`.
@@ -3153,7 +3158,6 @@ def _own_ctrl_c():
         # A question on screen catches its own Ctrl+C, wherever it was asked
         # from - a slash command's "Select ›" as much as a turn's "Allow?" -
         # and so does a pairing code waiting to be approved.
-        from aetheris import tui
         heard = _stoppable or (holding and tui.listening)
         if not heard and not _leaving:
             # A slash command half-way through: nothing catches a Ctrl+C here,
@@ -3490,6 +3494,15 @@ async def _read_line(session_pt) -> str:
         _auto_asked_by.clear()
         return line
 
+    queued = tui.take_steered()
+    if queued:
+        # Sent while the last turn ran, and not read by it: the next prompt, at
+        # once. What is half-typed since stays in the box (`tui.typed_ahead`).
+        line = "\n".join(queued)
+        print(f"{_prompt_message(shell=False)}{line}")
+        _auto_turns, _auto_spent_said = 0, False
+        _auto_asked_by.clear()
+        return line
     if channel.worked():
         # The turn that just ended did something - read a file, made a change,
         # ran a test - so it was not the loop this budget exists to stop. Only a
@@ -5971,6 +5984,7 @@ async def main(resume_id: str = "") -> None:
     _start_behind(chat, "resume" if resumed else "startup")
     statusline.info = lambda: _status_info(chat)
     sidebar.info = statusline.info
+    typebox.bottom = lambda: f"{_toolbar()}  {S.GRAY}· esc to interrupt{S.R}"
 
     while True:
         if _deferred_interrupt:
@@ -6275,8 +6289,10 @@ async def main(resume_id: str = "") -> None:
         stopped = False
         outcome_of_turn = "done"
         started = time.monotonic()
+        tui.escaped = False
         _stoppable = True
         try:
+            typebox.open_box()
             if driven_elsewhere:
                 # Attacca runs the loop - and its own context - on its side;
                 # this end runs the tools it asks for. Nothing here to compact,
@@ -6323,7 +6339,7 @@ async def main(resume_id: str = "") -> None:
             current_session_id = save_session(messages, current_session_id)
             if tui.escaped:
                 tui.escaped = False
-                print(f"\r\033[K  {S.MUTED}⎋ stopped - say what to do instead{S.R}\n")
+                print(f"\r\033[K  {S.GRAY}⎿ Interrupted · What should Aetheris do instead?{S.R}\n")
             elif not leaving:
                 _say_how_to_leave()
         except Exception as e:
@@ -6335,6 +6351,7 @@ async def main(resume_id: str = "") -> None:
             connect._print_problem("Error", e)
         finally:
             _stoppable = False
+            typebox.close_box()
             remote.set_busy(False)
             _report_usage(messages)
             _run_turn_end_hooks(outcome_of_turn)

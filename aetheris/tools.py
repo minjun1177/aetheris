@@ -4274,9 +4274,9 @@ def secret_call_shown(arguments: dict) -> str:
 def _ask_secret(title: str, shown: str, names: list, question: str,
                 choices: list) -> str | None:
     """One question about a secret, asked in auto mode too. "" / None is a no."""
-    from aetheris import tui
+    from aetheris import tui, typebox
     seconds = max(1, int(config.SECRET_ASK_TIMEOUT))
-    with tui._ASKING, config.speaking():   # one question at a time, and shown under -p
+    with tui._ASKING, typebox.aside(), config.speaking():   # one question at a time, and shown under -p
         return _ask_secret_now(title, shown, names, question, choices, seconds)
 
 

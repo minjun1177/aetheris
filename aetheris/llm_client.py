@@ -421,7 +421,11 @@ async def stream_reply(messages: list[dict], tools: list | None = None,
     stop_keys = lambda: None
     try:
         turn = asyncio.current_task()
-        tui.escaped = False
+        from aetheris import typebox
+        if not typebox.active():
+            # In a turn `app` does this, once: an Esc that stopped a tool is on
+            # its way out through here.
+            tui.escaped = False
 
         def escape() -> None:
             """Esc: stop here, like Ctrl+C, so the person can say what instead."""

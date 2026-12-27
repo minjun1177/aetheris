@@ -1164,10 +1164,12 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
         elif char in ("\r", "\n"):
             if typed_ahead.strip():
                 steered.append(typed_ahead.strip())
+                when = ("it runs once this turn is over" if _command(steered[-1])
+                        else "the model reads it before its next step")
                 shown = " ".join(typed_ahead.split())
                 sys.stdout.write("\r\033[K")
                 print(f"  {S.USER_CLR}↪ queued:{S.R} {S.WHITE}{shown[:100]}{S.R} "
-                      f"{S.MUTED}- the model reads it before its next step{S.R}")
+                      f"{S.MUTED}- {when}{S.R}")
             typed_ahead = ""
         elif char >= " " or char == "\t":
             typed_ahead += char
@@ -1177,8 +1179,10 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
         from aetheris import modes
         for _ in range(shift_tabs):
             modes.cycle()
-        sys.stdout.write("\r\033[K")
-        print(modes.status_line())
+        from aetheris import typebox
+        if not typebox.shown():               # the box says it, under the line
+            sys.stdout.write("\r\033[K")
+            print(modes.status_line())
     if escape and on_escape is not None:
         on_escape()
 
@@ -1266,8 +1270,10 @@ def watch_keys(on_ctrl_o, on_escape=None):
     prompt came back and everything typed was echoed into the answer. Here the
     echo is off, Ctrl+O and Esc are acted on at once, and the rest is kept for
     the next prompt. Ctrl+C is left to the terminal, so it still interrupts.
+    With the box on screen (`typebox`) its reader has the keys, and acts here.
     """
     import threading
+    from aetheris import typebox
     try:
         if (config.SUBAGENT_DEPTH
                 or threading.current_thread() is not threading.main_thread()
@@ -1275,6 +1281,10 @@ def watch_keys(on_ctrl_o, on_escape=None):
             return lambda: None
         import asyncio
         loop = asyncio.get_running_loop()
+        if typebox.active():
+            return typebox.handling(
+                ctrl_o=lambda: loop.call_soon_threadsafe(on_ctrl_o),
+                escape=lambda: on_escape and loop.call_soon_threadsafe(on_escape))
         if config.CURRENT_OS == "Windows":
             return _watch_console(loop, on_ctrl_o, on_escape)
         import codecs
@@ -1313,6 +1323,20 @@ def watch_keys(on_ctrl_o, on_escape=None):
 
 
 
+def console_keys() -> str:
+    """Windows: what was pressed since the last look, without waiting."""
+    import msvcrt
+    keys = ""
+    while msvcrt.kbhit():
+        key = msvcrt.getwch()
+        if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
+            if msvcrt.getwch() == "\x0f" and key == "\x00":
+                keys += "\x1b[Z"          # Shift+Tab
+            continue
+        keys += key
+    return keys
+
+
 def watch_move_key(on_ctrl_b):
     """Read the keyboard while a tool call waits; returns the call that stops it.
 
@@ -1330,6 +1354,9 @@ def watch_move_key(on_ctrl_b):
             return lambda: None
     except Exception:
         return lambda: None
+    from aetheris import typebox
+    if typebox.active():
+        return typebox.handling(ctrl_b=on_ctrl_b)
     done = threading.Event()
 
     def take(text: str) -> None:
@@ -1340,20 +1367,12 @@ def watch_move_key(on_ctrl_b):
             _typed(rest, lambda: None, None)
 
     if config.CURRENT_OS == "Windows":
-        import msvcrt
-
         def watch():
             while not done.is_set():
                 keys = ""
                 if _ASKING.acquire(blocking=False):
                     try:
-                        while msvcrt.kbhit():
-                            key = msvcrt.getwch()
-                            if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
-                                if msvcrt.getwch() == "\x0f" and key == "\x00":
-                                    keys += "\x1b[Z"          # Shift+Tab
-                                continue
-                            keys += key
+                        keys = console_keys()
                     finally:
                         _ASKING.release()
                 if keys:
@@ -1619,11 +1638,14 @@ listening = False
 
 @contextlib.contextmanager
 def hearing_ctrl_c():
-    """Mark the code inside as catching `KeyboardInterrupt` itself."""
+    """Mark the code inside as catching `KeyboardInterrupt` itself. What does is
+    a question, so it has the terminal to itself (`typebox.aside`)."""
     global listening
+    from aetheris import typebox
     before, listening = listening, True
     try:
-        yield
+        with typebox.aside():
+            yield
     finally:
         listening = before
 
@@ -1968,7 +1990,10 @@ def _decide_approval(action_label: str, details: list[tuple[str, str]], rule: st
         # so there is nobody to ask, and that is a no.
         UNANSWERED.set(True)
         return False
-    with _ASKING, config.speaking():     # under -p the box is all that is shown
+    from aetheris import typebox
+    # The whole box of the question, not only its answer: where its rows are on
+    # the terminal is worked out from the bottom row.
+    with _ASKING, typebox.aside(), config.speaking():     # under -p the box is all that is shown
         # Another's question may have been open until now, and Ctrl+C its answer.
         return False if _given_up() else _ask_approval(action_label, details, rule, **extra)
 

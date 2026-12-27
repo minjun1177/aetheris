@@ -398,6 +398,8 @@ def restore(rows: list, out) -> None:
     out.write("\033[2J\033[3J\033[H\033[0m"
               + "".join(row.raw + "\033[0m\n" for row in rows))
     out.flush()
+    with ledger.lock:
+        _box_again("\033[2J")
 
 
 def tag(start: int, ref: tuple, count: int | None = None) -> None:
@@ -475,6 +477,17 @@ def frame(rows_above: int, chosen: dict | None = None, scroll: int = 0) -> str:
 # the recorder
 # ---------------------------------------------------------------------------
 
+def _box_again(text: str) -> None:
+    """Draw the typing box again after what erased the screen, the box with it."""
+    from aetheris import typebox
+    if typebox.shown() and "J" in text and _ERASES.search(text):
+        sys.__stdout__.write(typebox.paint())
+        sys.__stdout__.flush()
+
+
+_ERASES = re.compile(r"\033\[[0-3]?J")
+
+
 class Recorder:
     """`sys.stdout`, with everything written through it noted in the ledger."""
 
@@ -487,11 +500,16 @@ class Recorder:
             return self._beside_sidebar(text)
         if "\n" in text:
             self._off_sidebar()
-        try:
-            ledger.feed(text)
-        except Exception:
-            pass                  # the account is a convenience; printing is not
-        return self.target.write(text)
+        # The lock is what the sidebar and the typing box draw under: nothing of
+        # theirs lands in the middle of this.
+        with ledger.lock:
+            try:
+                ledger.feed(text)
+            except Exception:
+                pass              # the account is a convenience; printing is not
+            count = self.target.write(text)
+            _box_again(text)
+        return count
 
     def _off_sidebar(self):
         """A panel the terminal is now too small for, erased before a newline.
@@ -516,6 +534,7 @@ class Recorder:
             except Exception:
                 shown = text      # printed as it was, if not where it belongs
             self.target.write(sidebar.around(shown))
+            _box_again(text)
         return len(text)
 
     def flush(self):
