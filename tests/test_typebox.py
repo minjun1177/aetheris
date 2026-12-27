@@ -304,6 +304,8 @@ if os.name != "nt" and hasattr(os, "openpty"):
             check("answered, the box is back while the tool runs",
                   run.until(MARGIN, 5, run.text.rfind("Allow?")) > 0 and run.until("Running", 5, at) > 0)
             check("and keys are not echoed over it", not run.echoes())
+            check("nor kept by the terminal, as macOS keeps Ctrl+O",
+                  not termios.tcgetattr(run.slave)[3] & termios.IEXTEN)
             run.type("hurry\r")
             at_queued = run.until("queued:", 5, at)
             check("the spinner goes on after a line is queued", at_queued > 0 and run.until("Running", 3, at_queued) > 0)

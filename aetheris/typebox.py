@@ -170,12 +170,10 @@ def _take_keyboard():
     import termios
     fd = sys.stdin.fileno()
     before, quiet = termios.tcgetattr(fd), termios.tcgetattr(fd)
-    quiet[3] &= ~(termios.ICANON | termios.ECHO)
+    # IEXTEN too: with it on, macOS keeps Ctrl+O (and stops on Ctrl+Y) itself.
+    quiet[3] &= ~(termios.ICANON | termios.ECHO | termios.IEXTEN)
     quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
-    off = os.fpathconf(fd, "PC_VDISABLE")
-    for name in ("VSUSP", "VDSUSP"):          # the second is BSD's Ctrl+Y
-        if hasattr(termios, name):
-            quiet[6][getattr(termios, name)] = bytes([off])
+    quiet[6][termios.VSUSP] = bytes([os.fpathconf(fd, "PC_VDISABLE")])
     termios.tcsetattr(fd, termios.TCSANOW, quiet)
     return lambda: termios.tcsetattr(fd, termios.TCSADRAIN, before)
 

@@ -1337,7 +1337,8 @@ def watch_keys(on_ctrl_o, on_escape=None):
         fd = sys.stdin.fileno()
         before = termios.tcgetattr(fd)
         quiet = termios.tcgetattr(fd)
-        quiet[3] &= ~(termios.ICANON | termios.ECHO)
+        # IEXTEN too: with it on, macOS keeps Ctrl+O for itself.
+        quiet[3] &= ~(termios.ICANON | termios.ECHO | termios.IEXTEN)
         quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
         termios.tcsetattr(fd, termios.TCSANOW, quiet)
     except Exception:
