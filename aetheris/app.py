@@ -3318,10 +3318,10 @@ async def _typed_or_remote(session_pt, message) -> str:
     kept, _kept_typing = _kept_typing + tui.take_typed_ahead(), ""
     _menu_freed, _menu_wanted = asyncio.Event(), False
     typed = asyncio.ensure_future(_prompt(session_pt, message, kept))
-    called = (asyncio.ensure_future(_attacca_call()) if _attacca_listening()
-              else None)
-    web = (asyncio.ensure_future(_attacca_activity()) if _attacca_listening()
-           else None)
+    # Before there is a link too: it may come up while this prompt is open.
+    listening = providers.current().drives_turns
+    called = asyncio.ensure_future(_attacca_call()) if listening else None
+    web = asyncio.ensure_future(_attacca_activity()) if listening else None
     waiting = asyncio.ensure_future(_remote_line()) if remote.running() else None
     resized = asyncio.ensure_future(_resized())
     # A menu that left blank rows behind is answered as a resize is: drawn again.
@@ -3471,6 +3471,7 @@ async def _read_line(session_pt) -> str:
     message = lambda: ANSI(_prompt_message())          # noqa: E731
     watcher = asyncio.ensure_future(_watch_channel(session_pt))
     tasks_watcher = asyncio.ensure_future(_watch_tasks(session_pt))
+    startup_watcher = asyncio.ensure_future(_watch_startup())
     # `patch_stdout` is what lets the watcher print *above* the prompt rather
     # than through the middle of what is being typed.
     #
@@ -3498,6 +3499,7 @@ async def _read_line(session_pt) -> str:
     finally:
         watcher.cancel()
         tasks_watcher.cancel()
+        startup_watcher.cancel()
     if line is IDLE_CALL or line is RESIZED or line is WEB_TURN:
         return line           # not somebody arriving here
     if not _auto_woke:
@@ -5749,6 +5751,97 @@ def _in_daemon(work, *arguments) -> concurrent.futures.Future:
     return future
 
 
+# What start-up left running behind the first prompt: (what is run, its future)s
+# and what the banner said is wrong with the provider. None once
+# `_finish_startup` has taken it in. The `_Chat` is asked for its messages each
+# time: `/clear` puts another list there.
+_starting = None
+_started_chat = None
+
+
+def _start_behind(chat, source: str) -> None:
+    """Start what takes a while, for the prompt to open without it: the
+    SessionStart hooks, and asking the provider what its model can do."""
+    global _starting, _started_chat
+
+    def ask() -> str:
+        systemprompt.native_tools_active()      # kept for the prompt's next build
+        return providers.current().ready()
+
+    known = providers.current().ready(ask=False)
+    _starting = ([("SessionStart hooks", _in_daemon(hooks.session_start, source)),
+                  ("the model provider", _in_daemon(ask))], known)
+    _started_chat = chat
+
+
+def _finish_startup() -> None:
+    """Take in what start-up left running, waiting for it if it still is.
+
+    Called by `_watch_startup` once it is done, and before the first line is
+    acted on: that one needs the hooks' context and the model's tool protocol.
+    """
+    global _starting
+    if _starting is None:
+        return
+    (work, known), _starting = _starting, None
+    out = sys.__stdout__ or sys.stdout
+    waiting = not all(future.done() for _, future in work)
+    if waiting:
+        out.write(f"  {S.GRAY}⟳ finishing start-up… Ctrl+C skips{S.R}")
+        out.flush()
+        restore = mcp_client._hear_ctrl_c()
+        try:
+            # Short sleeps: on Windows Ctrl+C does not end a wait on a future.
+            while not all(future.done() for _, future in work):
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            restore()
+            out.write("\r\033[K")
+            out.flush()
+    for name, future in work:
+        if not future.done():
+            continue
+        try:
+            said = future.result()
+        except Exception as error:
+            print(f"  {S.WARN}⚠ {name}: {error}{S.R}")
+            continue
+        if isinstance(said, hooks.Outcome):
+            hooks.say(said)
+        elif said and said != known:
+            print(f"  {S.WARN}⚠ {said}{S.R}")
+    asked = work[-1][1].done()          # else it would be asked again, and waited for
+    if hooks.session_section() or (
+            asked and systemprompt.native_tools_active() != systemprompt.prompt_is_native):
+        _refresh_system_prompt(_started_chat.messages)
+        _report_usage(_started_chat.messages)
+
+
+async def _watch_startup() -> None:
+    """While the prompt is open, say how start-up went as soon as it is over."""
+    while _starting is not None or mcp_client.startup_pending():
+        await asyncio.sleep(0.1)
+        try:
+            if _starting is not None:
+                if all(future.done() for _, future in _starting[0]):
+                    _finish_startup()
+            elif not mcp_client.startup_running():
+                _finish_mcp_startup(_started_chat.messages)
+        except Exception:
+            return              # never let the watcher be the reason a prompt dies
+
+
+def _dial_attacca() -> None:
+    """Connect to Attacca once the MCP servers are up, so the first
+    announcement already lists theirs."""
+    from aetheris import attacca
+    while mcp_client.startup_running():
+        time.sleep(0.05)
+    attacca.connect_in_background()
+
+
 async def main(resume_id: str = "") -> None:
 
     if config.CURRENT_OS == "Windows":
@@ -5767,19 +5860,12 @@ async def main(resume_id: str = "") -> None:
     sandbox.release()           # labels a crashed Windows run left low
     providers.apply_startup()
     _settle_trust()
-    if providers.current().drives_turns:
-        failed_mcp = _connect_mcp_servers()
-    elif config.MCP_ENABLED:
-        # Waited for at the first turn or `/mcp` (`_finish_mcp_startup`), not
-        # here: the slowest server used to hold the first prompt.
-        failed_mcp = []
-        mcp_client.connect_all_in_background()
-    else:
-        failed_mcp = []
+    # The prompt comes first. Whatever is connected to or waited for goes on
+    # behind it: the MCP servers here, the rest in `_start_behind`.
+    mcp_client.connect_all_in_background()
     if providers.current().drives_turns and providers.current().api_key:
-        # After the MCP servers, so the first announcement already lists theirs.
-        from aetheris import attacca
-        attacca.connect_in_background()
+        _in_daemon(_dial_attacca)
+    providers.ask_daemon = False
     sidebar.release()
 
     current_session_id = None
@@ -5793,20 +5879,11 @@ async def main(resume_id: str = "") -> None:
         current_session_id = resume_id
         hooks.current_session = resume_id      # so SessionStart already has its transcript
 
-    # SessionStart hooks mostly wait on processes of their own, so they run
-    # while the system prompt is built (asking Ollama what the model can do);
-    # what they say still comes after the banner. Their context is taken into
-    # the prompt just below. Started after `_adopt_session`, which sets the
-    # session id they are told.
-    starting = _in_daemon(hooks.session_start, "resume" if resumed else "startup")
     if not resumed:
         messages = [{"role": "system", "content": _compose_system_prompt()}]
     _welcome()
-    hooks.say(starting.result())
-    if hooks.session_section():
-        _refresh_system_prompt(messages)
     update.start_check()
-    _report_mcp_problems(failed_mcp)
+    _report_mcp_problems([])            # the config files'; a server's come later
     _report_strays()
     _report_keyring()
     agent_id = channel.join(_agent_label())
@@ -5829,6 +5906,7 @@ async def main(resume_id: str = "") -> None:
             print(f"  {S.ERR}✗ Session not found: {resume_id}{S.R}")
             print(f"  {S.GRAY}Starting a new one instead.{S.R}\n")
 
+    providers.ask_daemon = True
     if config.PROMPT_TOOLKIT_AVAILABLE:
         paths.ensure_home()          # FileHistory opens its file straight away
         session_pt = _prompt_session()
@@ -5840,6 +5918,8 @@ async def main(resume_id: str = "") -> None:
     global _stoppable, _deferred_interrupt
     give_back_ctrl_c = _own_ctrl_c()
     chat = _Chat(messages, current_session_id, mcp_servers_in_prompt)
+    # After `_adopt_session`, which sets the session id the hooks are told.
+    _start_behind(chat, "resume" if resumed else "startup")
     statusline.info = lambda: _status_info(chat)
     sidebar.info = statusline.info
 
@@ -5879,6 +5959,10 @@ async def main(resume_id: str = "") -> None:
             _toggle_transcript()
             continue
         _leave_expanded(user_input)
+
+        if user_input and user_input is not RESIZED \
+                and user_input not in ("/exit", "/quit"):
+            _finish_startup()
 
         if user_input is IDLE_CALL:
             # Outside the `try` above on purpose: Ctrl+C at an approval prompt

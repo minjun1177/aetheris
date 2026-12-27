@@ -154,6 +154,37 @@ try:
     check("ollama is still offered",
           any(insert == "/connect ollama" for insert, _, _ in rows), rows)
 
+    # What start-up draws its first prompt with, before anybody was asked.
+    waiting = providers.OllamaProvider({"base_url": host, "model": "llama3"})
+    providers.ask_daemon = False
+    try:
+        start = time.monotonic()
+        said = (waiting.supports_native_tools, waiting.ready())
+        took = time.monotonic() - start
+    finally:
+        providers.ask_daemon = True
+    check("start-up's first prompt takes the daemon as unasked, and at once",
+          said == (False, "") and took < 0.5, (said, f"{took:.2f}s"))
+    check("and keeps no answer from that", (host, "llama3") not in providers._ollama_capability_lists)
+
+    print("\n--- what start-up left running lands in the conversation there is now ---")
+    old, new = ([{"role": "system", "content": "old"}] for _ in range(2))
+    chat = app._Chat(old, None, [])
+    configure({"crashy": {"command": sys.executable, "args": ["-c", "import sys; sys.exit(3)"]}})
+    mcp_client.connect_all_in_background()
+    app._start_behind(chat, "startup")
+    printed = io.StringIO()
+    with redirect_stdout(printed):
+        app._finish_startup()
+        chat.messages = new                     # `/clear`
+        import asyncio
+        asyncio.run(asyncio.wait_for(app._watch_startup(), 30))
+    check("a server that failed is said while the prompt is open",
+          "crashy mcp:" in printed.getvalue(), printed.getvalue()[-200:])
+    check("and the new conversation's prompt is the one rebuilt", new[0]["content"] != "old")
+    check("with nothing left to wait for",
+          app._starting is None and not mcp_client.startup_pending())
+
     # `/connect` alone: the provider list, the same question per row.
     from aetheris import connect
     shown = []
@@ -428,6 +459,75 @@ try:
                 running.kill()
                 running.wait()
                 os.close(master)
+
+        print("\n--- the real app: the prompt before the hooks and before Ollama has answered ---")
+        go = os.path.join(HOME, "go-hook")
+        app_home = tempfile.mkdtemp(prefix="startup-hook-")
+        gate = os.path.join(app_home, "gate.py")
+        with open(gate, "w", encoding="utf-8") as f:
+            f.write(f"import os, time\nwhile not os.path.exists({go!r}): time.sleep(0.05)\nprint('GATED-NOTE')\n")
+        with open(os.path.join(app_home, "hooks.json"), "w", encoding="utf-8") as f:
+            json.dump({"hooks": {"SessionStart": [{"hooks": [
+                {"type": "command", "command": f"'{sys.executable}' '{gate}'"}]}]}}, f)
+
+        def run_app(host: str) -> tuple:
+            with open(os.path.join(app_home, "settings.json"), "w", encoding="utf-8") as f:
+                json.dump({"OLLAMA_HOST": host, "CLAUDE_COMPAT": False}, f)
+            master, slave = pty.openpty()
+            process = subprocess.Popen(
+                [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {ROOT!r}); "
+                 "from aetheris.app import cli; sys.argv = ['aetheris']; cli()"],
+                stdin=slave, stdout=slave, stderr=slave, cwd=tempfile.mkdtemp(prefix="startup-cwd-"),
+                start_new_session=True,
+                env={**os.environ, "AETHERIS_HOME": app_home, "HOME": app_home, "TERM": "xterm",
+                     "AETHERIS_ACCEPT_TERMS": "1", "AETHERIS_KEYRING": "off"})
+            os.close(slave)
+            shown = []
+
+            def read() -> None:
+                while True:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        return
+                    if not data:
+                        return
+                    shown.append(data.decode("utf-8", "replace"))
+                    for _ in range(data.count(b"\x1b[6n")):
+                        os.write(master, b"\x1b[1;1R")
+
+            threading.Thread(target=read, daemon=True).start()
+            return process, master, lambda: "".join(shown)
+
+        with FakeOllama(default="Hello.", native_tools=True) as fake:
+            running, master, shown = run_app(fake.url)
+            try:
+                check("the prompt is up while a SessionStart hook still runs",
+                      until(lambda: "\u276f" in shown(), 20), repr(shown()[-200:]))
+                os.write(master, b"hi\r")
+                check("a line typed meanwhile waits for it",
+                      until(lambda: "finishing start-up" in shown()) and not fake.chats)
+                open(go, "w").close()
+                check("and its request has what the hook said",
+                      until(lambda: fake.chats) and "GATED-NOTE" in json.dumps(fake.chats[0]),
+                      json.dumps(fake.chats[:1])[-300:])
+                check("and the tool protocol the daemon said the model has",
+                      bool(fake.chats and fake.chats[0].get("tools")))
+            finally:
+                running.kill()
+                running.wait()
+                os.close(master)
+
+        running, master, shown = run_app(f"http://127.0.0.1:{port}")        # nothing listens there
+        try:
+            check("with Ollama off the prompt says so by itself, no key pressed",
+                  until(lambda: "not running" in shown()), repr(shown()[-200:]))
+            check("after it opened, not before",
+                  -1 < shown().find("\u276f") < shown().find("not running"))
+        finally:
+            running.kill()
+            running.wait()
+            os.close(master)
 
     print("\n--- the prompt completes on a thread ---")
     from prompt_toolkit.input import create_pipe_input

@@ -34,6 +34,11 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **The prompt comes first.** Start-up waited for the SessionStart hooks, for
+  Ollama to say what the model can do and, with Attacca, for every MCP server.
+  All of it now runs behind the open prompt, and what went wrong is said above
+  it. A line sent before that is over waits for the hooks and the model, and a
+  turn for the MCP servers too; Ctrl+C skips the wait.
 - **A quicker start on Windows with Ollama.** Windows tries `localhost` as
   `::1` first, where Ollama does not listen, and takes two seconds to give up
   on a closed port. Start-up paid that twice, and twice more with Ollama off:

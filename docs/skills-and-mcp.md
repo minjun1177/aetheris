@@ -268,9 +268,9 @@ background: the prompt opens at once, and the sidebar shows each server as
 are still starting - `Ctrl+C` skips them. Their tools are fetched and written
 into the system prompt as `mcp__<server>__<tool>`, with each tool's JSON
 Schema flattened into the same parameter list the built-in tools use. A server
-that fails to start is reported then and skipped - the app runs without it.
-(With Attacca driving the turns, start-up still waits, so Attacca's first
-announcement lists the servers.) Server-declared `instructions` are passed through to the model, and
+that fails to start is reported, above the open prompt, and skipped - the app
+runs without it. (With Attacca driving the turns, the link is made once the
+servers are up, so Attacca's first announcement lists them.) Server-declared `instructions` are passed through to the model, and
 `readOnlyHint` / `destructiveHint` annotations are surfaced in the tool
 description.
 

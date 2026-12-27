@@ -799,6 +799,9 @@ WINDOW_TIMEOUT = 5
 # harness would decide a model cannot do something it can.
 _ollama_capability_lists: dict = {}
 _ollama_unanswered: set = set()         # keys above holding [] because nothing answered
+# False while start-up draws the first prompt: what the daemon has not said yet
+# is then taken as unknown, and asked behind that prompt (`app._start_behind`).
+ask_daemon = True
 
 
 # Seconds a daemon on this machine gets to take a connection. One that is there
@@ -927,7 +930,7 @@ def ollama_model_problem(model: str, host: str = "", ask: bool = True) -> str:
     says nothing is wrong when there has been none: `/connect`'s lists used
     to wait up to 1.5s on a slow or absent daemon before they were drawn.
     """
-    if ask:
+    if ask and ask_daemon:
         installed = _installed_ollama_models(host)
     else:
         installed = (_ollama_installed.get(host) or (0, ""))[1]
@@ -1029,6 +1032,8 @@ def ollama_capabilities(model: str, host: str = "") -> list:
     key = (host, model)
     if key in _ollama_capability_lists:
         return _ollama_capability_lists[key]
+    if not ask_daemon:
+        return []                   # not kept: nobody was asked
     found = []
     try:
         shown = ollama_client(host, timeout=2.0).show(model)
