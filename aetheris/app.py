@@ -5753,56 +5753,66 @@ def _in_daemon(work, *arguments) -> concurrent.futures.Future:
 
 # What start-up left running behind the first prompt: (what is run, its future)s
 # and what the banner said is wrong with the provider. None once
-# `_finish_startup` has taken it in. The `_Chat` is asked for its messages each
-# time: `/clear` puts another list there.
+# `_finish_startup` has taken it all in. The `_Chat` is asked for its messages
+# each time: `/clear` puts another list there.
 _starting = None
+_start_skipped = False          # Ctrl+C: what is left of it is not waited for again
 _started_chat = None
 
 
 def _start_behind(chat, source: str) -> None:
     """Start what takes a while, for the prompt to open without it: the
     SessionStart hooks, and asking the provider what its model can do."""
-    global _starting, _started_chat
+    global _starting, _started_chat, _start_skipped
 
     def ask() -> str:
         systemprompt.native_tools_active()      # kept for the prompt's next build
         return providers.current().ready()
 
     known = providers.current().ready(ask=False)
-    _starting = ([("SessionStart hooks", _in_daemon(hooks.session_start, source)),
-                  ("the model provider", _in_daemon(ask))], known)
-    _started_chat = chat
+    _starting = ({"SessionStart hooks": _in_daemon(hooks.session_start, source),
+                  "the model provider": _in_daemon(ask)}, known)
+    _started_chat, _start_skipped = chat, False
 
 
-def _finish_startup() -> None:
-    """Take in what start-up left running, waiting for it if it still is.
+def _provider_asked() -> bool:
+    """Whether the system prompt can be built without waiting for the provider."""
+    asking = _starting and _starting[0].get("the model provider")
+    return not asking or asking.done()
 
-    Called by `_watch_startup` once it is done, and before the first line is
-    acted on: that one needs the hooks' context and the model's tool protocol.
+
+def _finish_startup(wait: bool = True) -> None:
+    """Take in what start-up left running, waiting for what still is.
+
+    Called before the first line is acted on, which needs the hooks' context
+    and the model's tool protocol, and by `_watch_startup`, which waits for
+    nothing. What Ctrl+C skips is left for that one.
     """
-    global _starting
+    global _starting, _start_skipped
     if _starting is None:
         return
-    (work, known), _starting = _starting, None
+    work, known = _starting
     out = sys.__stdout__ or sys.stdout
-    waiting = not all(future.done() for _, future in work)
-    if waiting:
+    if wait and not _start_skipped and not all(future.done() for future in work.values()):
         out.write(f"  {S.GRAY}⟳ finishing start-up… Ctrl+C skips{S.R}")
         out.flush()
         restore = mcp_client._hear_ctrl_c()
         try:
             # Short sleeps: on Windows Ctrl+C does not end a wait on a future.
-            while not all(future.done() for _, future in work):
+            while not all(future.done() for future in work.values()):
                 time.sleep(0.05)
         except KeyboardInterrupt:
-            pass
+            _start_skipped = True
         finally:
             restore()
             out.write("\r\033[K")
             out.flush()
-    for name, future in work:
-        if not future.done():
-            continue
+    over = {name: future for name, future in work.items() if future.done()}
+    left = {name: future for name, future in work.items() if name not in over}
+    _starting = (left, known) if left else None
+    if not over:
+        return
+    for name, future in over.items():
         try:
             said = future.result()
         except Exception as error:
@@ -5812,22 +5822,23 @@ def _finish_startup() -> None:
             hooks.say(said)
         elif said and said != known:
             print(f"  {S.WARN}⚠ {said}{S.R}")
-    asked = work[-1][1].done()          # else it would be asked again, and waited for
     if hooks.session_section() or (
-            asked and systemprompt.native_tools_active() != systemprompt.prompt_is_native):
+            _provider_asked() and systemprompt.native_tools_active() != systemprompt.prompt_is_native):
         _refresh_system_prompt(_started_chat.messages)
         _report_usage(_started_chat.messages)
 
 
 async def _watch_startup() -> None:
-    """While the prompt is open, say how start-up went as soon as it is over."""
+    """While the prompt is open, say how each part of start-up went once it is
+    over: a slow hook keeps neither a failed server nor a missing model quiet."""
     while _starting is not None or mcp_client.startup_pending():
         await asyncio.sleep(0.1)
+        if not _provider_asked():
+            continue            # the system prompt would be built waiting for it
         try:
-            if _starting is not None:
-                if all(future.done() for _, future in _starting[0]):
-                    _finish_startup()
-            elif not mcp_client.startup_running():
+            if _starting is not None and any(future.done() for future in _starting[0].values()):
+                _finish_startup(wait=False)
+            if mcp_client.startup_pending() and not mcp_client.startup_running():
                 _finish_mcp_startup(_started_chat.messages)
         except Exception:
             return              # never let the watcher be the reason a prompt dies

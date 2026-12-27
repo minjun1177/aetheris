@@ -38,7 +38,7 @@ config.CLAUDE_COMPAT = False
 config.MCP_STARTUP_TIMEOUT = 30
 config.MCP_TRUSTED_SERVERS = ["slowpoke", "crashy"]
 
-from aetheris import app, mcp_client, providers, tui          # noqa: E402
+from aetheris import app, hooks, mcp_client, providers, tui          # noqa: E402
 
 failures = []
 
@@ -184,6 +184,53 @@ try:
     check("and the new conversation's prompt is the one rebuilt", new[0]["content"] != "old")
     check("with nothing left to wait for",
           app._starting is None and not mcp_client.startup_pending())
+
+    print("\n--- a slow hook holds up nothing else, and is not lost when it is not waited for ---")
+    finish_hook, real_start = threading.Event(), hooks.session_start
+
+    def slow_hook(source: str):
+        finish_hook.wait(30)
+        hooks.session_context = "LATE-NOTE"
+        said = hooks.Outcome()
+        said.messages.append("LATE-MESSAGE")
+        return said
+
+    hooks.session_start = slow_hook
+    chat = app._Chat([{"role": "system", "content": "old"}], None, [])
+    configure({"crashy": {"command": sys.executable, "args": ["-c", "import sys; sys.exit(3)"]}})
+    mcp_client.connect_all_in_background()
+    printed = io.StringIO()
+    try:
+        app._start_behind(chat, "startup")
+
+        async def watch_until(said: str) -> bool:
+            watcher = asyncio.ensure_future(app._watch_startup())
+            end = time.monotonic() + 15
+            while said not in printed.getvalue() and time.monotonic() < end:
+                await asyncio.sleep(0.05)
+            watcher.cancel()
+            return said in printed.getvalue()
+
+        with redirect_stdout(printed):
+            told = asyncio.run(watch_until("crashy mcp:"))
+        check("a failed server is said while a hook still runs", told and app._starting is not None)
+        threading.Timer(0.5, _thread.interrupt_main).start()
+        with redirect_stdout(printed):
+            app._finish_startup()
+            start = time.monotonic()
+            app._finish_startup()               # the next line sent
+            took = time.monotonic() - start
+        check("Ctrl+C skips the hook, for the lines after it too", took < 0.3, f"{took:.2f}s")
+        check("which has said nothing yet", "LATE-MESSAGE" not in printed.getvalue())
+        finish_hook.set()
+        with redirect_stdout(printed):
+            told = asyncio.run(watch_until("LATE-MESSAGE"))
+        check("what it says later is still shown", told, printed.getvalue()[-200:])
+        check("and is in the conversation's prompt", "LATE-NOTE" in chat.messages[0]["content"])
+        check("once", printed.getvalue().count("LATE-MESSAGE") == 1 and app._starting is None)
+    finally:
+        finish_hook.set()
+        hooks.session_start, hooks.session_context = real_start, ""
 
     # `/connect` alone: the provider list, the same question per row.
     from aetheris import connect
