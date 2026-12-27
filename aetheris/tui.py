@@ -192,7 +192,9 @@ def _hook_rows(text: str, colours: bool = False) -> list:
             # Every row is closed where it ends, so what is still lit there is
             # lit again on the next.
             for code in _COLOUR.findall(row):
-                lit = "" if code in ("\033[m", "\033[0m") else lit + code
+                if re.match(r"\033\[0*[;m]", code):       # a reset, with or without a new colour
+                    lit = ""
+                lit += "" if re.fullmatch(r"\033\[[0;]*m", code) else code
     return rows
 
 

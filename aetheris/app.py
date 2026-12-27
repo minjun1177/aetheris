@@ -2201,8 +2201,6 @@ def _prompt_session(input=None, output=None):
     """The prompt the main loop reads from. `input`/`output` are for tests."""
     from aetheris.config import (SlashCommandCompleter, PathMentionCompleter,
                                   merge_completers, PromptSession, FileHistory)
-    from prompt_toolkit.layout import ConditionalContainer, FloatContainer, Window, walk
-    from prompt_toolkit.layout.menus import CompletionsMenu
     # Driven by the same table `/help` renders, so the menu and the help
     # cannot disagree about what exists - which is how several commands
     # ended up working, completable and undocumented - and so the menu can
@@ -2247,21 +2245,10 @@ def _prompt_session(input=None, output=None):
         # The menu opens above the box (below), so no rows are kept under it.
         reserve_space_for_menu=0,
     )
-    # The prompt has every row left on the screen. They go over it, not between
-    # the line and the rule under it, so that it is at the bottom of the
-    # terminal - until the line is sent, which stays under what is above it.
-    session_pt.layout.current_window.dont_extend_height = config.Condition(lambda: True)
-    # The completion menu is a row of the layout there too, over the box: as the
-    # float it is made as, it covers the rule and what is under the line.
-    root = session_pt.layout.container
-    for box in list(walk(root)):
-        if isinstance(box, FloatContainer):
-            for menu in [each for each in box.floats if isinstance(each.content, CompletionsMenu)]:
-                box.floats.remove(menu)
-                menu.content.content.dont_extend_height = config.Condition(lambda: True)
-                root.children.insert(0, menu.content)
-    root.children.insert(0, ConditionalContainer(
-        Window(), filter=config.Condition(lambda: not session_pt.app.is_done)))
+    try:
+        _pin_to_bottom(session_pt)
+    except Exception:
+        pass          # a prompt_toolkit laid out otherwise: its own layout, then
     # Deleting the `/` has to take the menu - and the rows it scrolled the
     # screen up for - away again. prompt_toolkit keeps a completion state until
     # something cancels it.
@@ -2270,6 +2257,27 @@ def _prompt_session(input=None, output=None):
     # prompt has pushed them to.
     promptkeys.watch(session_pt.app)
     return session_pt
+
+
+def _pin_to_bottom(session_pt) -> None:
+    """The prompt at the bottom of the terminal, its menu above it."""
+    from prompt_toolkit.layout import ConditionalContainer, FloatContainer, Window, walk
+    from prompt_toolkit.layout.menus import CompletionsMenu
+    root = session_pt.layout.container
+    # The completion menu is a row of the layout, over the box: as the float it
+    # is made as, it covers the rule and what is under the line.
+    for box in list(walk(root)):
+        if isinstance(box, FloatContainer):
+            for menu in [each for each in box.floats if isinstance(each.content, CompletionsMenu)]:
+                menu.content.content.dont_extend_height = config.Condition(lambda: True)
+                root.children.insert(0, menu.content)
+                box.floats.remove(menu)
+    # The prompt has every row left on the screen. They go over it, not between
+    # the line and the rule under it, so that it is at the bottom of the
+    # terminal - until the line is sent, which stays under what is above it.
+    session_pt.layout.current_window.dont_extend_height = config.Condition(lambda: True)
+    root.children.insert(0, ConditionalContainer(
+        Window(), filter=config.Condition(lambda: not session_pt.app.is_done)))
 
 
 def _close_menu_when_unwanted(buffer) -> None:

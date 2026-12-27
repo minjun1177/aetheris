@@ -301,6 +301,15 @@ try:
             check(f"{typed!r} on {height} rows: the menu is right over the box, which stays at the bottom",
                   at > 0 and len(rows) == height and rows[at + 1] == f"  \u276f {typed}" and rows[at + 2] == rule
                   and at + 4 == height and bool(rows[at - 1].strip()), str(rows))
+        import prompt_toolkit.layout as pt_layout                  # noqa: E402
+        real_named, pt_layout.walk = pt_layout.walk, lambda *_: 1 / 0
+        try:
+            session = app._prompt_session(input=DummyInput(), output=DummyOutput())
+            check("a prompt_toolkit laid out otherwise still gives a prompt", session is not None)
+        except Exception as error:
+            check("a prompt_toolkit laid out otherwise still gives a prompt", False, repr(error))
+        finally:
+            pt_layout.walk = real_named
         rows = with_menu("/")
         check("and lists the commands", any(row.strip().startswith("/help") for row in rows[:-4]), str(rows))
 

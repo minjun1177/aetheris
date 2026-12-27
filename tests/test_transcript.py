@@ -529,6 +529,9 @@ opened = transcript.expand([r for r in (hook_said(("m", "one\n\x1b[2J\x1b[5A\x1b
 raws = [r.raw for r in opened if r.plain.strip()]
 check("a colour goes on over a wrapped row and the next line, until it is ended",
       len(raws) > 5 and all("\x1b[35m" in r for r in raws[2:-1]) and "\x1b[35m" not in raws[1] + raws[-1], str(raws))
+rows = tui._hook_rows("\x1b[35mone\x1b[00m\ntwo\n\x1b[1m\x1b[0;36mthree\nfour", colours=True)
+check("a reset spelled another way ends the colour, and one that starts a new one keeps only that",
+      rows[1] == "two" and rows[3] == "\x1b[0;36mfour", str(rows))
 check("a window title a hook sets is dropped whole, not left as text",
       raws[-1].count("four") == 1 and "0;t" not in raws[-1], raws[-1])
 check("nothing but colours reaches the terminal",

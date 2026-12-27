@@ -14,8 +14,9 @@ printed scrolls above it, into the scrollback as before.
 - **Nothing is written in the middle of something else.** Everything here is
   drawn with `screen.ledger.lock` held, which `screen.Recorder` writes under.
 
-Not on a terminal that cannot be drawn on by position, or a very low one:
-there `tui.watch_keys` and `tui.watch_move_key` read the keys as before.
+Not on a terminal that cannot be drawn on by position: there `tui.watch_keys`
+and `tui.watch_move_key` read the keys as before. On a very low one the keys
+are read here and the box is not drawn, until the terminal is higher.
 """
 import atexit
 import codecs
@@ -274,8 +275,7 @@ def open_box() -> None:
     global _open, _asides, _keyboard, _reader
     from aetheris import screen, tui
     try:
-        if (_open or not config.sidebar_capable() or not sys.stdin or not sys.stdin.isatty()
-                or shutil.get_terminal_size().lines < MIN_ROWS):
+        if _open or not config.sidebar_capable() or not sys.stdin or not sys.stdin.isatty():
             return
         _keyboard = _take_keyboard()
     except Exception:
