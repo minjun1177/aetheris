@@ -242,7 +242,7 @@ saved = config.OLLAMA_HOST
 try:
     os.environ.pop("OLLAMA_HOST", None)
     check("it defaults to localhost",
-          providers.OllamaProvider({}).host == "http://localhost:11434",
+          providers.OllamaProvider({}).host == "http://127.0.0.1:11434",
           providers.OllamaProvider({}).host)
     os.environ["OLLAMA_HOST"] = "http://from-the-environment:11434"
     check("the environment is honoured while the setting is untouched",

@@ -34,6 +34,13 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **A quicker start on Windows with Ollama.** Windows tries `localhost` as
+  `::1` first, where Ollama does not listen, and takes two seconds to give up
+  on a closed port. Start-up paid that twice, and twice more with Ollama off:
+  3.5 or 7 seconds. `OLLAMA_HOST` is now `http://127.0.0.1:11434` unless you
+  set it, a daemon on this machine gets half a second to take a connection,
+  and one that is off is asked once. If yours listens on `::1` only, `/set
+  OLLAMA_HOST http://[::1]:11434`.
 - **A settings file broken by hand no longer loses what it said.** One comma
   too many in `permissions.json` took every deny rule with it, and start-up did
   not say so. `settings.json`, `sidebar.json`, `permissions.json`, `hooks.json`

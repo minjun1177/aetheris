@@ -142,7 +142,7 @@ aetheris -p "fix the test" --auto-allow        # tools run without asking: scrip
 | :--- | :--- | :--- |
 | `AETHERIS_HOME` | `~/.aetheris` | Where sessions, settings, memory and keys live |
 | `AETHERIS_ACCEPT_TERMS` | unset | `1` accepts the first-run terms where no terminal can ask |
-| `OLLAMA_HOST` | `http://localhost:11434` | The Ollama daemon (also `/set OLLAMA_HOST`) |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | The Ollama daemon (also `/set OLLAMA_HOST`) |
 | `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `GEMINI_API_KEY` | unset | Hosted keys; `/connect` can save one instead |
 | `AETHERIS_KEYRING` | on | `off` keeps saved keys in `providers.json` (0600) |
 

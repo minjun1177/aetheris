@@ -186,6 +186,45 @@ try:
           meta.get("/connect ollama", "").startswith("ready"), meta.get("/connect ollama"))
     mute.close()
 
+    print("\n--- start-up does not sit out Windows' retries of a closed port ---")
+    # Windows tries a closed localhost port again for two seconds before it says
+    # so. Elsewhere it is refused at once, so the wait is put in here.
+    check("the default address is the one Ollama listens on, not one tried after ::1",
+          "127.0.0.1" in config.defaults()["OLLAMA_HOST"], config.defaults()["OLLAMA_HOST"])
+    tried, real_connect = [], socket.socket.connect
+
+    def as_windows(self, address):
+        tried.append(address)
+        try:
+            return real_connect(self, address)
+        except ConnectionRefusedError:
+            limit = self.gettimeout()
+            if os.name != "nt":
+                time.sleep(2 if limit is None else min(2, limit))
+            if limit is not None and limit < 2:
+                raise socket.timeout("timed out") from None
+            raise
+
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    socket.socket.connect = as_windows
+    try:
+        for name in ("127.0.0.1", "localhost"):
+            away = providers.OllamaProvider({"base_url": f"http://{name}:{port}", "model": "llama3"})
+            del tried[:]
+            start = time.monotonic()
+            native, problem = away.supports_native_tools, away.ready()      # the prompt, the banner
+            took = time.monotonic() - start
+            check(f"a daemon that is off at {name} is found out quickly", took < 1.5, f"{took:.2f}s")
+            check("and is said to be off", not native and "not running" in problem, problem)
+            check("having been asked once, not once for each",
+                  len(tried) == len(set(tried)), tried)
+    finally:
+        socket.socket.connect = real_connect
+    check("a daemon elsewhere still gets the whole time to answer",
+          providers.ollama_client("http://box:11434", timeout=2.0)._client.timeout.connect == 2.0)
+
     print("\n--- one Ollama client per daemon and event loop ---")
     import asyncio
     sys.path.insert(0, os.path.join(ROOT, "tests"))

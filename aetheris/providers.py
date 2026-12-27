@@ -801,6 +801,11 @@ _ollama_capability_lists: dict = {}
 _ollama_unanswered: set = set()         # keys above holding [] because nothing answered
 
 
+# Seconds a daemon on this machine gets to take a connection. One that is there
+# does at once; for a closed port Windows tries again for two seconds first.
+LOCAL_CONNECT_TIMEOUT = 0.5
+
+
 def ollama_client(host: str = "", timeout: float | None = None):
     """A synchronous Ollama client pointed at `host`.
 
@@ -814,7 +819,12 @@ def ollama_client(host: str = "", timeout: float | None = None):
     if host:
         arguments["host"] = host
     if timeout is not None:
-        arguments["timeout"] = timeout
+        import httpx
+        from urllib.parse import urlsplit
+        name = urlsplit(host if "//" in host else f"//{host}").hostname
+        near = name in ("localhost", "127.0.0.1", "::1")
+        arguments["timeout"] = httpx.Timeout(
+            timeout, connect=min(timeout, LOCAL_CONNECT_TIMEOUT) if near else timeout)
     return ollama.Client(**arguments)
 
 
@@ -922,7 +932,7 @@ def ollama_model_problem(model: str, host: str = "", ask: bool = True) -> str:
     else:
         installed = (_ollama_installed.get(host) or (0, ""))[1]
     if installed is None:
-        return f"Ollama is not running at {host or 'http://localhost:11434'}"
+        return f"Ollama is not running at {host or 'http://127.0.0.1:11434'}"
     if installed == "" or not model:
         return ""
     wanted = model if ":" in model else f"{model}:latest"
@@ -972,7 +982,7 @@ def ollama_pull(model: str, host: str = "", progress=None) -> str:
         raise
     except Exception as error:
         if _refused_connection(error) or _connect_timed_out(error):
-            problem = f"Ollama is not running at {host or 'http://localhost:11434'}"
+            problem = f"Ollama is not running at {host or 'http://127.0.0.1:11434'}"
         else:
             problem = str(getattr(error, "error", "") or error) or type(error).__name__
     finally:
@@ -984,7 +994,7 @@ def ollama_pull(model: str, host: str = "", progress=None) -> str:
 
 def ollama_not_running(host: str = "") -> str:
     """What to do when nothing answers at the Ollama address."""
-    where = host or "http://localhost:11434"
+    where = host or "http://127.0.0.1:11434"
     return (f"Ollama is not running at {where}.\n"
             f"Start it - `ollama serve` in another terminal, or open the Ollama "
             f"app - and send the message again. Not installed: "
@@ -1024,9 +1034,12 @@ def ollama_capabilities(model: str, host: str = "") -> list:
         shown = ollama_client(host, timeout=2.0).show(model)
         found = list((shown.get("capabilities") if isinstance(shown, dict)
                       else getattr(shown, "capabilities", None)) or [])
-    except Exception:
+    except Exception as error:
         found = []
         _ollama_unanswered.add(key)
+        if _refused_connection(error) or _connect_timed_out(error):
+            # Start-up asks what is installed next: not to be waited for twice.
+            _ollama_installed[host] = (time.monotonic(), None)
     _ollama_capability_lists[key] = found
     return found
 

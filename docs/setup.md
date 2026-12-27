@@ -6,7 +6,7 @@
 
 ### Prerequisites
 - **Python**: Version 3.10 or higher
-- **Ollama**: Installed and running locally (default endpoint: `http://localhost:11434`).
+- **Ollama**: Installed and running locally (default endpoint: `http://127.0.0.1:11434`).
   Only needed for the local case - `/connect` reaches Anthropic, OpenAI and
   Gemini without it.
 

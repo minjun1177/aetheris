@@ -243,7 +243,10 @@ MODEL = "gemma4:e4b"
 # `$OLLAMA_HOST` still wins while this is at its default, because that is the
 # variable the Ollama tools themselves read and it would be rude to ignore it;
 # changing this setting is an explicit instruction and wins over both.
-OLLAMA_HOST = "http://localhost:11434"
+#
+# By number, as Ollama itself has it: Windows tries `localhost` as ::1 first,
+# where Ollama does not listen, and takes two seconds to give up on it.
+OLLAMA_HOST = "http://127.0.0.1:11434"
 
 CURRENT_OS = platform.system()
 
