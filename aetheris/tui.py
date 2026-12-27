@@ -105,11 +105,13 @@ _WELCOME_CHROME = 6
 
 
 def _facts() -> list:
-    """The welcome's rows, as (label, value). `rules` and `memory` only for
-    someone who has any."""
+    """The welcome's rows, as (label, value) - one for each row on screen, for
+    `_logo` counts them. `rules` and `memory` only for someone who has any."""
     rules, memories = _get_rules_info(), len(load_memory())
     room = max(1, config.tw() - len("  workspace  "))
-    facts = [("model", providers.status_line()),        # whole: it says what is wrong with it
+    # Whole, over as many rows as it takes: it says what is wrong with the model.
+    model = config.wrap_cells(providers.status_line(), room, by_word=True)
+    facts = [("model", model[0]), *(("", row) for row in model[1:]),
              ("workspace", config.clip_cells(f"{os.getcwd()} · {_get_git_info()}", room)),
              ("loaded", config.clip_cells(_loaded_info(), room))]
     if rules != "none":
@@ -179,7 +181,7 @@ def _hook_rows(text: str, colours: bool = False) -> list:
     # U+2600-26FF (a cloud, a warning sign) are drawn two cells wide by some
     # terminals and counted as one: a second space keeps the next letter clear.
     text = re.sub(r"([\u2600-\u26ff]\ufe0f?) (?! )", r"\1  ", text)
-    text = config._ESCAPE.sub(
+    text = config._TERMINAL_CODES.sub(
         lambda code: code[0] if colours and _COLOUR.fullmatch(code[0]) else "", text)
     rows, lit = [], ""
     for line in text.splitlines():
@@ -202,14 +204,14 @@ def show_hook_failure(message: str) -> None:
 def show_hook_note(who: str, text: str, full: bool = False) -> None:
     """A hook's `systemMessage`: one row, and Ctrl+O has the rest of it."""
     from aetheris import screen
-    who = config.clip_cells(who, 40)
+    who = config.clip_cells(who, min(40, max(8, config.tw() // 3)))
     if full:
         print(f"  {S.GRAY}◆ {who}{S.R}")
         for row in _hook_rows(text, colours=True):
             print(f"    {row}{S.R}" if row else "")
         return
     rows = _hook_rows(text)
-    lines = [line for line in config._ESCAPE.sub("", text).splitlines() if line.strip()]
+    lines = [line for line in config._TERMINAL_CODES.sub("", text).splitlines() if line.strip()]
     room = max(1, config.tw() - len("  ◆   ") - sum(map(config.cell_width, who)) - 1)
     first = rows[0] if rows else ""
     if len(rows) == 1 and sum(map(config.cell_width, first)) <= room:

@@ -529,6 +529,8 @@ opened = transcript.expand([r for r in (hook_said(("m", "one\n\x1b[2J\x1b[5A\x1b
 raws = [r.raw for r in opened if r.plain.strip()]
 check("a colour goes on over a wrapped row and the next line, until it is ended",
       len(raws) > 5 and all("\x1b[35m" in r for r in raws[2:-1]) and "\x1b[35m" not in raws[1] + raws[-1], str(raws))
+check("a window title a hook sets is dropped whole, not left as text",
+      raws[-1].count("four") == 1 and "0;t" not in raws[-1], raws[-1])
 check("nothing but colours reaches the terminal",
       not any(bad in r for r in raws for bad in ("\x1b[2J", "\x1b[5A", "\x1b]", "\x07")), str(raws))
 check("it is no turn of the conversation", transcript.turns() == [])
@@ -545,6 +547,11 @@ check("a short note is shown whole, with nothing to open",
       rows == ["  \u25c6 claude-mem  all good"] and transcript.expand(screen.snapshot()) is None, str(rows))
 rows = hook_said(("claude-mem", "\ud55c" * 300))
 check("one long line is cut to the terminal", len(rows) == 1 and rows[0].endswith("\u2026 (Ctrl+O)"), str(rows))
+real_tw, config.tw = config.tw, lambda: 60
+rows = hook_said(("a-plugin-with-a-very-long-name-that-never-ends", "one two three four five\nsix"))
+config.tw = real_tw
+check("on a narrow terminal a long name leaves room for what is said",
+      len(rows) == 1 and "one" in rows[0] and rows[0].endswith("(Ctrl+O)") and len(rows[0]) <= 60, str(rows))
 rows = hook_said(messages=["Stop hook x exited 1: one\n\ntwo"])
 check("a failure keeps its warning and every row is indented",
       rows[0].startswith("  \u26a0  Stop hook x") and all(not r or r.startswith("  ") for r in rows)

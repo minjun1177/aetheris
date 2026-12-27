@@ -201,7 +201,14 @@ finally:
 rows = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out.getvalue()).splitlines()
 check("no fact wraps under the labels",
       all(sum(map(config.cell_width, row)) <= 40 for row in rows
-          if row.startswith(("  workspace", "  loaded"))) and "loaded" in out.getvalue(), str(rows))
+          if "/help" not in row) and "loaded" in out.getvalue(), str(rows))
+real_status, _tui.providers.status_line = _tui.providers.status_line, lambda: "Ollama (" + "not running " * 9 + ")"
+config.tw = lambda: 40
+facts = _tui._facts()
+config.tw, _tui.providers.status_line = real_tw, real_status
+check("a long problem with the model is whole, and every row of it is counted",
+      [label for label, _ in facts[:5]] == ["model", "", "", "", ""]
+      and "".join(value for label, value in facts if label in ("model", "")).count("running") == 9, str(facts))
 
 print()
 if failures:
