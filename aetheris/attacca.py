@@ -839,7 +839,7 @@ def _plan_text(markdown: str) -> str:
 
 
 def _from_the_web(text: str) -> str:
-    return (f"\n  {S.USER_CLR}{S.BOLD}❯{S.R} {text}\n"
+    return (f"\n{S.USER_CLR}{S.BOLD}❯{S.R} {text}\n"
             f"  {S.MUTED}↑ sent from Attacca's web app{S.R}")
 
 

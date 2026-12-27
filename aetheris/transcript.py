@@ -298,7 +298,7 @@ def show(full: bool | None = None) -> None:
                 _draw_aside(waiting.pop(0))
             if turn["prompt"]:
                 with screen.block(""):
-                    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {turn['prompt']}")
+                    print(f"{S.USER_CLR}{S.BOLD}❯{S.R} {turn['prompt']}")
             for at, (kind, name, body) in enumerate(turn["entries"]):
                 _draw(kind, name, body, full, (index, at))
             print()
@@ -357,7 +357,7 @@ def expand(rows: list) -> "list | None":
 
 def _draw_aside(aside: dict) -> None:
     import sys
-    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
+    print(f"{S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
     sys.stdout.write(aside["text"])
 
 

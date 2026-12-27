@@ -299,7 +299,7 @@ try:
             rule = "\u2500" * 70
             at = rows.index(rule) if rule in rows else -1
             check(f"{typed!r} on {height} rows: the menu is right over the box, which stays at the bottom",
-                  at > 0 and len(rows) == height and rows[at + 1] == f"  \u276f {typed}" and rows[at + 2] == rule
+                  at > 0 and len(rows) == height and rows[at + 1] == f"\u276f {typed}" and rows[at + 2] == rule
                   and at + 4 == height and bool(rows[at - 1].strip()), str(rows))
         import prompt_toolkit.layout as pt_layout                  # noqa: E402
         real_named, pt_layout.walk = pt_layout.walk, lambda *_: 1 / 0

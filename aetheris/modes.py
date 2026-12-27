@@ -24,11 +24,12 @@ from aetheris.config import S
 
 MODES = ("manual", "plan", "accept-edits", "deepthink", "auto")
 
-# What the line under the prompt says, and in which colour. No U+23F8 for the
-# modes that wait: Windows Terminal draws it two cells wide, over the next letter.
+# What the line under the prompt says, and in which colour. The modes that wait
+# have a pause of two half blocks: U+23F8 is an emoji on Windows Terminal, two
+# cells wide and over the next letter.
 _SHOWN = {
-    "manual": ("manual", "MUTED"),
-    "plan": ("plan mode on", "INFO"),
+    "manual": ("▌▌ manual", "MUTED"),
+    "plan": ("▌▌ plan mode on", "INFO"),
     "accept-edits": ("⏵⏵ accept edits on", "ACCENT"),
     "deepthink": ("✻ deepthink on", "OK"),
     "auto": ("⏵⏵⏵ auto mode on", "WARN"),

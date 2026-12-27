@@ -49,11 +49,11 @@ typebox.bottom = lambda: "  manual"
 tui.typed_ahead = "hello\tyou"
 rows = [plain(row) for row in typebox._rows()]
 check("a rule, the line with its cursor, a rule, the mode",
-      rows == ["─" * 30, "  ❯ hello you", "─" * 30, "  manual"], str(rows))
+      rows == ["─" * 30, "❯ hello you", "─" * 30, "  manual"], str(rows))
 tui.typed_ahead = "가" * 40 + "끝"
 line = plain(typebox._rows()[1])
 check("a line too long for it shows its end, and stays on one row",
-      line.startswith("  ❯ …") and line.endswith("끝")
+      line.startswith("❯ …") and line.endswith("끝")
       and sum(map(config.cell_width, line)) <= 30, repr(line))
 tui.typed_ahead, config.tw = "", real_tw
 real_stdin, sys.stdin = sys.stdin, io.StringIO()       # also when a developer runs this at a terminal
@@ -270,7 +270,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
             check("the last rows are kept out of what scrolls", run.until(MARGIN, since=at) > 0, repr(run.text[at:][-300:]))
             check("the answer starts", run.until("row 2 of", since=at) > 0)
             run.type("next one")
-            shown = run.until(f"\x1b[{LINES - 2};13H\x1b[?25h", 5, run.until("❯\x1b[0m next one", 5, at))
+            shown = run.until(f"\x1b[{LINES - 2};11H\x1b[?25h", 5, run.until("❯\x1b[0m next one", 5, at))
             check("what is typed shows in the box, during the answer, with the cursor behind it",
                   shown > 0 and "row 40 of" not in run.text[at:shown], repr(run.text[-200:]))
             run.type("\r")

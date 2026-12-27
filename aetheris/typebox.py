@@ -73,7 +73,7 @@ def _rows() -> list:
     width = config.tw()
     rule = config._hr(width=width)
     typed = "".join(" " if char < " " else char for char in tui.typed_ahead)
-    room, tail = max(1, width - 6), ""
+    room, tail = max(1, width - 4), ""
     for char in reversed(typed):          # the end of it, which is where it is typed
         room -= config.cell_width(char)
         if room < 0:
@@ -81,7 +81,7 @@ def _rows() -> list:
         tail = char + tail
     if tail != typed:
         tail = "…" + tail[1:]
-    line = f"  {S.USER_CLR}{S.BOLD}❯{S.R} {tail}"
+    line = f"{S.USER_CLR}{S.BOLD}❯{S.R} {tail}"
     under = [config.wrap_cells(row, width)[0] for row in bottom().split("\n") if row]
     if _held is not None:
         under[-1:] = [f"  {S.WARN}⇡ scrolled back{S.GRAY} · the answer waits below · any key goes to it{S.R}"]

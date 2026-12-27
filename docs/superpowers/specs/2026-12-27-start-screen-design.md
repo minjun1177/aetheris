@@ -23,7 +23,8 @@ most of which nobody needs at start-up.
 3. **Banner.** `model`, `workspace` with git, and `loaded` with the counts;
    `rules` and `memory` only when there are any. No rule under it: the prompt
    brings its own.
-4. **Mode line.** No `⏸`: Windows Terminal draws it over the next letter.
+4. **Mode line.** `▌▌` in place of `⏸`, which Windows Terminal draws as an emoji
+   over the next letter. What is typed and sent starts at the left edge.
 
 ## Approaches
 

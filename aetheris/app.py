@@ -535,7 +535,7 @@ def _replay_session(messages: list[dict], record: bool = False) -> None:
 
 
 def _show_aside(aside: dict) -> None:
-    print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
+    print(f"{S.USER_CLR}{S.BOLD}❯{S.R} {aside['line']}")
     sys.stdout.write(aside["text"])
 
 
@@ -561,7 +561,7 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
             shell = re.match(r"\[Shell\] \$ ([^\n]*)\n?(.*)", content, re.DOTALL)
             if shell:
                 command, output = shell.groups()
-                print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} !{command}")
+                print(f"{S.USER_CLR}{S.BOLD}❯{S.R} !{command}")
                 print(f"\n  {S.MUTED}${S.R} {S.WHITE}{command}{S.R}")
                 ref = transcript.shell(command, output) if record else None
                 with transcript.paused():
@@ -572,7 +572,7 @@ def _replay_messages(messages: list[dict], record: bool) -> None:
                 continue
             if record:
                 transcript.start(_as_typed(content))
-            print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(content)}")
+            print(f"{S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(content)}")
         elif role == "assistant":
             c = re.sub(r'<tool_call>.*?</tool_call>', '', content, flags=re.DOTALL)
             c = strip_thinking(c).strip()
@@ -2672,10 +2672,10 @@ def _prompt_message(shell=None) -> str:
         # line itself, and `RETURN_SHELL_OUTPUT` decides it either way.
         fate = ("the model sees it and its output with your next message"
                 if config.RETURN_SHELL_OUTPUT else "not shown to the model")
-        return (f"  {S.WARN}{S.BOLD}Shell{S.R}{S.MUTED} - runs on this machine as "
+        return (f"{S.WARN}{S.BOLD}Shell{S.R}{S.MUTED} - runs on this machine as "
                 f"you; {fate}{S.R}\n"
-                f"  {S.WARN}{S.BOLD}❯{S.R} ")
-    return f"  {S.USER_CLR}{S.BOLD}❯{S.R} "
+                f"{S.WARN}{S.BOLD}❯{S.R} ")
+    return f"{S.USER_CLR}{S.BOLD}❯{S.R} "
 
 
 def _open_prompt() -> str:
@@ -2701,7 +2701,7 @@ def _echo_remote(line: str) -> str:
     The person at this keyboard has to be able to read the transcript
     downwards and see what was asked, even when it was asked from a train.
     """
-    _print_above(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {line}  {S.MUTED}(from the remote){S.R}")
+    _print_above(f"{S.USER_CLR}{S.BOLD}❯{S.R} {line}  {S.MUTED}(from the remote){S.R}")
     remote.set_driver("remote")
     return line
 
@@ -3517,11 +3517,11 @@ async def _read_line(session_pt) -> str:
             # waiting, so a task that falls due during it goes after the next
             # Enter; one already due goes now.
             _auto_woke = True
-            print(f"  {S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(due).splitlines()[0]}")
+            print(f"{S.USER_CLR}{S.BOLD}❯{S.R} {_as_typed(due).splitlines()[0]}")
             return due
         remote.set_driver("terminal")
         with sidebar.aside():
-            line = input(f"  {S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
+            line = input(f"{S.USER_CLR}{S.BOLD}❯{S.R} ").strip()
         _auto_turns, _auto_spent_said = 0, False
         _auto_asked_by.clear()
         return line

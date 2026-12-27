@@ -634,15 +634,18 @@ try:
     check("the line that stays behind once it is sent has no rule",
           bool(sent) and all("─" not in text and "❯" in text for text in sent), str(sent))
     check("a rule above, the line, a rule right under it, the mode",
-          len(rows) == 4 and rows[0] == rows[2] == "─" * 60 and rows[1] == "  ❯ hello"
+          len(rows) == 4 and rows[0] == rows[2] == "─" * 60 and rows[1] == "❯ hello"
           and rows[3].strip() == re.sub(r"\x1b\[[0-9;]*m", "", modes.status_line()).strip(), str(rows))
     rows, _ = drawn("hello", note="Press Ctrl+C again to quit")
     check("a note is not hidden by the rule: it has the mode line's row",
           len(rows) == 4 and rows[3] == "  Press Ctrl+C again to quit", str(rows))
     rows, _ = drawn("!ls")
     check("a shell line keeps its heading, under the rule",
-          len(rows) == 5 and rows[0] == "─" * 60 and "Shell" in rows[1] and rows[2] == "  ❯ !ls", str(rows))
-    check("the mode line has no glyph a terminal draws two cells wide", "\u23f8" not in modes.status_line())
+          len(rows) == 5 and rows[0] == "─" * 60 and "Shell" in rows[1] and rows[2] == "❯ !ls", str(rows))
+    marks = {name: re.sub(r"\x1b\[[0-9;]*m", "", modes._SHOWN[name][0]) for name in modes.MODES}
+    check("the modes that wait have a pause of blocks, which no terminal has an emoji for",
+          marks["manual"] == "\u258c\u258c manual" and marks["plan"] == "\u258c\u258c plan mode on"
+          and not any("\u23f8" in mark for mark in marks.values()), str(marks))
 finally:
     mcp_client.shutdown()
     os.chdir(cwd)
