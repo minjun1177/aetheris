@@ -235,13 +235,11 @@ try:
         from prompt_toolkit.input import DummyInput                # noqa: E402
         from prompt_toolkit.output import DummyOutput              # noqa: E402
 
+        from prompt_toolkit.data_structures import Size            # noqa: E402
+        from prompt_toolkit.input import create_pipe_input         # noqa: E402
+
         async def band():
-            session = config.PromptSession(
-                completer=config.merge_completers([
-                    config.SlashCommandCompleter(tui.complete_command),
-                    config.PathMentionCompleter()]),
-                complete_while_typing=config.COMPLETE_WHILE_TYPING,
-                input=DummyInput(), output=DummyOutput())
+            session = app._prompt_session(input=DummyInput(), output=DummyOutput())
             rows = {}
             with set_app(session.app):
                 for line in ("", "hello there", "!dir", "/", "/re", "look at @src"):
@@ -253,18 +251,58 @@ try:
             return rows
 
         rows = asyncio.run(band())
-        check("an ordinary sentence reserves nothing under the prompt",
-              rows["hello there"] == (False, 0), str(rows["hello there"]))
-        check("nor does an empty line, or a shell command",
-              rows[""] == (False, 0) and rows["!dir"] == (False, 0),
-              f'{rows[""]} {rows["!dir"]}')
-        check("a slash opens the menu and takes the room for it",
-              rows["/"][0] and rows["/"][1] >= 4, str(rows["/"]))
-        check("...and so does a half-typed command",
-              rows["/re"][0] and rows["/re"][1] >= 4, str(rows["/re"]))
-        check("an @ mention does too, which is what makes it discoverable",
-              rows["look at @src"][0] and rows["look at @src"][1] >= 4,
-              str(rows["look at @src"]))
+        check("a menu comes for a slash and an @, and for nothing else",
+              [line for line, (wanted, _) in rows.items() if wanted] == ["/", "/re", "look at @src"], str(rows))
+        check("no line keeps rows free under it: the menu opens above",
+              all(kept == 0 for _, kept in rows.values()), str(rows))
+
+        class Tall(DummyOutput):
+            def __init__(self, rows):
+                self.rows = rows
+
+            def get_size(self):
+                return Size(rows=self.rows, columns=70)
+
+        def with_menu(typed, height=30):
+            """The prompt's rows once the menu for `typed` is open."""
+            shown = []
+            with create_pipe_input() as pipe:
+                session = app._prompt_session(input=pipe, output=Tall(height))
+
+                def look(running):
+                    drawn = running.renderer.last_rendered_screen
+                    state = session.default_buffer.complete_state
+                    if drawn is None or running.is_done:
+                        return
+                    if state and state.completions and not shown:
+                        shown[:] = ["".join(drawn.data_buffer[y][x].char for x in range(70)).rstrip()
+                                    for y in range(drawn.height)]
+                        running.loop.call_soon(lambda: running.exit(result=""))
+
+                session.app.after_render += look
+                pipe.send_text(typed)
+
+                async def ask():
+                    await asyncio.wait_for(
+                        session.prompt_async(lambda: config.ANSI(app._open_prompt())), 20)
+                real_width, config.tw = config.tw, lambda: 70
+                try:
+                    asyncio.run(ask())
+                except asyncio.TimeoutError:
+                    pass
+                finally:
+                    config.tw = real_width
+            return shown
+
+        for typed, height in (("/", 30), ("/", 12), ("look at @", 30)):
+            rows = with_menu(typed, height)
+            rule = "\u2500" * 70
+            at = rows.index(rule) if rule in rows else -1
+            check(f"{typed!r} on {height} rows: the menu is right over the box, which stays at the bottom",
+                  at > 0 and len(rows) == height and rows[at + 1] == f"  \u276f {typed}" and rows[at + 2] == rule
+                  and at + 4 == height and bool(rows[at - 1].strip()), str(rows))
+        rows = with_menu("/")
+        check("and lists the commands", any(row.strip().startswith("/help") for row in rows[:-4]), str(rows))
 
         # Typing while the model works already works - the terminal buffers the
         # line and the next prompt picks it up. What it must never do is answer

@@ -184,6 +184,7 @@ try:
         keep `reserve_space_for_menu` rows free *under the prompt at all times*
         - eight blank lines below the cursor, whether or not a menu is coming,
         for the whole time you are sitting there typing an ordinary sentence.
+        (`app._prompt_session` opens its menu above the line and reserves none.)
 
         The reservation is read on every render, so it can be earned rather
         than held: this says yes only for a line that starts with `/` or has an

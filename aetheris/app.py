@@ -2199,7 +2199,8 @@ def _prompt_session(input=None, output=None):
     """The prompt the main loop reads from. `input`/`output` are for tests."""
     from aetheris.config import (SlashCommandCompleter, PathMentionCompleter,
                                   merge_completers, PromptSession, FileHistory)
-    from prompt_toolkit.layout import ConditionalContainer, Window
+    from prompt_toolkit.layout import ConditionalContainer, FloatContainer, Window, walk
+    from prompt_toolkit.layout.menus import CompletionsMenu
     # Driven by the same table `/help` renders, so the menu and the help
     # cannot disagree about what exists - which is how several commands
     # ended up working, completable and undocumented - and so the menu can
@@ -2239,22 +2240,29 @@ def _prompt_session(input=None, output=None):
         lexer=config.ShellLineLexer(_shell_style()),
         # The menu has to open on its own for `@` to be discoverable: nobody
         # presses Tab after a character they have not been told completes.
-        # A condition rather than `True`, because `True` also means "keep
-        # eight rows free under the prompt at all times" - a blank band
-        # under every ordinary sentence anybody types. See
-        # `config._wants_the_menu`.
+        # See `config._wants_the_menu`.
         complete_while_typing=config.COMPLETE_WHILE_TYPING,
+        # The menu opens above the box (below), so no rows are kept under it.
+        reserve_space_for_menu=0,
     )
     # The prompt has every row left on the screen. They go over it, not between
     # the line and the rule under it, so that it is at the bottom of the
     # terminal - until the line is sent, which stays under what is above it.
     session_pt.layout.current_window.dont_extend_height = config.Condition(lambda: True)
-    session_pt.layout.container.children.insert(0, ConditionalContainer(
+    # The completion menu is a row of the layout there too, over the box: as the
+    # float it is made as, it covers the rule and what is under the line.
+    root = session_pt.layout.container
+    for box in list(walk(root)):
+        if isinstance(box, FloatContainer):
+            for menu in [each for each in box.floats if isinstance(each.content, CompletionsMenu)]:
+                box.floats.remove(menu)
+                menu.content.content.dont_extend_height = config.Condition(lambda: True)
+                root.children.insert(0, menu.content)
+    root.children.insert(0, ConditionalContainer(
         Window(), filter=config.Condition(lambda: not session_pt.app.is_done)))
-    # Deleting the `/` has to take the menu - and the rows held for it -
-    # away again. prompt_toolkit keeps a completion state until something
-    # cancels it, and the height it reserves is `while_typing OR a state is
-    # open`, so without this the band outlives the line that earned it.
+    # Deleting the `/` has to take the menu - and the rows it scrolled the
+    # screen up for - away again. prompt_toolkit keeps a completion state until
+    # something cancels it.
     session_pt.default_buffer.on_text_changed += _close_menu_when_unwanted
     # So a drag knows which rows are above the prompt, wherever the
     # prompt has pushed them to.
@@ -2266,9 +2274,8 @@ def _close_menu_when_unwanted(buffer) -> None:
     """Shut the completion menu the moment the line stops asking for one.
 
     A `Condition` decides whether a menu is coming; a completion *state* is
-    whether one is open. The reserved rows answer to either, so a menu left
-    open over a line that no longer starts with `/` keeps the band under the
-    prompt after the reason for it has been deleted.
+    whether one is open, and stays so over a line that no longer starts with
+    `/`, after the reason for it has been deleted.
     """
     global _menu_wanted, _band_rows
     try:

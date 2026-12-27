@@ -19,6 +19,7 @@ most of which nobody needs at start-up.
    terminal (asked for after the first version, which kept it under the text). The short notes that were on the right of the first row
    (`copied`, `Press Ctrl+C again to quit`) would be hidden by the rule, so they
    take the place of the mode line while they last.
+   The completion menu for `/` and `@` opens above the box, which does not move.
 3. **Banner.** `model`, `workspace` with git, and `loaded` with the counts;
    `rules` and `memory` only when there are any. No rule under it: the prompt
    brings its own.

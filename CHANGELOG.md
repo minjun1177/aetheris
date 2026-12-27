@@ -38,10 +38,12 @@ own, and out to a package of its own only when someone needs it there.
   with whose hook it is, and Ctrl+O opens the rest in its own colours; it was a
   warning whose second line on started at the left edge. A failed hook names its
   arguments and its plugin or file. The line being typed is at the bottom of the
-  terminal, with a rule above and below it, gone once it is sent, and a note such as `Press Ctrl+C again to quit` is shown
-  where the mode is. The banner is `model`, `workspace` and `loaded`, with
-  `rules` and `memory` when there are any. The mode line lost its `⏸`, which
-  Windows Terminal drew over the next letter.
+  terminal, with a rule above and below it, gone once it is sent; the menu for
+  `/` and `@` opens above it, so the line stays where it is. A note such as
+  `Press Ctrl+C again to quit` is shown where the mode is. The banner is
+  `model`, `workspace` and `loaded`, with `rules` and `memory` when there are
+  any. The mode line lost its `⏸`, which Windows Terminal drew over the next
+  letter.
 - **The prompt comes first.** Start-up waited for the SessionStart hooks, for
   Ollama to say what the model can do and, with Attacca, for every MCP server.
   All of it now runs behind the open prompt, and what went wrong is said above
