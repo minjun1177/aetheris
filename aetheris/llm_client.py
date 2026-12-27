@@ -1488,6 +1488,11 @@ async def chat_turn(messages: list[dict]) -> str:
         together = _hired_together(parsed)
         ahead = _side_by_side(parsed, together) if together else {}
         for index, (function_name, arguments) in enumerate(parsed):
+            if index:
+                # A tool that was stopped says so as its result; the turn is
+                # stopped at the next `await`, and that has to be before the
+                # next call runs.
+                await asyncio.sleep(0)
             unread = arguments.get(NATIVE_ERROR)
             tool_result = None if index in ahead or unread else guard.screen(function_name, arguments)
             if unread:

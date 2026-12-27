@@ -9,10 +9,13 @@ quitting; a question has the terminal and its echo to itself; and leaving gives
 the terminal back as it was. Windows has no pseudo-terminal here: only what
 needs none is checked there.
 """
+import codecs
+import io
 import json
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import threading
@@ -53,10 +56,130 @@ check("a line too long for it shows its end, and stays on one row",
       line.startswith("  ❯ …") and line.endswith("끝 ")
       and sum(map(config.cell_width, line)) <= 30, repr(line))
 tui.typed_ahead, config.tw = "", real_tw
+real_stdin, sys.stdin = sys.stdin, io.StringIO()       # also when a developer runs this at a terminal
 typebox.open_box()
 check("no terminal, no box", not typebox.active() and not typebox.shown())
 with typebox.aside():
     check("and nothing to put aside", not typebox.shown())
+sys.stdin = real_stdin
+
+
+def typed(*reads):
+    """What is queued and what is left in the box after `reads` of the keyboard."""
+    tui.typed_ahead, tui.steered[:] = "", []
+    said, real = io.StringIO(), sys.stdout
+    sys.stdout = said
+    try:
+        for keys in reads:
+            tui._typed(keys, lambda: None)
+    finally:
+        sys.stdout = real
+    left, tui.typed_ahead = tui.typed_ahead, ""
+    return list(tui.steered), left
+
+
+print("\n--- a paste is text, whatever is in it ---")
+LOG = "here is the log:\r!touch PWNED\r/clear\rafter"
+for label, reads in (("marked by the terminal", (f"\x1b[200~{LOG}\x1b[201~",)),
+                     ("marked, in two reads", (f"\x1b[200~{LOG[:20]}", f"{LOG[20:]}\x1b[201~")),
+                     ("not marked, but all at once", (LOG + "\r",)),
+                     ("not marked, in two reads", (LOG[:29] + "\r", "!more\r"))):
+    queued, left = typed(*reads)
+    check(f"{label}: no line of it is sent or run", queued == [] and left != "", str((queued, left)))
+queued, left = typed(f"\x1b[200~{LOG}\x1b[201~")
+time.sleep(0.3)
+queued, left = typed(f"see: \x1b[200~{LOG}\x1b[201~", "\r")
+check("Enter sends it as one message, whole", queued == ["see: " + LOG.replace("\r", "\n")] and left == "", str(queued))
+time.sleep(0.3)
+check("a short paste is typed text", typed("\x1b[200~one word\x1b[201~")[1] == "one word")
+check("Backspace takes a pasted block whole", typed(f"a \x1b[200~{LOG}\x1b[201~", "\x7f")[1] == "a ")
+time.sleep(0.3)
+check("a line and its Enter in one read is still sent", typed("carry on\r") == (["carry on"], ""))
+
+print("\n--- Esc ends a wait ---")
+real_stop, tui.can_stop = tui.can_stop, lambda: True
+
+
+class Stopped(Exception):
+    pass
+
+
+def stopped(*_):
+    raise Stopped
+
+
+before = signal.signal(signal.SIGINT, stopped)
+tui.escaped = False
+threading.Timer(0.3, typebox._stop_turn).start()
+began = time.monotonic()
+try:
+    time.sleep(8)
+except Stopped:
+    pass
+took = time.monotonic() - began
+signal.signal(signal.SIGINT, before)
+tui.can_stop, tui.escaped = real_stop, False
+check("a sleep on the main thread", took < 4, f"{took:.1f}s")
+
+import asyncio                                      # noqa: E402
+from aetheris import app                            # noqa: E402
+
+
+async def pressed_esc():
+    give_back = app._own_ctrl_c()
+    app._stoppable, app._last_interrupt, tui.escaped = True, -100.0, False
+    threading.Timer(0.3, typebox._stop_turn).start()
+    began, leaving = time.monotonic(), None
+    try:
+        await asyncio.sleep(8)
+    except (KeyboardInterrupt, asyncio.CancelledError) as caught:
+        leaving = app._interrupted(caught)
+        await app._absorb_cancel()
+    app._stoppable = False
+    give_back()
+    return leaving, app._last_interrupt, tui.escaped, time.monotonic() - began < 4
+
+check("a turn waiting for its answer, and it is no Ctrl+C towards quitting",
+      asyncio.run(pressed_esc()) == (False, -100.0, True, True))
+tui.escaped = False
+
+print("\n--- an arrow key that arrives in two reads ---")
+real = typebox._keys, typebox._press, typebox.refresh
+
+
+def acted_on(*reads):
+    coming, acted = list(reads), []
+
+    def keys(decoder, wait):
+        if not coming:
+            typebox._open = False
+            return ""
+        return coming.pop(0)
+    typebox._keys, typebox._press, typebox.refresh = keys, acted.append, lambda: None
+    typebox._open = True
+    typebox._read()
+    typebox._keys, typebox._press, typebox.refresh = real
+    return acted
+
+
+check("is one key, and not Esc", acted_on("ab\x1b", "[A", "") == ["ab", "\x1b[A"], str(acted_on("ab\x1b", "[A", "")))
+check("Esc alone is Esc, once nothing follows it", acted_on("\x1b", "", "") == ["\x1b"])
+
+print("\n--- the Windows console ---")
+import types                                        # noqa: E402
+fake_console = types.ModuleType("msvcrt")
+waiting = list("a\ud83d\ude00\ud55c\ud83d")
+fake_console.kbhit, fake_console.getwch = lambda: bool(waiting), lambda: waiting.pop(0)
+real_console, sys.modules["msvcrt"] = sys.modules.get("msvcrt"), fake_console
+first = tui.console_keys()
+waiting += "\ude80"
+second = tui.console_keys()
+if real_console is None:
+    del sys.modules["msvcrt"]
+else:
+    sys.modules["msvcrt"] = real_console
+check("an emoji is one character, also when a look ends in the middle of it",
+      (first, second) == ("a\U0001f600\ud55c", "\U0001f680"), ascii((first, second)))
 
 if os.name != "nt" and hasattr(os, "openpty"):
     import fcntl
@@ -88,6 +211,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
             threading.Thread(target=self.read, daemon=True).start()
 
         def read(self):
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
             while True:
                 try:
                     data = os.read(self.master, 65536)
@@ -95,7 +219,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
                     return
                 if not data:
                     return
-                self.text += data.decode("utf-8", "replace")
+                self.text += decoder.decode(data)
                 for _ in range(data.count(b"\x1b[6n")):
                     os.write(self.master, b"\x1b[1;1R")
 
@@ -124,7 +248,11 @@ if os.name != "nt" and hasattr(os, "openpty"):
     SECONDS = 1000 + os.getpid()          # this run's own, for `pgrep` to tell it by
     SLEEP = f"{sys.executable} -c 'import time; time.sleep({SECONDS})'"
     long = "\n".join(f"row {n} of the answer" for n in range(1, 41))
-    script = [("LONG", [long]), ("TOOL", [tool("run_cmd", command=SLEEP), "never said"]),
+    OTHER = os.path.join(WORK, "ran_second")
+    thought = "<think>" + "\n".join(f"idea {n} here" for n in range(1, 31)) + "</think>Thought over."
+    script = [("BOTH", [f'{tool("run_cmd", command=SLEEP).as_text()}\n'
+                        f'{tool("run_cmd", command=f"touch {OTHER}").as_text()}', "never said"]),
+              ("PONDER", [thought]), ("LONG", [long]), ("TOOL", [tool("run_cmd", command=SLEEP), "never said"]),
               ("next one", ["Read it."]), ("half kept", ["Whole."]), ("other way", ["Turned."])]
     with FakeOllama(script, delay=0.02) as fake:
         run = Session(fake.url)
@@ -176,8 +304,11 @@ if os.name != "nt" and hasattr(os, "openpty"):
             check("answered, the box is back while the tool runs",
                   run.until(MARGIN, 5, run.text.rfind("Allow?")) > 0 and run.until("Running", 5, at) > 0)
             check("and keys are not echoed over it", not run.echoes())
-            time.sleep(0.5)
-            run.type("\x1b[A")
+            run.type("hurry\r")
+            at_queued = run.until("queued:", 5, at)
+            check("the spinner goes on after a line is queued", at_queued > 0 and run.until("Running", 3, at_queued) > 0)
+            run.type("\x1b")
+            run.type("[A")
             time.sleep(0.4)
             check("an arrow key is not Esc", ASKED not in run.text[at:])
             run.type("\x1b")
@@ -185,10 +316,50 @@ if os.name != "nt" and hasattr(os, "openpty"):
             left = subprocess.run(["pgrep", "-f", f"time.sleep\\({SECONDS}\\)"], capture_output=True, text=True).stdout.split()
             mine = [p for p in left if p != str(os.getpid())]
             check("and what it started is gone", not mine, str(mine))
-            time.sleep(0.5)
+            run.type("\x03")
+            time.sleep(1.5)
+            check("an Esc and a Ctrl+C in one second do not quit",
+                  run.process.poll() is None and "Goodbye!" not in run.text[at:])
             run.type("\x1b")
             time.sleep(0.8)
-            check("two in a second do not quit", run.process.poll() is None)
+
+            at = len(run.text)
+            run.type("BOTH\r")
+            run.until("Allow?", since=at)
+            run.type("y\r")
+            run.until("Running", 5, run.text.rfind("Allow?"))
+            time.sleep(0.3)
+            run.type("\x1b")
+            check("Esc stops the calls after the one it stopped, too", run.until(ASKED, 8, at) > 0
+                  and run.text.count("Allow?", at) == 1 and not os.path.exists(OTHER), repr(run.text[at:][-300:]))
+            time.sleep(0.8)
+
+            at = len(run.text)
+            run.type("/btw LONG\r")
+            run.until("row 2 of", 8, at)
+            run.type("\x1b")
+            time.sleep(1)
+            check("Esc in /btw says nothing on quitting", "Ctrl+C again" not in run.text[at:], repr(run.text[at:][-300:]))
+            run.type("\x1b")
+            time.sleep(0.5)
+
+            print("\n--- other keys, and the terminal's size, during a turn ---")
+            at = len(run.text)
+            run.type("PONDER\r")
+            run.until(MARGIN, since=at)
+            time.sleep(0.5)
+            run.type("\x0f")
+            check("Ctrl+O opens the thinking", run.until("idea 2 here", 5, at) > 0, repr(run.text[-300:]))
+            run.type("\x1b[Z")
+            check("Shift+Tab says the new mode under the line", run.until("plan mode on", 5, at) > 0)
+            susp = termios.tcgetattr(run.slave)[6][termios.VSUSP]
+            check("Ctrl+Z does not stop the program with the box up", susp != run.before[6][termios.VSUSP], str(susp))
+            fcntl.ioctl(run.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, COLUMNS, 0, 0))
+            check("another size, another place for the box", run.until("\x1b[1;26r", 5, at) > 0)
+            fcntl.ioctl(run.slave, termios.TIOCSWINSZ, struct.pack("HHHH", LINES, COLUMNS, 0, 0))
+            check("and back", run.until(MARGIN, 5, run.text.rfind("\x1b[1;26r")) > 0)
+            run.until("Thought over.", since=at)
+            time.sleep(1.5)
             at = len(run.text)
             run.type("other way\r")
             check("and the next message goes on from there", run.until("Turned.", since=at) > 0, run.text[-300:])

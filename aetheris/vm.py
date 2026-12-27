@@ -515,7 +515,15 @@ class Kernel:
             return {"crashed": f"the Python VM stopped listening ({error})"}
 
         try:
-            line = self._replies.get(timeout=timeout)
+            while True:
+                # In short waits: on Windows Ctrl+C does not end a long one.
+                left = began + timeout - time.time()
+                try:
+                    line = self._replies.get(timeout=max(0.0, min(0.1, left)))
+                    break
+                except queue.Empty:
+                    if left <= 0:
+                        raise
         except queue.Empty:
             printed = self._printed()
             self.close()

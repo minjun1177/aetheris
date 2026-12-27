@@ -40,8 +40,11 @@ own, and out to a package of its own only when someone needs it there.
   it; a question takes the terminal for itself and the box comes back after. A
   line sent during a turn that ends before reading it is sent at once as the
   next message, also with another one half-typed.
+  What is pasted into it is one text, never sent or run line by line, and
+  Ctrl+Z does not stop the program while it is up.
 - **Esc stops a tool too**, not only a reply, and the program asks
-  `Interrupted · What should Aetheris do instead?`.
+  `Interrupted · What should Aetheris do instead?`. When the reply asked for
+  several tools, neither Esc nor Ctrl+C lets the rest of them run any more.
 - **Leaving says how to come back.** Under `Goodbye!` is the command that opens
   this session again, `aetheris --resume <id>`, when it was saved.
 - **A tidier first screen.** What a hook says (`systemMessage`) is one grey row

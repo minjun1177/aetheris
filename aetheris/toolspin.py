@@ -201,17 +201,26 @@ class _Guard:
 _current = None          # the spinner of the tool running now, for `resume`
 
 
-def resume() -> None:
+def turning() -> bool:
+    """Whether a tool's spinner is running, drawn or about to be."""
+    return _current is not None and not _current.stopped.is_set()
+
+
+def resume(again: bool = True) -> None:
     """Draw the spinner again after something the tool printed stopped it - an
     approval question, answered. The time starts again here: how long the
-    question waited for a person is not how long the tool has run."""
+    question waited for a person is not how long the tool has run. Not with
+    `again=False`, for a line that was only printed past it."""
     spinner = _current
     if spinner is None or not spinner.stopped.is_set() or spinner.done:
         return
     with spinner.lock:
+        if spinner.done:          # over meanwhile, when asked from another thread
+            return
         spinner.stopped.clear()
         spinner.drawn = False
-        spinner.started = time.time()
+        if again:
+            spinner.started = time.time()
     threading.Thread(target=spinner.run, daemon=True).start()
 
 

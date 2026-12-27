@@ -403,6 +403,8 @@ PREFIXES = (
 KEYS = (
     ("Ctrl+C", "Stop what is running - a reply, a command, a tool. Pressed "
                "again within a second, leave"),
+    ("Esc", "Stop the turn - a reply or a tool - to say what to do instead. "
+            "Never leaves"),
     ("Ctrl+D", "Leave at once"),
     ("Shift+Tab", "Next mode: manual, plan, accept edits, deepthink, auto - "
                   "shown under the prompt. In the completion menu, the item before"),
@@ -1109,10 +1111,13 @@ def _show_settings(only: str = "") -> None:
 # What was typed while a reply streamed (`watch_keys`): the next prompt opens
 # with it, as it did when the terminal held it.
 typed_ahead = ""
+_pasting = None               # what has come of a paste the terminal marks, until its end
+_burst_until = 0.0            # an unmarked one may still be coming, until then
+BURST = 0.15                  # seconds between two reads of one paste, at most
 
 # Lines typed and sent with Enter while a turn ran: the turn hands them to the
 # model before its next request (`llm_client.chat_turn`), or, if it ends
-# first, they are sent as the next prompt (`app._due_line`).
+# first, they are sent as the next prompt (`app._read_line`).
 steered: list = []
 
 
@@ -1143,9 +1148,43 @@ escaped = False
 _ESCAPES = None
 
 
+def _pasted(text: str) -> None:
+    """A paste into the box: text, as at the prompt - none of its lines is sent
+    or run - and shown as its size when it is long."""
+    global typed_ahead
+    from aetheris import promptkeys
+    text = config._TERMINAL_CODES.sub("", text).replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    text = "".join(char for char in text if char >= " " or char in "\n\t")
+    typed_ahead += promptkeys.paste_label(text) if promptkeys.is_long(text) else text
+
+
 def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
+    """Act on what was read from the keyboard: the keys, and what was pasted."""
+    global _pasting, _burst_until
+    import time
+    while text:
+        if _pasting is not None:
+            inside, end, text = text.partition("\x1b[201~")
+            _pasting += inside
+            if end:
+                whole, _pasting = _pasting, None
+                _pasted(whole)
+            continue
+        keys, start, text = text.partition("\x1b[200~")
+        # A terminal that marks no paste (`typebox` asks it to): lines that come
+        # at once, or right behind such lines, were not typed.
+        if re.search(r"[\r\n][^\r\n]", keys) or (keys and time.monotonic() < _burst_until):
+            _burst_until = time.monotonic() + BURST
+            _pasted(keys)
+        elif keys:
+            _keyed(keys, on_ctrl_o, on_escape)
+        if start:
+            _pasting = ""
+
+
+def _keyed(text: str, on_ctrl_o, on_escape=None) -> None:
     global typed_ahead, _ESCAPES
-    import re
+    from aetheris import promptkeys, toolspin
     if _ESCAPES is None:
         _ESCAPES = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?", re.DOTALL)
     escape, shift_tabs = False, 0
@@ -1160,16 +1199,20 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
         if char == "\x0f":
             on_ctrl_o()
         elif char in ("\x7f", "\x08"):
-            typed_ahead = typed_ahead[:-1]
+            block = next((label for label in promptkeys._pastes if typed_ahead.endswith(label)), " ")
+            typed_ahead = typed_ahead[:-len(block)]
         elif char in ("\r", "\n"):
             if typed_ahead.strip():
-                steered.append(typed_ahead.strip())
+                steered.append(promptkeys.expand_pastes(typed_ahead).strip())
                 when = ("it runs once this turn is over" if _command(steered[-1])
                         else "the model reads it before its next step")
                 shown = " ".join(typed_ahead.split())
+                spinning = toolspin.turning()
                 sys.stdout.write("\r\033[K")
                 print(f"  {S.USER_CLR}↪ queued:{S.R} {S.WHITE}{shown[:100]}{S.R} "
                       f"{S.MUTED}- {when}{S.R}")
+                if spinning:          # what is printed stops it, and the tool goes on
+                    toolspin.resume(again=False)
             typed_ahead = ""
         elif char >= " " or char == "\t":
             typed_ahead += char
@@ -1323,10 +1366,14 @@ def watch_keys(on_ctrl_o, on_escape=None):
 
 
 
+_half = ""                    # the first half of a character the console gives in two
+
+
 def console_keys() -> str:
     """Windows: what was pressed since the last look, without waiting."""
+    global _half
     import msvcrt
-    keys = ""
+    keys, _half = _half, ""
     while msvcrt.kbhit():
         key = msvcrt.getwch()
         if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
@@ -1334,7 +1381,10 @@ def console_keys() -> str:
                 keys += "\x1b[Z"          # Shift+Tab
             continue
         keys += key
-    return keys
+    if keys and "\ud800" <= keys[-1] <= "\udbff":
+        keys, _half = keys[:-1], keys[-1]
+    # An emoji comes as the two halves UTF-16 has for it, which nothing can print.
+    return keys.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 def watch_move_key(on_ctrl_b):
@@ -1482,9 +1532,9 @@ def take_typed_ahead() -> str:
 def _set_aside_type_ahead() -> bool:
     """Empty the keyboard buffer before a question. True if it held something.
 
-    Typing while the model works already works: the terminal buffers the line
-    and the next prompt picks it up. What it must not do is *answer* something.
-    A question asked in the middle of a turn - approve this command, pick one
+    Typing while the model works already works: the box keeps the line
+    (`typebox`), or the terminal does and the next prompt picks it up. What it
+    must not do is *answer* something. A question asked in the middle of a turn - approve this command, pick one
     of these - would otherwise be handed whatever sentence the person happened
     to be typing at the moment it appeared, and they would never see it asked.
 

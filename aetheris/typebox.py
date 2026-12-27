@@ -26,7 +26,6 @@ import shutil
 import signal
 import sys
 import threading
-import _thread
 
 from aetheris import config
 from aetheris.config import S
@@ -111,10 +110,11 @@ def _show() -> None:
         return
     height = len(rows)
     _shown = (size.columns, size.lines, height)
+    # A paste comes marked as one (2004), so that its lines are not Enters.
     # Down with IND, which scrolls at the last row and keeps the column. Setting
     # the margins moves the cursor to the top, so it is saved around that.
     _out().write(_beside("\033D" * height + f"\033[{height}A"
-                         + f"\0337\033[1;{size.lines - height}r\0338\033[?25l" + paint(rows)))
+                         + f"\0337\033[1;{size.lines - height}r\0338\033[?25l\033[?2004h" + paint(rows)))
     _out().flush()
 
 
@@ -126,7 +126,7 @@ def _hide() -> None:
     _shown = None
     _out().write("\0337\033[r" + "".join(
         f"\033[{row};1H\033[0m\033[{config.tw()}X" for row in range(lines - height + 1, lines + 1))
-        + "\0338\033[?25h")
+        + "\0338\033[?25h\033[?2004l")
     _out().flush()
 
 
@@ -160,7 +160,10 @@ def _relay() -> None:
 # ---------------------------------------------------------------------------
 
 def _take_keyboard():
-    """No echo and no line editing until the returned call; Ctrl+C still a signal."""
+    """No echo and no line editing until the returned call; Ctrl+C still a signal.
+
+    Ctrl+Z is not: a program stopped here would leave the shell with rows that
+    do not scroll and no cursor. The prompt does not stop on it either."""
     if config.CURRENT_OS == "Windows":
         return lambda: None               # the console echoes nothing nobody reads
     import termios
@@ -168,6 +171,10 @@ def _take_keyboard():
     before, quiet = termios.tcgetattr(fd), termios.tcgetattr(fd)
     quiet[3] &= ~(termios.ICANON | termios.ECHO)
     quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+    off = os.fpathconf(fd, "PC_VDISABLE")
+    for name in ("VSUSP", "VDSUSP"):          # the second is BSD's Ctrl+Y
+        if hasattr(termios, name):
+            quiet[6][getattr(termios, name)] = bytes([off])
     termios.tcsetattr(fd, termios.TCSANOW, quiet)
     return lambda: termios.tcsetattr(fd, termios.TCSADRAIN, before)
 
@@ -235,10 +242,12 @@ def _stop_turn() -> None:
     if not tui.can_stop() or tui.escaped:
         return
     tui.escaped = True
+    # Raised as a signal, not with `_thread.interrupt_main`: that one does not
+    # end a wait the main thread is in.
     if hasattr(signal, "pthread_kill"):
-        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)     # ends a wait, too
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
     else:
-        _thread.interrupt_main()
+        signal.raise_signal(signal.SIGINT)
 
 
 def handling(**handlers):
@@ -262,8 +271,8 @@ def handling(**handlers):
 
 def open_box() -> None:
     """Keep the box on screen from here to `close_box`: one turn."""
-    global _open, _keyboard, _reader
-    from aetheris import screen
+    global _open, _asides, _keyboard, _reader
+    from aetheris import screen, tui
     try:
         if (_open or not config.sidebar_capable() or not sys.stdin or not sys.stdin.isatty()
                 or shutil.get_terminal_size().lines < MIN_ROWS):
@@ -271,7 +280,8 @@ def open_box() -> None:
         _keyboard = _take_keyboard()
     except Exception:
         return                            # no terminal to read is not a failure
-    _open = True
+    # A Ctrl+C in the middle of `aside` may have left its count behind.
+    _open, _asides, tui._pasting = True, 0, None
     _pause.clear()
     _handlers.clear()
     with screen.ledger.lock:
@@ -306,18 +316,19 @@ def aside():
     if not _open:
         yield
         return
-    with _state:
-        _asides += 1
-        if _asides == 1:
-            with screen.ledger.lock:
-                _hide()
-            if _keyboard is not None:
-                _keyboard()
+    counted = False
     try:
+        with _state:
+            _asides, counted = _asides + 1, True
+            if _asides == 1:
+                with screen.ledger.lock:
+                    _hide()
+                if _keyboard is not None:
+                    _keyboard()
         yield
     finally:
         with _state:
-            _asides -= 1
+            _asides = max(0, _asides - counted)
             if not _asides and _open:
                 with contextlib.suppress(Exception):
                     _keyboard = _take_keyboard()

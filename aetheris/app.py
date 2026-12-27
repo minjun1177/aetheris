@@ -3058,8 +3058,8 @@ def _interrupted(caught=None) -> bool:
 def _say_how_to_leave() -> None:
     """Say how to leave under the prompt, not on a line of the conversation.
 
-    The prompt's own right-hand side is where a drag already says what it
-    copied, and this belongs in the same place: printed, the notice pushed the
+    The row of the mode is where a drag already says what it copied, and this
+    belongs in the same place: printed, the notice pushed the
     conversation up a line every time the key was pressed, for something that
     is over in a second. A terminal without prompt_toolkit has no such row, so
     there it is still a line of its own.
@@ -3071,13 +3071,22 @@ def _say_how_to_leave() -> None:
     print(f"  {S.GRAY}{said}{S.R}\n")
 
 
+def _say_stopped(leaving: bool) -> None:
+    """After what was running was stopped: by Esc, what now; by Ctrl+C, how to leave."""
+    if tui.escaped:
+        tui.escaped = False
+        print(f"\r\033[K  {S.GRAY}⎿ Interrupted · What should Aetheris do instead?{S.R}\n")
+    elif not leaving:
+        _say_how_to_leave()
+
+
 def _ctrl_c_at_prompt(event) -> None:
     """Ctrl+C at the open prompt, answered without closing it.
 
     Closed, the prompt left its row behind and opened again under it: every
     press pushed the conversation up a line, for a notice that is gone in a
     second. Here the first press clears what was typed - kept in the history,
-    so Up brings it back - and says how to leave beside the same row; only the
+    so Up brings it back - and says how to leave under the same row; only the
     second, inside `EXIT_WINDOW`, closes the prompt. Raised as `_Signalled`
     because it has been counted already.
     """
@@ -3159,6 +3168,9 @@ def _own_ctrl_c():
         # from - a slash command's "Select ›" as much as a turn's "Allow?" -
         # and so does a pairing code waiting to be approved.
         heard = _stoppable or (holding and tui.listening)
+        if not heard and tui.escaped:
+            tui.escaped = False   # the turn it was for has just ended
+            return
         if not heard and not _leaving:
             # A slash command half-way through: nothing catches a Ctrl+C here,
             # and raised it would end the program on one press. Said when the
@@ -3200,7 +3212,7 @@ def _leave(session_id) -> None:
     was saved."""
     _shut_down()
     print(f"\n  {S.GRAY}Goodbye!{S.R}")
-    if session_id and isinstance(load_session(session_id), dict):
+    if session_id and config.SAVE_CHAT_HISTORY and isinstance(load_session(session_id), dict):
         quoted = (subprocess.list2cmdline([session_id]) if config.CURRENT_OS == "Windows"
                   else shlex.quote(session_id))
         print(f"  {S.GRAY}Resume this session with:{S.R}\n"
@@ -3502,6 +3514,7 @@ async def _read_line(session_pt) -> str:
         print(f"{_prompt_message(shell=False)}{line}")
         _auto_turns, _auto_spent_said = 0, False
         _auto_asked_by.clear()
+        remote.set_driver("terminal")      # typed here, whoever started that turn
         return line
     if channel.worked():
         # The turn that just ended did something - read a file, made a change,
@@ -4602,8 +4615,7 @@ async def _cmd_btw(chat, user_input: str, cmd: str):
     except (KeyboardInterrupt, asyncio.CancelledError) as pressed:
         leaving = _interrupted(pressed)
         await _absorb_cancel()
-        if not leaving:
-            _say_how_to_leave()
+        _say_stopped(leaving)
     except Exception as e:
         print()
         connect._print_problem("Error", e)
@@ -4644,8 +4656,7 @@ async def _cmd_compact(chat, user_input: str, cmd: str):
     except (KeyboardInterrupt, asyncio.CancelledError) as pressed:
         leaving = _interrupted(pressed)
         await _absorb_cancel()
-        if not leaving:
-            _say_how_to_leave()
+        _say_stopped(leaving)
     except Exception as e:
         print()
         connect._print_problem("Error", e)
@@ -6337,11 +6348,7 @@ async def main(resume_id: str = "") -> None:
             outcome_of_turn = "stopped"
             await _absorb_cancel()
             current_session_id = save_session(messages, current_session_id)
-            if tui.escaped:
-                tui.escaped = False
-                print(f"\r\033[K  {S.GRAY}⎿ Interrupted · What should Aetheris do instead?{S.R}\n")
-            elif not leaving:
-                _say_how_to_leave()
+            _say_stopped(leaving)
         except Exception as e:
             # Wrapped rather than run off the edge: this catches a provider
             # refusing the request, and that message names the key, the quota

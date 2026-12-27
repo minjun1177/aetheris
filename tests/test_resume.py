@@ -10,6 +10,7 @@ what most of the checks below are about.
 the directory it was worked in. Files written before it did have nothing to
 match on, and must never be guessed at.
 """
+import asyncio
 import contextlib
 import io
 import os
@@ -39,6 +40,7 @@ from aetheris import config          # noqa: E402
 config.MCP_ENABLED = False
 from aetheris import session         # noqa: E402
 from aetheris import app             # noqa: E402
+from aetheris import tui             # noqa: E402
 
 WORK = tempfile.mkdtemp(prefix="resume-work-")
 project_a = os.path.join(WORK, "project-a")
@@ -338,7 +340,20 @@ try:
         "aetheris --resume 'two words'", 'aetheris --resume "two words"'), str(leaving("two words")))
     check("nothing saved, nothing to resume",
           leaving(None) == leaving("never-saved") == ["Goodbye!"], str(leaving("never-saved")))
+    config.SAVE_CHAT_HISTORY = False
+    check("nor from a session no longer being saved", leaving("two words") == ["Goodbye!"])
+    config.SAVE_CHAT_HISTORY = True
     app._shut_down = real_shut_down
+
+    from aetheris import remote
+    print("\n--- a line queued at this keyboard is this keyboard's ---")
+    real_driver, driven = remote.set_driver, []
+    remote.set_driver = driven.append
+    tui.steered[:] = ["/exit"]
+    with contextlib.redirect_stdout(io.StringIO()):
+        line = asyncio.run(app._read_line(object()))
+    remote.set_driver = real_driver
+    check("also after a turn the phone started", (line, driven) == ("/exit", ["terminal"]), str((line, driven)))
 
 finally:
     os.chdir(origin)

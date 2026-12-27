@@ -17,7 +17,7 @@ No file tool writes anything under a `.git`, in any mode - git runs what its
 config and hooks name (*No rule reaches the harness's own controls*, below).
 A deny rule refuses a call in every mode, `auto` included.
 
-**Typing while it works.** Nothing stops you: the box stays at the bottom, and what is in it is still there at the next prompt, so an answer can be written while the model is still finishing. The one thing it will not do is *answer* something - a question that appears mid-turn empties the keyboard buffer first and says so, because approving a `delete_file` with a half-typed sentence is not a thing that should be possible.
+**Typing while it works.** Nothing stops you: the box stays at the bottom, and what is in it is still there at the next prompt, so an answer can be written while the model is still finishing. The one thing it will not do is *answer* something - a question that appears mid-turn takes the box off the screen, keeps what was in it for later and throws away any key still on its way, because approving a `delete_file` with a half-typed sentence is not a thing that should be possible.
 
 Rules are read from `./.permissions.json` and `~/.aetheris/permissions.json`;
 rules from both files apply. Copy `.permissions.json.example` to start.
