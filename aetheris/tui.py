@@ -1173,6 +1173,11 @@ def _typed(text: str, on_ctrl_o, on_escape=None) -> None:
                 _pasted(whole)
             continue
         keys, start, text = text.partition("\x1b[200~")
+        late = re.fullmatch(r"([^\r\n]*)[\r\n]+([^\r\n])", keys)
+        if late and config.cell_width(late[2]) == 2:
+            # An input method that ends the syllable it was composing on Enter,
+            # and hands it over behind the Enter.
+            keys = f"{late[1]}{late[2]}\r"
         # A terminal that marks no paste (`typebox` asks it to): lines that come
         # at once, or right behind such lines, were not typed.
         if re.search(r"[\r\n][^\r\n]", keys) or (keys and time.monotonic() < _burst_until):
@@ -1372,11 +1377,20 @@ def watch_keys(on_ctrl_o, on_escape=None):
 _half = ""                    # the first half of a character the console gives in two
 
 
+def whole_characters(keys: str) -> str:
+    """What a Windows console gave, an emoji's two UTF-16 halves put together.
+    A first half at the end is kept for the next call."""
+    global _half
+    keys, _half = _half + keys, ""
+    if keys and "\ud800" <= keys[-1] <= "\udbff":
+        keys, _half = keys[:-1], keys[-1]
+    return keys.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def console_keys() -> str:
     """Windows: what was pressed since the last look, without waiting."""
-    global _half
     import msvcrt
-    keys, _half = _half, ""
+    keys = ""
     while msvcrt.kbhit():
         key = msvcrt.getwch()
         if key in ("\x00", "\xe0"):     # an arrow or F-key: two codes
@@ -1384,10 +1398,7 @@ def console_keys() -> str:
                 keys += "\x1b[Z"          # Shift+Tab
             continue
         keys += key
-    if keys and "\ud800" <= keys[-1] <= "\udbff":
-        keys, _half = keys[:-1], keys[-1]
-    # An emoji comes as the two halves UTF-16 has for it, which nothing can print.
-    return keys.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    return whole_characters(keys)
 
 
 def watch_move_key(on_ctrl_b):

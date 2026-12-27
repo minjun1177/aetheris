@@ -34,6 +34,13 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Hangul in the typing box while a turn runs.** The syllable being composed
+  shows in the box: the terminal's cursor is there now, not in the answer. On
+  Windows keys are read as at the prompt, and Enter on an unfinished syllable
+  sends the line with it.
+- **The wheel works while a turn runs**, as at the prompt: what is above the box
+  scrolls, the box and the sidebar stay. The answer waits meanwhile and goes on
+  when a key is pressed or the wheel is back at the bottom. A drag copies too.
 - **Windows Terminal is recognised when it is the default terminal.** Opened
   that way it sets no `WT_SESSION`, so it was taken for the old console: no
   sidebar, and no typing box while a turn runs.

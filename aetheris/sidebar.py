@@ -577,6 +577,7 @@ def _hook() -> None:
 
 def _tick() -> None:
     global _last
+    from aetheris import typebox
     while True:
         time.sleep(REFRESH)
         try:
@@ -589,7 +590,7 @@ def _tick() -> None:
                     else:
                         from aetheris import screen
                         with screen.ledger.lock:
-                            sys.__stdout__.write(withdraw())
+                            sys.__stdout__.write(typebox.between(withdraw()))
                             sys.__stdout__.flush()
                 continue
             size = _size()
@@ -601,7 +602,7 @@ def _tick() -> None:
             elif not _aside:
                 from aetheris import screen
                 with screen.ledger.lock:
-                    sys.__stdout__.write(paint())
+                    sys.__stdout__.write(typebox.between(paint()))
                     sys.__stdout__.flush()
             _last = now
         except Exception:

@@ -387,6 +387,8 @@ def restore(rows: list, out) -> None:
     quite is. The ledger becomes them too, kinds and all, so a drag over them
     selects what it did before.
     """
+    from aetheris import typebox
+    typebox._to_the_bottom()
     with ledger.lock:
         if ledger.on_change:
             ledger.on_change()
@@ -395,10 +397,10 @@ def restore(rows: list, out) -> None:
         ledger._raw, ledger._used, ledger._soft = "", 0, False
         ledger._pending = ""
         ledger._before_cr = None
-    out.write("\033[2J\033[3J\033[H\033[0m"
-              + "".join(row.raw + "\033[0m\n" for row in rows))
-    out.flush()
     with ledger.lock:
+        out.write(typebox.between("\033[2J\033[3J\033[H\033[0m"
+                                  + "".join(row.raw + "\033[0m\n" for row in rows)))
+        out.flush()
         _box_again("\033[2J")
 
 
@@ -480,7 +482,7 @@ def frame(rows_above: int, chosen: dict | None = None, scroll: int = 0) -> str:
 def _box_again(text: str) -> None:
     """Draw the typing box again after what erased the screen, the box with it."""
     from aetheris import typebox
-    if typebox.shown() and "J" in text and _ERASES.search(text):
+    if typebox.shown() and "J" in text and _ERASES.search(text) and typebox._held is None:
         sys.__stdout__.write(typebox.paint())
         sys.__stdout__.flush()
 
@@ -507,9 +509,11 @@ class Recorder:
                 ledger.feed(text)
             except Exception:
                 pass              # the account is a convenience; printing is not
-            count = self.target.write(text)
-            _box_again(text)
-        return count
+            from aetheris import typebox
+            if not typebox.hold(text):
+                self.target.write(typebox.between(text))
+                _box_again(text)
+        return len(text)
 
     def _off_sidebar(self):
         """A panel the terminal is now too small for, erased before a newline.
@@ -517,11 +521,11 @@ class Recorder:
         Left to the panel's own second-by-second look, the rows that scrolled
         off in the meantime took it into the scrollback.
         """
-        from aetheris import sidebar
+        from aetheris import sidebar, typebox
         if not sidebar._drawn or sidebar._prompt_open():
             return
         with ledger.lock:
-            self.target.write(sidebar.withdraw())
+            self.target.write(typebox.between(sidebar.withdraw()))
 
     def _beside_sidebar(self, text):
         """`text` wrapped where the ledger wraps it, and the panel kept whole."""
@@ -533,8 +537,10 @@ class Recorder:
                 shown = "".join(out)
             except Exception:
                 shown = text      # printed as it was, if not where it belongs
-            self.target.write(sidebar.around(shown))
-            _box_again(text)
+            from aetheris import typebox
+            if not typebox.hold(shown):
+                self.target.write(typebox.between(sidebar.around(shown)))
+                _box_again(text)
         return len(text)
 
     def flush(self):

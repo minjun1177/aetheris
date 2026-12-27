@@ -49,11 +49,11 @@ typebox.bottom = lambda: "  manual"
 tui.typed_ahead = "hello\tyou"
 rows = [plain(row) for row in typebox._rows()]
 check("a rule, the line with its cursor, a rule, the mode",
-      rows == ["─" * 30, "  ❯ hello you ", "─" * 30, "  manual"], str(rows))
+      rows == ["─" * 30, "  ❯ hello you", "─" * 30, "  manual"], str(rows))
 tui.typed_ahead = "가" * 40 + "끝"
 line = plain(typebox._rows()[1])
 check("a line too long for it shows its end, and stays on one row",
-      line.startswith("  ❯ …") and line.endswith("끝 ")
+      line.startswith("  ❯ …") and line.endswith("끝")
       and sum(map(config.cell_width, line)) <= 30, repr(line))
 tui.typed_ahead, config.tw = "", real_tw
 real_stdin, sys.stdin = sys.stdin, io.StringIO()       # also when a developer runs this at a terminal
@@ -95,6 +95,10 @@ check("a short paste is typed text", typed("\x1b[200~one word\x1b[201~")[1] == "
 check("Backspace takes a pasted block whole", typed(f"a \x1b[200~{LOG}\x1b[201~", "\x7f")[1] == "a ")
 time.sleep(0.3)
 check("a line and its Enter in one read is still sent", typed("carry on\r") == (["carry on"], ""))
+
+time.sleep(0.3)
+check("a Korean input method may send Enter before the syllable it was still composing",
+      typed("\uc548\r\ub155") == (["\uc548\ub155"], ""), str(typed("\uc548\r\ub155")))
 
 print("\n--- Esc ends a wait ---")
 real_stop, tui.can_stop = tui.can_stop, lambda: True
@@ -252,6 +256,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
     thought = "<think>" + "\n".join(f"idea {n} here" for n in range(1, 31)) + "</think>Thought over."
     script = [("BOTH", [f'{tool("run_cmd", command=SLEEP).as_text()}\n'
                         f'{tool("run_cmd", command=f"touch {OTHER}").as_text()}', "never said"]),
+              ("SAGA", ["\n".join(f"part {n} of the saga" for n in range(1, 121))]),
               ("PONDER", [thought]), ("LONG", [long]), ("TOOL", [tool("run_cmd", command=SLEEP), "never said"]),
               ("next one", ["Read it."]), ("half kept", ["Whole."]), ("other way", ["Turned."])]
     with FakeOllama(script, delay=0.02) as fake:
@@ -265,13 +270,13 @@ if os.name != "nt" and hasattr(os, "openpty"):
             check("the last rows are kept out of what scrolls", run.until(MARGIN, since=at) > 0, repr(run.text[at:][-300:]))
             check("the answer starts", run.until("row 2 of", since=at) > 0)
             run.type("next one")
-            shown = run.until("next one\x1b[7m \x1b[0m", 5, at)
-            check("what is typed shows in the box, during the answer",
+            shown = run.until(f"\x1b[{LINES - 2};13H\x1b[?25h", 5, run.until("❯\x1b[0m next one", 5, at))
+            check("what is typed shows in the box, during the answer, with the cursor behind it",
                   shown > 0 and "row 40 of" not in run.text[at:shown], repr(run.text[-200:]))
             run.type("\r")
             check("Enter queues it", run.until("queued:", 5, at) > 0)
             run.type("half ")
-            check("and the box is there for another", run.until("half \x1b[7m", 5, at) > 0)
+            check("and the box is there for another", run.until("❯\x1b[0m half ", 5, at) > 0)
             answered = run.until("Read it.", since=at)
             check("the queued line is sent by itself, though another is half-typed", answered > 0,
                   run.text[-300:])
@@ -367,6 +372,26 @@ if os.name != "nt" and hasattr(os, "openpty"):
             check("and the next message goes on from there", run.until("Turned.", since=at) > 0, run.text[-300:])
             time.sleep(0.8)
 
+            print("\n--- the wheel, during the answer ---")
+            at = len(run.text)
+            run.type("SAGA\r")
+            run.until("part 30 of", since=at)
+            run.type("\x1b[<64;5;5M")
+            up = run.until("scrolled back", 5, at)
+            check("scrolls what is above the box, and says so", up > 0, repr(run.text[-300:]))
+            time.sleep(0.6)
+            check("the answer waits meanwhile: nothing moves under the eyes",
+                  "\n" not in run.text[up:], repr(run.text[up:][-300:]))
+            run.type("x")
+            check("a key goes back to it, and is typed", run.until("❯\x1b[0m x", 5, up) > 0, repr(run.text[-300:]))
+            back = run.until("part 120 of", 15, up)
+            check("every line that came meanwhile is written", back > 0
+                  and all(f"part {n} of" in run.text[at:] for n in range(1, 121)))
+            time.sleep(1.5)
+            run.type("\x7f")
+            check("the mouse is the prompt's again, or the shell's",
+                  run.text.rfind("\x1b[?1002l") > run.text.rfind("\x1b[?1002h"))
+
             print("\n--- a turn begun on a low terminal ---")
             fcntl.ioctl(run.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 10, COLUMNS, 0, 0))
             time.sleep(1)
@@ -398,6 +423,61 @@ if os.name != "nt" and hasattr(os, "openpty"):
             run.close()
     shutil.rmtree(WORK, ignore_errors=True)
     shutil.rmtree(HOUSE, ignore_errors=True)
+if os.name == "nt":
+    print("\n--- a real console ---")
+    import subprocess
+    told = os.path.join(HOME, "console.json")
+    child = os.path.join(HOME, "console.py")
+    with open(child, "w", encoding="utf-8") as handle:
+        handle.write(f"import sys; sys.path[:0] = [{ROOT!r}]\n" + '''
+import ctypes, json, time
+from prompt_toolkit.win32_types import INPUT_RECORD
+from aetheris import typebox
+said = {}
+try:
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    console = ctypes.c_void_p(kernel32.GetStdHandle(-10))
+    def press(text):
+        records = (INPUT_RECORD * (2 * len(text)))()
+        for index, char in enumerate(text):
+            for up in (0, 1):
+                record = records[2 * index + up]
+                record.EventType = 1
+                record.Event.KeyEvent.KeyDown = 1 - up
+                record.Event.KeyEvent.RepeatCount = 1
+                record.Event.KeyEvent.uChar.UnicodeChar = char
+        wrote = ctypes.c_ulong()
+        kernel32.WriteConsoleInputW(console, records, len(records), ctypes.byref(wrote))
+        return wrote.value
+    before = ctypes.c_ulong()
+    kernel32.GetConsoleMode(console, ctypes.byref(before))
+    give_back = typebox._take_keyboard()
+    during = ctypes.c_ulong()
+    kernel32.GetConsoleMode(console, ctypes.byref(during))
+    said["wrote"] = press("\\uac00\\ub098 \\ud55c\\ud83d\\ude00")
+    said["read"] = typebox._console_text()
+    press("\\uac00\\r")
+    said["enter"] = typebox._console_text()
+    said["empty"] = typebox._console_text()
+    give_back()
+    after = ctypes.c_ulong()
+    kernel32.GetConsoleMode(console, ctypes.byref(after))
+    said["modes"] = [before.value, during.value, after.value]
+except Exception as error:
+    said["error"] = repr(error)
+json.dump(said, open(sys.argv[1], "w"))
+''')
+    subprocess.run([sys.executable, child, told], creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=60)
+    with open(told, encoding="utf-8") as handle:
+        said = json.load(handle)
+    print("  ", ascii(said))
+    check("Hangul and an emoji are read as they were typed",
+          said.get("read") == "\uac00\ub098 \ud55c\U0001f600", ascii(said))
+    check("and Enter behind a syllable", said.get("enter") == "\uac00\r" and said.get("empty") == "")
+    before, during, after = said.get("modes") or (0, 0, 1)
+    check("no echo and no line editing meanwhile, Ctrl+C still a signal, and all put back",
+          before == after and not during & 0x6 and during & 0x1, str(said.get("modes")))
 shutil.rmtree(HOME, ignore_errors=True)
 
 print()
