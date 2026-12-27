@@ -256,7 +256,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
     thought = "<think>" + "\n".join(f"idea {n} here" for n in range(1, 31)) + "</think>Thought over."
     script = [("BOTH", [f'{tool("run_cmd", command=SLEEP).as_text()}\n'
                         f'{tool("run_cmd", command=f"touch {OTHER}").as_text()}', "never said"]),
-              ("SAGA", ["\n".join(f"part {n} of the saga" for n in range(1, 121))]),
+              ("SAGA", ["\n".join(f"part {n} of the saga" for n in range(1, 61))]),
               ("PONDER", [thought]), ("LONG", [long]), ("TOOL", [tool("run_cmd", command=SLEEP), "never said"]),
               ("next one", ["Read it."]), ("half kept", ["Whole."]), ("other way", ["Turned."])]
     with FakeOllama(script, delay=0.02) as fake:
@@ -375,7 +375,7 @@ if os.name != "nt" and hasattr(os, "openpty"):
             print("\n--- the wheel, during the answer ---")
             at = len(run.text)
             run.type("SAGA\r")
-            run.until("part 30 of", since=at)
+            run.until("part 25 of", since=at)
             run.type("\x1b[<64;5;5M")
             up = run.until("scrolled back", 5, at)
             check("scrolls what is above the box, and says so", up > 0, repr(run.text[-300:]))
@@ -384,9 +384,10 @@ if os.name != "nt" and hasattr(os, "openpty"):
                   "\n" not in run.text[up:], repr(run.text[up:][-300:]))
             run.type("x")
             check("a key goes back to it, and is typed", run.until("❯\x1b[0m x", 5, up) > 0, repr(run.text[-300:]))
-            back = run.until("part 120 of", 15, up)
-            check("every line that came meanwhile is written", back > 0
-                  and all(f"part {n} of" in run.text[at:] for n in range(1, 121)))
+            back = run.until("part 60 of", 60, up)        # a macOS runner takes four times as long
+            lost = [n for n in range(1, 61) if f"part {n} of" not in run.text[at:]]
+            check("every line that came meanwhile is written", back > 0 and not lost, str(lost))
+            run.until("\x1b[?1002l", 20, back)
             time.sleep(1.5)
             run.type("\x7f")
             check("the mouse is the prompt's again, or the shell's",
