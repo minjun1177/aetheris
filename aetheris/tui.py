@@ -9,7 +9,7 @@ import textwrap
 import threading
 from aetheris import config
 from aetheris.config import S, tw, th, _hr
-from aetheris.session import load_memory, list_sessions
+from aetheris.session import load_memory
 from aetheris.context import (_estimate_tokens, _get_ctx_budget, _get_conv_pairs,
                                     token_turns)
 from aetheris.skills import list_skills, skill_dirs
@@ -55,45 +55,28 @@ def _get_rules_info() -> str:
             return f"{filename} (active)"
     return "none"
 
-def _get_python_info() -> str:
-    ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    in_venv = hasattr(sys, 'real_prefix') or (hasattr(sys, 'base_prefix') and sys.base_prefix != sys.prefix)
-    return f"{ver} (venv)" if in_venv else ver
-
-def _get_skills_info() -> str:
-    items = list_skills()
-    if not items:
-        return "none"
-    head = f"{len(items)} available"
-    sources = sorted({s["source"] for s in items})
-    # On one row: past the edge it wraps under the banner's labels, and every
-    # plugin is a source of its own.
-    room = config.tw() - len("  skills     ") - len(head) - len(" ()")
-    shown = []
-    for i, name in enumerate(sources):
-        left = len(sources) - i - 1
-        tail = f", +{left} more" if left else ""
-        if len(", ".join(shown + [name]) + tail) > room:
-            break
-        shown.append(name)
-    rest = len(sources) - len(shown)
-    named = ", ".join(shown) + (", " if shown and rest else "") + (f"+{rest} more" if rest else "")
-    return f"{head} ({named})"
-
-def _get_plugins_info() -> str:
+def _loaded_info() -> str:
+    """What this session has to work with, counted, on one row."""
     from aetheris import plugins
+    # Counted from the tool table, which is the only tool list (5.1). Scraping
+    # the system prompt for it used to report "0 tools" on any model that
+    # supports native tool calling, because the schemas travel with the request
+    # there and never reach the prompt at all.
+    parts = [f"{len(toolspec.TOOLS) + mcp_client.tool_count()} tools"]
+    skills = len(list_skills())
+    if skills:
+        parts.append(f"{skills} skill{'s' if skills != 1 else ''}")
+    servers = [s for s in mcp_client.all_servers() if s.state != "disabled"] if config.MCP_ENABLED else []
+    if servers:
+        connected = sum(s.state == "connected" for s in servers)
+        parts.append(f"{len(servers)} mcp connecting" if mcp_client.startup_running()
+                     else f"{connected}/{len(servers)} mcp")
     states = [plugins.state(p) for p in plugins.discover()]
-    if not states:
-        return ""
-    parts = [f"{states.count(s)} {s}" for s in ("on", "off", "untrusted", "problem")
-             if states.count(s)]
-    return f"{', '.join(parts)} · /plugin lists them"
-
-
-def _get_mcp_info() -> str:
-    if not config.MCP_ENABLED:
-        return "disabled"
-    return mcp_client.status_summary()
+    if "on" in states:
+        parts.append(f"{states.count('on')} plugin{'s' if states.count('on') != 1 else ''}")
+    # Off is a choice; these two are waiting for one.
+    parts += [f"{states.count(s)} plugin {s}" for s in ("untrusted", "problem") if s in states]
+    return " · ".join(parts)
 
 # "AETHERIS" fits on one line in this face, at 64 columns. On a terminal too
 # narrow even for that, a two-row face carries the same name in the same solid
@@ -115,32 +98,44 @@ _LOGO_NARROW = """\
 # shows the narrow face on a terminal with room to spare for the wide one.
 _LOGO_WIDTH = max(len(row) for row in _LOGO_WIDE.splitlines())
 
-# What `_welcome` prints besides the logo: the eleven fact lines, the hint, the
-# rule under it, one blank line, and the prompt the person then types at - and
-# one more fact line for someone with plugins (`_welcome_chrome`).
-_WELCOME_CHROME = 15
+# What the welcome and the prompt under it take besides the logo and the facts:
+# the hint, one blank line, and the prompt - its line, a rule on either side of
+# it, and the mode.
+_WELCOME_CHROME = 6
 
 
-def _welcome_chrome() -> int:
-    return _WELCOME_CHROME + (1 if _get_plugins_info() else 0)
+def _facts() -> list:
+    """The welcome's rows, as (label, value). `rules` and `memory` only for
+    someone who has any."""
+    rules, memories = _get_rules_info(), len(load_memory())
+    room = max(1, config.tw() - len("  workspace  "))
+    facts = [("model", providers.status_line()),        # whole: it says what is wrong with it
+             ("workspace", config.clip_cells(f"{os.getcwd()} · {_get_git_info()}", room)),
+             ("loaded", config.clip_cells(_loaded_info(), room))]
+    if rules != "none":
+        facts.append(("rules", rules))
+    if memories:
+        facts.append(("memory", f"{memories} item{'s' if memories != 1 else ''}"))
+    return facts
 
 
 def _tip_rows() -> int:
     """The prompt_toolkit tip: one more row, when there is one to print."""
     return 0 if config.PROMPT_TOOLKIT_AVAILABLE else 1
 
-def _logo() -> str:
-    """The face, sized to the terminal it is about to be printed into.
+def _logo(facts: int) -> str:
+    """The face, sized to the terminal it is about to be printed into, over
+    `facts` rows of them.
 
     Both directions matter and only one of them used to. The wide face is
-    six rows and the rest of the welcome is fifteen more; on a terminal
-    shorter than that the whole banner scrolled off before the person could
+    six rows and the rest of the welcome comes under it; on a terminal
+    shorter than both the whole banner scrolled off before the person could
     read it - the art went first, being at the top, so the one thing they
     were meant to see was the one thing they never did.
     """
     rows = len(_LOGO_WIDE.splitlines()) + 2        # a blank line above and below
     fits = (config.tw() >= _LOGO_WIDTH + 2
-            and th() >= rows + _welcome_chrome() + _tip_rows())
+            and th() >= rows + facts + _WELCOME_CHROME + _tip_rows())
     return f"{S.ACCENT}{S.BOLD}\n{_LOGO_WIDE if fits else _LOGO_NARROW}\n{S.R}"
 
 
@@ -155,37 +150,13 @@ def file_problems() -> list:
 
 
 def _welcome():
-    memory_count = len(load_memory())
-    session_count = len(list_sessions())
-    
-    workspace = os.getcwd()
-    git_info = _get_git_info()
-    rules_info = _get_rules_info()
-    python_info = _get_python_info()
-    # Counted from the tool table, which is the only tool list (5.1). Scraping
-    # the system prompt for it used to report "0 tools" on any model that
-    # supports native tool calling, because the schemas travel with the request
-    # there and never reach the prompt at all.
-    tools_count = len(toolspec.TOOLS) + mcp_client.tool_count()
-
-    print(_logo())
-    print(f"  {S.GRAY}model{S.R}      {S.WHITE}{providers.status_line()}{S.R}")
-    print(f"  {S.GRAY}os{S.R}         {S.WHITE}{config.CURRENT_OS}{S.R}")
-    print(f"  {S.GRAY}python{S.R}     {S.WHITE}{python_info}{S.R}")
-    print(f"  {S.GRAY}workspace{S.R}  {S.WHITE}{workspace}{S.R}")
-    print(f"  {S.GRAY}git{S.R}        {S.WHITE}{git_info}{S.R}")
-    print(f"  {S.GRAY}rules{S.R}      {S.WHITE}{rules_info}{S.R}")
-    print(f"  {S.GRAY}tools{S.R}      {S.WHITE}{tools_count} active{S.R}")
-    print(f"  {S.GRAY}skills{S.R}     {S.WHITE}{_get_skills_info()}{S.R}")
-    print(f"  {S.GRAY}mcp{S.R}        {S.WHITE}{_get_mcp_info()}{S.R}")
-    plugins_info = _get_plugins_info()
-    if plugins_info:            # a row only for someone who has one: /help names /plugin
-        print(f"  {S.GRAY}plugins{S.R}    {S.WHITE}{plugins_info}{S.R}")
-    print(f"  {S.GRAY}memory{S.R}     {S.WHITE}{memory_count} item{'s' if memory_count != 1 else ''}{S.R}")
-    print(f"  {S.GRAY}sessions{S.R}   {S.WHITE}{session_count} saved{S.R}")
-    print(f"  {S.GRAY}Type {S.ACCENT}/help{S.GRAY} for commands · {S.ACCENT}/exit{S.GRAY} to quit{S.R}")
+    facts = _facts()
+    print(_logo(len(facts)))
+    for label, value in facts:
+        print(f"  {S.GRAY}{label:<11}{S.R}{S.WHITE}{value}{S.R}")
+    print(f"  {S.ACCENT}/help{S.GRAY} for commands · {S.ACCENT}/exit{S.GRAY} to quit{S.R}")
     narrow = len(_LOGO_NARROW.splitlines()) + 2
-    if _tip_rows() and th() >= narrow + _welcome_chrome() + _tip_rows():
+    if _tip_rows() and th() >= narrow + len(facts) + _WELCOME_CHROME + _tip_rows():
         # Only where it fits: on a terminal with no row to spare, the tip
         # pushed the logo off the top - the one thing meant to be seen.
         print(f"  {S.WARN}⚠ Tip: pip install prompt_toolkit for history & autocompletion.{S.R}")
@@ -193,10 +164,51 @@ def _welcome():
         # Always shown, room or not: a setting silently at its default - the
         # sandbox off, say - is worth a row of the banner.
         print(f"  {S.WARN}⚠ {problem}{S.R}")
-    print(f"  {_hr()}")
-    # Exactly one blank line under it, and nothing else: every row spent here is
-    # a row of the banner that scrolls off the top before it is read.
+    # Exactly one blank line, and no rule: the prompt brings its own, and every
+    # row spent here is a row of the banner that scrolls off the top before it
+    # is read.
     print()
+
+
+def _hook_rows(text: str) -> list:
+    """What a hook said, as rows to draw in a gutter: its own colours and
+    cursor movements dropped, no wider than the terminal."""
+    # U+2600-26FF (a cloud, a warning sign) are drawn two cells wide by some
+    # terminals and counted as one: a second space keeps the next letter clear.
+    text = re.sub(r"([\u2600-\u26ff]\ufe0f?) (?! )", r"\1  ", config._ESCAPE.sub("", text))
+    rows = []
+    for line in text.splitlines():
+        rows += config.wrap_cells(config._CONTROL.sub(" ", line.expandtabs(4)).rstrip(),
+                                  max(20, config.tw() - 6), by_word=True) or [""]
+    return rows
+
+
+def show_hook_failure(message: str) -> None:
+    for index, row in enumerate(_hook_rows(message)):
+        print(f"  {S.WARN}{'   ' if index else '⚠  '}{row}{S.R}" if row else "")
+
+
+def show_hook_note(who: str, text: str, full: bool = False) -> None:
+    """A hook's `systemMessage`: one row, and Ctrl+O has the rest of it."""
+    from aetheris import screen
+    who = config.clip_cells(who, 40)
+    rows = _hook_rows(text)
+    if full:
+        print(f"  {S.GRAY}◆ {who}{S.R}")
+        for row in rows:
+            print(f"    {S.GRAY}{row}{S.R}" if row else "")
+        return
+    lines = [line for line in config._ESCAPE.sub("", text).splitlines() if line.strip()]
+    room = max(1, config.tw() - len("  ◆   ") - sum(map(config.cell_width, who)) - 1)
+    first = rows[0] if rows else ""
+    if len(rows) == 1 and sum(map(config.cell_width, first)) <= room:
+        print(f"  {S.GRAY}◆ {who}  {first}{S.R}")
+        return
+    more = f"… +{len(lines) - 1} line{'s' if len(lines) != 2 else ''} (Ctrl+O)" if len(lines) > 1 else "… (Ctrl+O)"
+    first = config.clip_cells(first, max(1, room - len(more) - 1)).rstrip("…").rstrip()
+    mark = screen.written()
+    print(f"  {S.GRAY}◆ {who}  {first} {S.MUTED}{more}{S.R}")
+    screen.tag(mark, ("note", (who, text)))
 
 
 # Every slash command, written down once.

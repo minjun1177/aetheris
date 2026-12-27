@@ -423,18 +423,28 @@ def welcome_rows(columns, lines):
 
 for columns, lines in ((100, 40), (100, 30), (100, 24), (100, 20), (50, 24)):
     rows, text = welcome_rows(columns, lines)
-    # +1 for the prompt the person then types at. The art is at the top, so
-    # anything that does not fit takes the art with it.
-    check(f"{columns}x{lines}: {rows} rows + the prompt", rows + 1 <= lines,
-          f"needs {rows + 1}")
+    # +4 for the prompt the person then types at: the line, a rule on either
+    # side and the mode line. The art is at the top, so anything that does not
+    # fit takes the art with it.
+    check(f"{columns}x{lines}: {rows} rows + the prompt", rows + 4 <= lines,
+          f"needs {rows + 4}")
 
 rows, text = welcome_rows(100, 40)
 check("the wide face is used when there is room for it", "███" in text)
-rows, text = welcome_rows(100, 20)
+rows, text = welcome_rows(100, 16)
 check("and the short one when there is not", "███" not in text and "▄▀█" in text and "╔" not in text)
-check("with exactly one blank line under the rule",
-      text.rstrip("\n").endswith("─") and text.endswith("\n\n"),
-      repr(text[-30:]))
+check("with exactly one blank line under the last row, and no rule: the prompt has its own",
+      text.endswith("to quit\n\n") and "─" not in text, repr(text[-30:]))
+labels = [line.split()[0] for line in text.splitlines() if line.startswith("  ") and "/help" not in line
+          and not set(line) & set("▄▀█╚")]
+check("the facts are three rows", labels == ["model", "workspace", "loaded"], str(labels))
+real_memory, tui.load_memory = tui.load_memory, lambda: ["a", "b"]
+real_rules, tui._get_rules_info = tui._get_rules_info, lambda: "CONVENTIONS.md (active)"
+for lines in (24, 20, 18):
+    rows, text = welcome_rows(100, lines)
+    check(f"memory and rules get a row when there are any, and it still fits {lines}",
+          "2 items" in text and "CONVENTIONS.md" in text and rows + 4 <= lines, f"{rows}")
+tui.load_memory, tui._get_rules_info = real_memory, real_rules
 
 shutil.rmtree(HOME, ignore_errors=True)
 

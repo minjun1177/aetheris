@@ -311,9 +311,16 @@ def show(full: bool | None = None) -> None:
 def full_rows(ref: tuple) -> "list | None":
     """Entry `ref` drawn whole, as screen rows that still name it; None when
     it is no longer on record. A `!command`'s `$ command` line is left out: on
-    screen it sits above the rows being replaced, not among them."""
-    from aetheris import screen
+    screen it sits above the rows being replaced, not among them.
+
+    A hook's note is no part of a turn: its ref is ("note", (who, text))."""
+    from aetheris import screen, tui
     turn, at = ref
+    if turn == "note":
+        rows = screen.rows_of(lambda: tui.show_hook_note(*at, full=True))
+        for row in rows:
+            row.ref = ref
+        return rows
     index = turn - _dropped
     if not 0 <= index < len(_turns) or not 0 <= at < len(_turns[index]["entries"]):
         return None

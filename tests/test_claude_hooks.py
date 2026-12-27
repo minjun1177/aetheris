@@ -385,6 +385,31 @@ _, cleared = quiet(lambda: asyncio.run(app._cmd_clear(type("Chat", (), {})(), "/
 check("/clear shows what SessionStart said after wiping the screen, not before",
       "HELLO clear" in cleared.rpartition("\033[2J")[2], repr(cleared[-300:]))
 
+install("SessionStart", script("shown", "print(json.dumps({'systemMessage': 'one'}))"))
+said = hooks.run_event("SessionStart", {"source": "startup"})
+check("a systemMessage is a note, not a failure", not said.messages
+      and [text for _, text in said.notes] == ["one"], repr((said.messages, said.notes)))
+write_json(hooks.user_config_file(), {"hooks": {"SessionStart": [{"hooks": [
+    {"type": "command", "command": sys.executable, "args": ["-c", "raise SystemExit(9)"]}]}]}})
+hooks.load(force=True)
+said = hooks.run_event("SessionStart", {"source": "startup"})
+check("a failure says which file the hook is in",
+      len(said.messages) == 1 and os.path.basename(hooks.user_config_file()) in said.messages[0]
+      and "exited 9" in said.messages[0], repr(said.messages))
+os.remove(hooks.user_config_file())
+hooks.load(force=True)
+said = hooks.Outcome()
+hooks._read(hooks.Hook("Stop", "*", "python3", "/x/hooks.json", True, args=["start.py"]),
+            "Stop", "", 1, "", "no", said)
+check("and what it was run with", said.messages == ["Stop hook python3 start.py (/x/hooks.json) exited 1: no"],
+      repr(said.messages))
+from aetheris import plugins  # noqa: E402
+owner = type("P", (), {"root": "/p/mem", "name": "claude-mem"})()
+real_discover, plugins.discover = plugins.discover, lambda: [owner]
+check("a plugin's hook goes by the plugin's name", hooks._origin(
+    hooks.Hook("Stop", "*", "x", "/p/mem/hooks/hooks.json", True, plugin_root="/p/mem")) == "claude-mem")
+plugins.discover = real_discover
+
 print("\n--- PreCompact and SessionEnd get their field ---")
 install("PreCompact", script("pc", f"open({seen!r}, 'w').write(d['trigger'])"))
 hooks.run_event("PreCompact", {"trigger": "manual"})

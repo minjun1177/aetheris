@@ -356,7 +356,8 @@ class Outcome:
         self.updated: dict | None = None
         self.context = ""
         self.stop = False
-        self.messages: list = []
+        self.messages: list = []        # what went wrong with a hook
+        self.notes: list = []           # (whose hook, its systemMessage)
 
 
 def take_halt() -> str:
@@ -613,7 +614,8 @@ def _json_object(text: str):
 
 def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
           result: Outcome) -> None:
-    label = hook.command if len(hook.command) < 60 else hook.command[:57] + "..."
+    label = _shown_argv([hook.command, *hook.args]) if hook.args else hook.command
+    label = label if len(label) < 60 else label[:57] + "..."
     if hook.background:
         return
     if status == 2 and event in _BLOCKING:
@@ -622,7 +624,7 @@ def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
         return
     if status != 0:
         shown = _trim(err) or _trim(out)
-        result.messages.append(f"{event} hook {label} exited {status}"
+        result.messages.append(f"{event} hook {label} ({_origin(hook)}) exited {status}"
                                + (f": {shown}" if shown else ""))
         return
     data = _json_object(out)
@@ -634,7 +636,7 @@ def _read(hook: Hook, event: str, tool: str, status: int, out: str, err: str,
         result.stop = True
         result.reason = result.reason or str(data.get("stopReason") or "a hook ended the turn")
     if isinstance(data.get("systemMessage"), str) and data["systemMessage"].strip():
-        result.messages.append(data["systemMessage"].strip())
+        result.notes.append((_origin(hook), data["systemMessage"].strip()))
     specific = data.get("hookSpecificOutput")
     specific = specific if isinstance(specific, dict) else {}
     decision = data.get("decision")
@@ -680,6 +682,7 @@ def _each(event: str, tool: str, body: dict, inputs: list, chosen: list, result:
             if said.block or said.stop:
                 break
         result.messages += [each for each in said.messages if each not in result.messages]
+        result.notes += [each for each in said.notes if each not in result.notes]
         result.context = "\n".join(part for part in (result.context, said.context) if part)
         allowed.append(said.permission)
         if said.updated and said.updated != claudecompat.input_from_hook(tool, one) and not said.stop:
@@ -734,11 +737,23 @@ def run_event(event: str, payload: dict, tool: str = "", arguments: dict | None 
     return result
 
 
+def _origin(hook: Hook) -> str:
+    """Whose hook it is: its plugin's name, or the file it is written in."""
+    if hook.plugin_root:
+        from aetheris import plugins
+        return next((plugin.name for plugin in plugins.discover()
+                     if plugin.root == hook.plugin_root), os.path.basename(hook.plugin_root))
+    home = os.path.expanduser("~") + os.sep
+    return "~" + os.sep + hook.source[len(home):] if hook.source.startswith(home) else hook.source
+
+
 def say(result: Outcome) -> None:
     """Show the person what hooks said to them."""
-    S = config.S
+    from aetheris import tui
     for message in result.messages:
-        print(f"  {S.WARN}⚠ {message}{S.R}")
+        tui.show_hook_failure(message)
+    for who, text in result.notes:
+        tui.show_hook_note(who, text)
 
 
 def session_start(source: str) -> Outcome:

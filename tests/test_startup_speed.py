@@ -14,6 +14,7 @@ import atexit
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -582,6 +583,66 @@ try:
     with create_pipe_input() as pipe:
         session = app._prompt_session(input=pipe, output=DummyOutput())
     check("complete_in_thread is on", bool(session.complete_in_thread))
+
+    print("\n--- the prompt between its rules ---")
+    from prompt_toolkit.data_structures import Size
+    from aetheris import modes, promptkeys
+
+    class Tall(DummyOutput):
+        def get_size(self):
+            return Size(rows=20, columns=60)
+
+    def drawn(typed, note=""):
+        """What the prompt shows while `typed` is in it, and once it was sent."""
+        open_rows, sent = [], []
+        with create_pipe_input() as pipe:
+            session = app._prompt_session(input=pipe, output=Tall())
+
+            def look(running):
+                shown = running.renderer.last_rendered_screen
+                if shown is None or running.is_done:
+                    return
+                rows = ["".join(shown.data_buffer[y][x].char for x in range(60)).rstrip()
+                        for y in range(shown.height)]
+                while rows and not rows[-1]:
+                    rows.pop()
+                open_rows[:] = rows
+                if session.default_buffer.text == typed:
+                    running.loop.call_later(0.2, lambda: pipe.send_text("\r"))
+
+            session.app.after_render += look
+            promptkeys._note = (note, time.monotonic() + 30)
+            pipe.send_text(typed)
+
+            def message():
+                text = app._open_prompt()
+                if session.app.is_done:
+                    sent.append(text)
+                return text
+
+            async def ask():
+                return await session.prompt_async(lambda: config.ANSI(message()))
+            real_width, config.tw = config.tw, lambda: 60
+            try:
+                asyncio.run(ask())
+            finally:
+                config.tw = real_width
+                promptkeys._note, promptkeys._note_timer = ("", 0.0), None
+        return open_rows, sent
+
+    rows, sent = drawn("hello")
+    check("the line that stays behind once it is sent has no rule",
+          bool(sent) and all("─" not in text and "❯" in text for text in sent), str(sent))
+    check("a rule above, the line, a rule right under it, the mode",
+          len(rows) == 4 and rows[0] == rows[2] == "─" * 60 and rows[1] == "  ❯ hello"
+          and rows[3].strip() == re.sub(r"\x1b\[[0-9;]*m", "", modes.status_line()).strip(), str(rows))
+    rows, _ = drawn("hello", note="Press Ctrl+C again to quit")
+    check("a note is not hidden by the rule: it has the mode line's row",
+          len(rows) == 4 and rows[3] == "  Press Ctrl+C again to quit", str(rows))
+    rows, _ = drawn("!ls")
+    check("a shell line keeps its heading, under the rule",
+          len(rows) == 5 and rows[0] == "─" * 60 and "Shell" in rows[1] and rows[2] == "  ❯ !ls", str(rows))
+    check("the mode line has no glyph a terminal draws two cells wide", "\u23f8" not in modes.status_line())
 finally:
     mcp_client.shutdown()
     os.chdir(cwd)

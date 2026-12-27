@@ -171,10 +171,10 @@ beside Aetheris's), `tool_response`, `prompt`, `source`, `reason`, `trigger`,
 | :--- | :--- |
 | 0 | success; stdout is read as JSON when it is JSON, and is context for `UserPromptSubmit` and `SessionStart` otherwise |
 | 2 | block; stderr is the reason the model is given |
-| other | not a block; shown to you |
+| other | not a block; shown to you, with whose hook it is |
 
 JSON honoured: `continue: false` with `stopReason` (end the turn), `systemMessage`
-(shown to you), `decision: "block"` with `reason`, and under `hookSpecificOutput`
+(shown to you on one row; Ctrl+O opens a longer one), `decision: "block"` with `reason`, and under `hookSpecificOutput`
 `permissionDecision` (`allow`, `deny`, `ask`) with `permissionDecisionReason`,
 `updatedInput` (the call's arguments are changed; the permission rules are read
 again, so a rewrite cannot get round a deny rule) and `additionalContext` (added

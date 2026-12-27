@@ -498,6 +498,52 @@ check("a loaded session's !command output opens too",
 screen.ledger.rows.clear()
 transcript.reset()
 
+print("\n--- what a hook said ---")
+from aetheris import hooks  # noqa: E402
+
+
+def hook_said(*notes, messages=()):
+    said = hooks.Outcome()
+    said.notes += notes
+    said.messages += messages
+    screen.ledger.rows.clear()
+    recorded(hooks.say, said)
+    return [r.plain.rstrip() for r in screen.snapshot()]
+
+
+NOTE = "\u2601 Cloud Sync: off\n\n\x1b[36mDec 18, 2026\x1b[0m\n  #2616 login \x1b]0;t\x07required"
+rows = hook_said(("claude-mem", NOTE))
+check("a long note is one row that says how much more there is", len(rows) == 1
+      and rows[0].startswith("  \u25c6 claude-mem  \u2601  Cloud Sync: off")
+      and rows[0].endswith("\u2026 +2 lines (Ctrl+O)"), str(rows))
+opened = transcript.expand(screen.snapshot()) or []
+plain = [r.plain.rstrip() for r in opened]
+check("Ctrl+O has the whole of it", any("Dec 18, 2026" in r for r in plain)
+      and any("#2616 login" in r for r in plain), str(plain))
+check("and no row of it starts at the left edge", all(not r or r.startswith("  ") for r in plain), str(plain))
+check("its own escapes do not reach the terminal",
+      not any("\x1b[36m" in r.raw or "\x1b]" in r.raw or "\x07" in r.raw for r in opened))
+check("it is no turn of the conversation", transcript.turns() == [])
+real_restore, screen.restore = screen.restore, lambda rows, out: put.append(rows)
+put = []
+_, said = printed(app._toggle_transcript)
+_, again = printed(app._toggle_transcript)
+screen.restore = real_restore
+check("Ctrl+O opens it before there is any turn, and folds it again",
+      "nothing to show" not in said + again and len(put) == 2 and len(put[0]) > len(put[1]) == 1
+      and not transcript.expanded, repr((said, again, [len(p) for p in put])))
+rows = hook_said(("claude-mem", "all good"))
+check("a short note is shown whole, with nothing to open",
+      rows == ["  \u25c6 claude-mem  all good"] and transcript.expand(screen.snapshot()) is None, str(rows))
+rows = hook_said(("claude-mem", "\ud55c" * 300))
+check("one long line is cut to the terminal", len(rows) == 1 and rows[0].endswith("\u2026 (Ctrl+O)"), str(rows))
+rows = hook_said(messages=["Stop hook x exited 1: one\n\ntwo"])
+check("a failure keeps its warning and every row is indented",
+      rows[0].startswith("  \u26a0  Stop hook x") and all(not r or r.startswith("  ") for r in rows)
+      and rows[-1].strip() == "two", str(rows))
+screen.ledger.rows.clear()
+transcript.reset()
+
 print()
 if failures:
     print(f"{len(failures)} FAILURE(S): {failures}")

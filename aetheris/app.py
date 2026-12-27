@@ -2168,10 +2168,14 @@ def _report_agents(agent_id: str) -> None:
 
 
 def _toolbar() -> str:
-    """Under the prompt: the person's status line, if any, over the mode line."""
+    """Under the prompt: the person's status line, if any, over the mode line.
+
+    A note about the key just pressed has the mode line's row while it lasts:
+    beside the mode, a narrow terminal would cut it off."""
     line = statusline.current()
-    status = modes.status_line()
-    if transcript.expanded:
+    note = promptkeys.note()
+    status = f"  {note}" if note else modes.status_line()
+    if transcript.expanded and not note:
         status += f"  {S.GRAY}◆ expanded · Ctrl+O collapses{S.R}"
     return f"  {line}\n{status}" if line else status
 
@@ -2222,11 +2226,11 @@ def _prompt_session(input=None, output=None):
         # Vi keys when `/set VIM_MODE on`; `_apply_vim_mode` keeps it current.
         vi_mode=bool(config.VIM_MODE),
         mouse_support=config.Condition(lambda: config.MOUSE_SELECT),
-        rprompt=lambda: config.ANSI(promptkeys.note()),
-        # The mode Shift+Tab moves through, under the line being typed.
+        # The rule under the line being typed (`_open_prompt` has the one over
+        # it), then the mode Shift+Tab moves through.
         # Erased when the prompt closes, so it never joins the scrollback;
         # `noreverse` because a toolbar is drawn in reverse video otherwise.
-        bottom_toolbar=lambda: config.ANSI(_toolbar()),
+        bottom_toolbar=lambda: config.ANSI(f"{config._hr(width=config.tw())}\n{_toolbar()}"),
         style=config.Style.from_dict({"bottom-toolbar": "noreverse"}),
         # What colours the line itself once it starts with `!`. The banner
         # above comes from `_prompt_message`; between them, a command for
@@ -2240,6 +2244,9 @@ def _prompt_session(input=None, output=None):
         # `config._wants_the_menu`.
         complete_while_typing=config.COMPLETE_WHILE_TYPING,
     )
+    # Or the line takes every row left on the screen, and the rule under it is
+    # drawn at the bottom of the terminal.
+    session_pt.layout.current_window.dont_extend_height = config.Condition(lambda: True)
     # Deleting the `/` has to take the menu - and the rows held for it -
     # away again. prompt_toolkit keeps a completion state until something
     # cancels it, and the height it reserves is `while_typing OR a state is
@@ -2646,6 +2653,14 @@ def _prompt_message(shell=None) -> str:
     return f"  {S.USER_CLR}{S.BOLD}❯{S.R} "
 
 
+def _open_prompt() -> str:
+    """The prompt while it is typed at: under a rule, which goes once the line
+    is sent - what stays on screen is `_prompt_message` alone."""
+    from prompt_toolkit.application import get_app
+    rule = "" if get_app().is_done else f"{config._hr(width=config.tw())}\n"
+    return rule + _prompt_message()
+
+
 async def _remote_line() -> str:
     """A line typed on the remote, as soon as there is one."""
     while True:
@@ -2913,7 +2928,7 @@ def _toggle_transcript() -> None:
     screen but never the same, which is worse than plainly different.
     """
     global _before_expanding
-    if not transcript.turns():
+    if not transcript.turns() and transcript.expand(screen.snapshot()) is None:
         transcript.show()
         return
     mirrored, sys.stdout = sys.stdout, remote.unmirrored_stdout()
@@ -3028,7 +3043,7 @@ def _interrupted(caught=None) -> bool:
 
 
 def _say_how_to_leave() -> None:
-    """Say how to leave beside the prompt, not on a line of the conversation.
+    """Say how to leave under the prompt, not on a line of the conversation.
 
     The prompt's own right-hand side is where a drag already says what it
     copied, and this belongs in the same place: printed, the notice pushed the
@@ -3468,7 +3483,7 @@ async def _read_line(session_pt) -> str:
     ANSI = config.ANSI
     # A callable, so prompt_toolkit asks again on every keystroke and the
     # banner appears with the `!` rather than on the next line.
-    message = lambda: ANSI(_prompt_message())          # noqa: E731
+    message = lambda: ANSI(_open_prompt())          # noqa: E731
     watcher = asyncio.ensure_future(_watch_channel(session_pt))
     tasks_watcher = asyncio.ensure_future(_watch_tasks(session_pt))
     startup_watcher = asyncio.ensure_future(_watch_startup())

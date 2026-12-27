@@ -26,7 +26,7 @@ PASTE_LINES = 2
 PASTE_CHARS = 400
 
 FLASH = 0.35                  # seconds a selection stays lit after it is copied
-NOTE_SECONDS = 2.5            # ... and its "copied" stays beside the prompt
+NOTE_SECONDS = 2.5            # ... and its "copied" stays under the prompt
 
 _pastes: dict = {}            # placeholder -> what was pasted, for this run
 
@@ -98,7 +98,7 @@ def expand_pastes(line: str) -> str:
 _SGR_MOUSE = re.compile(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 
 _drag = None                  # the selection being dragged out, if one is
-_note = ("", 0.0)             # what to say beside the prompt, and until when
+_note = ("", 0.0)             # what to say under the prompt, and until when
 _note_timer = None            # the redraw that will take an expired note away
 
 
@@ -206,7 +206,7 @@ def _last_known(app):
 
 
 def note() -> str:
-    """What was just copied, for a moment, on the right of the prompt."""
+    """What was just copied, for a moment, under the prompt (`app._toolbar`)."""
     text, until = _note
     try:
         from prompt_toolkit.application import get_app
@@ -220,11 +220,11 @@ def note() -> str:
 
 
 def say(text: str, seconds: float) -> None:
-    """Say something beside the prompt, for `seconds`, on the prompt's own row.
+    """Say something under the prompt, for `seconds`, where the mode is shown.
 
     Set while the prompt is open it shows on the next draw; set while it is
-    closed, it is there on the row being typed at when the prompt opens again -
-    the same place a drag says what it copied.
+    closed, it is there when the prompt opens again - the same place a drag
+    says what it copied.
     That is where a notice about the key that was just pressed belongs: printed
     above, it pushes the conversation up a line every time it is said, for
     something that is over in a second.
