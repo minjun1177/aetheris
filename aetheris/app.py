@@ -4034,13 +4034,11 @@ def _remote_command(rest: str) -> None:
         try:
             remote.start("lan" if wide else "")
         except Exception as e:
-            config.REMOTE_ENABLED = False
+            if moving:
+                config.REMOTE_ENABLED = False
             print(f"  {S.ERR}✗ The remote could not be opened{' to the network, and is closed now' if moving else ''}"
                   f": {e}{S.R}\n")
             return
-        if moving:
-            print(f"  {S.INFO}◆ The remote moved, so its link changed. The old "
-                  f"one no longer opens anything.{S.R}")
     elif verb == "off":
         remote.stop()
 
@@ -4056,6 +4054,9 @@ def _remote_command(rest: str) -> None:
     if chosen is not None:
         config.REMOTE_ENABLED = remote.running()
     if verb == "on" and remote.running():
+        if moving:
+            print(f"  {S.INFO}◆ The remote moved, so its link changed. The old "
+                  f"one no longer opens anything.{S.R}")
         for line in _remote_lines():
             print(f"  {S.MUTED}{line}{S.R}")
         print()

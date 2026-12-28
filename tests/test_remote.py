@@ -734,6 +734,8 @@ check("it is opened to the network, as was asked", near["scope"] == "local"
 check("behind a new link, and it says the old one is dead",
       remote.token() != old and "The old one no longer opens anything" in said
       and "open to every machine" in said, said)
+check("the state first, then what changed, as /set says it",
+      said.find("Remote control is ON") < said.find("The remote moved") < said.find("bound to"), said)
 token = remote.token()
 said = typed("on lan")
 check("asked again it stays where it is, link and all",
@@ -749,9 +751,14 @@ def refused(scope=""):
 
 remote.start = refused
 said = typed("on lan")
-remote.start = real_start
 check("one that cannot be moved says that it is closed now",
       not remote.running() and not config.REMOTE_ENABLED and "is closed" in said and "no port" in said, said)
+config.REMOTE_ENABLED = True
+said = typed("on")
+check("one that could not be opened to begin with leaves the setting as it was",
+      config.REMOTE_ENABLED and "is closed" not in said, said)
+config.REMOTE_ENABLED = False
+remote.start = real_start
 
 for host in ("0.0.0.0", ""):
     config.REMOTE_HOST = host
