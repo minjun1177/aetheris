@@ -32,7 +32,7 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
-## 1.6.0 - 2026-12-28
+## 1.6.0 - 2026-12-29
 
 - **An updated plugin is told from a new one.** It is still asked about, since
   its code is another, but as `plugin claude-mem 17.20.7 → 17.20.9`, with whether
