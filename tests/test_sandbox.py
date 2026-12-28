@@ -226,10 +226,18 @@ check("a finished process closes its handle, keeps the job", closed == [11], str
 done._release(job=True)
 done._release(job=True)
 check("killed: the job is closed too, each handle once", closed == [11, 22], str(closed))
-winsandbox._held.update({os.path.normcase(os.path.abspath(p)): p for p in ("one/.git", "one/lib/.git", "one-more/.git")})
+held_in = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-held-"))
+os.makedirs(os.path.join(held_in, "one"))
+other_name = os.path.join(held_in, "one")
+if os.name != "nt":                 # there it is a short name, `RUNNER~1`, that the CI machine's home has
+    other_name = os.path.join(held_in, "link")
+    os.symlink("one", other_name)
+winsandbox._held.update({os.path.normcase(os.path.join(held_in, *p.split("/"))): p
+                         for p in ("one/.git", "one/lib/.git", "one-more/.git")})
 closed.clear()
-winsandbox.let_go("one")
-check("what is held in one folder is let go of alone", sorted(closed) == ["one/.git", "one/lib/.git"], str(closed))
+winsandbox.let_go(other_name)
+check("what is held in one folder is let go of alone, by any name of it",
+      sorted(closed) == ["one/.git", "one/lib/.git"], str(closed))
 winsandbox.let_go()
 check("and the rest with everything", closed[2:] == ["one-more/.git"] and not winsandbox._held, str(closed))
 winsandbox._close = real_close
@@ -1168,7 +1176,8 @@ else:
                       timeout=60, cwd=tree.path)
     said = worktree.finish(tree)
     check("a sub-agent's worktree is gone after a command ran in it", "ran" in ran.stdout
-          and not os.path.exists(tree.path), f"{ran.stderr} {said}")
+          and not os.path.exists(tree.path),
+          f"{ran} {said} {os.listdir(tree.path) if os.path.exists(tree.path) else 'gone'} {list(winsandbox._held)}")
     result = tries("os.rename('.git', '.gitx')")
     check("and the project's own .git is still kept", in_place(), result)
     if WINDOWS:
