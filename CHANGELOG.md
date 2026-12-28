@@ -34,6 +34,12 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Windows: agents in one project no longer lose a message now and then.**
+  When two of them wrote at the same moment, "access denied" for a lock that was
+  just being let go was taken for a directory that cannot be written, and the
+  board was written without it. It is waited for now, as is a board that another
+  agent is reading. A message that could not be written is no longer reported as
+  delivered.
 - **Windows: a sandboxed command could get out through `.git`.** Nothing in it
   could be written, but the folder could be renamed and another put in its
   place, and the next git you typed ran the programs that one named. Aetheris'

@@ -93,6 +93,11 @@ NEEDS_PATH = ("claim", "release", "question", "warn")
 
 _LOCK_WAIT = 5.0            # seconds to wait for another agent's write
 _LOCK_STALE = 15.0          # ...after which its holder is presumed dead
+_WINDOWS = os.name == "nt"
+# Windows says "access denied" for a file that is only busy - a lock just being
+# deleted, a board another agent is reading - as it does for one that may not be
+# written. Denied for this long, it is taken for the second.
+_BUSY_WAIT = 1.0
 _BEAT_EVERY = 15.0          # seconds between heartbeats; a write, so not every prompt
 
 # Set once this process has registered. Empty means "not on the board", which
@@ -184,13 +189,19 @@ def _acquire() -> int | None:
     except OSError:
         return None
     give_up = time.time() + _LOCK_WAIT
+    denied = None                    # since when, on Windows
     while True:
         try:
             return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
-            pass
-        except OSError:
-            return None              # a directory we cannot write: go ahead regardless
+            denied = None
+        except OSError as error:
+            denied = denied or time.time()
+            if not (_WINDOWS and isinstance(error, PermissionError)
+                    and time.time() - denied < _BUSY_WAIT and time.time() < give_up):
+                return None          # a directory we cannot write: go ahead regardless
+            time.sleep(0.02)
+            continue
         try:
             abandoned = time.time() - os.path.getmtime(path) > _LOCK_STALE
         except OSError:
@@ -251,6 +262,20 @@ def read_board() -> dict:
     return board
 
 
+def _write_board(board: dict) -> None:
+    """Put the board in its place, waiting for whoever is reading it on Windows,
+    where a file that is open cannot be replaced."""
+    give_up = time.time() + _BUSY_WAIT
+    while True:
+        try:
+            atomic.write_json(board_path(), board)
+            return
+        except PermissionError:
+            if not _WINDOWS or time.time() > give_up:
+                raise
+            time.sleep(0.02)
+
+
 def _update(mutate):
     """Locked read-modify-write. `mutate(board)` returns what the caller wants."""
     handle = _acquire()
@@ -258,7 +283,7 @@ def _update(mutate):
         board = read_board()
         result = mutate(board)
         _prune(board)
-        atomic.write_json(board_path(), board)
+        _write_board(board)
         return result
     except OSError:
         return None
@@ -492,7 +517,8 @@ def send(text: str, to: str = "", kind: str = "") -> tuple:
     if not to and not others:
         return False, "no other agent is working in this workspace right now"
 
-    _update(lambda board: _post(board, _id, to, text, kind))
+    if _update(lambda board: (_post(board, _id, to, text, kind), True)) is None:
+        return False, "the board could not be written, so nobody was told"
     return True, (f"delivered to {to}" if to
                   else f"broadcast to {len(others)} other agent(s)")
 

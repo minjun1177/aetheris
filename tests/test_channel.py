@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1126,6 +1127,11 @@ script = (
 runners = [subprocess.Popen((sys.executable, "-c", script, str(n)),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
            for n in range(WRITERS)]
+# Read meanwhile, as an agent at its prompt does: Windows will not put a file in
+# the place of one that somebody has open.
+until = time.time() + 60
+while any(runner.poll() is None for runner in runners) and time.time() < until:
+    channel.read_board()
 for runner in runners:
     runner.wait(timeout=60)
 sent = [m for m in board()["messages"] if m["text"].startswith("message from ")]
@@ -1141,6 +1147,73 @@ check("the board is still valid JSON", isinstance(
     json.load(open(channel.board_path(), encoding="utf-8")), dict))
 check("and no lock was left behind",
       not os.path.exists(channel.board_path() + ".lock"))
+
+print("\n--- Windows says 'access denied' for what is only busy ---")
+real_open, real_write, real_windows = os.open, channel.atomic.write_json, channel._WINDOWS
+
+
+def denied(times, only=".lock"):
+    """`os.open` as Windows answers for a lock that is just being deleted."""
+    left = [times]
+
+    def opened(path, *rest, **named):
+        if str(path).endswith(only) and left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "Access is denied")
+        return real_open(path, *rest, **named)
+    return opened
+
+
+channel._WINDOWS = True
+held = channel._acquire()
+threading.Timer(0.4, lambda: channel._release(held)).start()
+os.open, began = denied(2), time.time()
+try:
+    mine = channel._acquire()
+finally:
+    os.open = real_open
+check("a lock another is letting go of is waited for, not written past",
+      mine is not None and time.time() - began > 0.3, f"{mine} after {time.time() - began:.2f}s")
+channel._release(mine)
+os.open, began = denied(10 ** 9), time.time()
+try:
+    mine = channel._acquire()
+finally:
+    os.open = real_open
+check("a directory that really cannot be written does not hold the prompt up",
+      mine is None and time.time() - began < 2, f"{mine} after {time.time() - began:.2f}s")
+refusals = [3]
+
+
+def busy(*arguments, **named):
+    if refusals[0]:
+        refusals[0] -= 1
+        raise PermissionError(13, "Access is denied")
+    return real_write(*arguments, **named)
+
+
+# Somebody to say it to: this very process under another id is alive enough.
+channel._update(lambda board: board["agents"].__setitem__("a9", dict(board["agents"][here])))
+channel.atomic.write_json = busy
+try:
+    told = channel.send("said while the board was being read")
+    refusals[0] = 10 ** 9
+    untold = channel.send("never written")
+finally:
+    channel.atomic.write_json = real_write
+check("a board somebody is reading is written a moment later",
+      told[0] and any(m["text"] == "said while the board was being read" for m in board()["messages"]), str(told))
+check("and one that could not be written is not said to be delivered",
+      not untold[0] and "could not be written" in untold[1]
+      and not any(m["text"] == "never written" for m in board()["messages"]), str(untold))
+channel._update(lambda board: board["agents"].pop("a9", None))
+channel._WINDOWS = False
+os.open, began = denied(10 ** 9), time.time()
+try:
+    mine = channel._acquire()
+finally:
+    os.open, channel._WINDOWS = real_open, real_windows
+check("elsewhere it means what it says, at once", mine is None and time.time() - began < 0.2)
 
 print("\n--- a damaged board is not a broken harness ---")
 with open(channel.board_path(), "w") as f:
