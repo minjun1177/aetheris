@@ -32,7 +32,7 @@ own, and out to a package of its own only when someone needs it there.
 
 ---
 
-## Unreleased
+## 1.6.0 - 2026-12-28
 
 - **An updated plugin is told from a new one.** It is still asked about, since
   its code is another, but as `plugin claude-mem 17.20.7 → 17.20.9`, with whether
@@ -195,6 +195,19 @@ own, and out to a package of its own only when someone needs it there.
   was numbered rows above a prompt, and its first rows scrolled off the top
   of the screen; it is now the same arrow-key list `/sessions` uses. Ctrl+C
   there says "Cancelled." once, not twice.
+- **Long lists leave the screen as it was.** One taller than half the terminal
+  opens on a screen of its own, where it scrolled the output away. The mouse
+  works in lists and in the viewer, and a long `/mcp` listing opens as a list.
+- **Shift+Tab changes the mode while the model works**, not only at the prompt.
+- **`/effort` offers what the Ollama model takes**, as Ollama lists it, and a
+  level it does not take is not sent.
+- **An MCP server that needs a login says so.** One that connects without it and
+  then refuses every call was shown as connected; it is `not signed in` now.
+- **Less waiting in a long session.** With the sidebar open every key counted the
+  whole conversation again, and the hooks of one event ran one after another;
+  they run at once now, as in Claude Code.
+- **`/update` no longer calls a finished install failed** on a Windows console
+  that is not UTF-8, and `/doctor` no longer takes a terminal for a pipe.
 - **`/clear` shows what its hooks said.** SessionStart and SessionEnd
   messages were printed and then wiped with the screen; they now appear
   under the new banner.
@@ -214,6 +227,20 @@ own, and out to a package of its own only when someone needs it there.
   the model put in front of it. A guard hook is asked about every file of a
   `multi_edit`, and about `copy_file` and `move_file` as a Write. A deny on
   `Read` covers `search_in_file`, `find_symbol` and `git_diff` too.
+- **A command that uses a secret is asked about, in auto mode too.** A call
+  with a `.env` value filled in ran like any other. You are asked now, and
+  where nobody can answer - `-p`, a background sub-agent - it is not run. The
+  answer can be kept: for a `call_api` as the host that key may go to, for a
+  command as exactly that command. `/secrets` lists what is hidden, what may go
+  where and the calls that were not run, and runs one of them later.
+  `/set SECRET_USE` can be `ask`, `blind` (it runs, the model gets the exit
+  code only) or `deny`. See [docs/permissions.md](docs/permissions.md#a-command-that-uses-a-secret).
+- **More of what is secret is hidden from the model**: a `.env` in any folder of
+  the project, values over several lines, a value printed URL-encoded or in
+  base64, the password inside a URL, and other credential files - `.npmrc`,
+  `.netrc`, `credentials.json`, private keys, also those in your home folder. An
+  auto-commit that would add a known secret is not made. None of it is complete
+  protection, and the docs say what it does not cover.
 - **Secrets stay out of the model's sight in three more places**: the output
   of the project's check, a `.env` an instructions file names, and the diff
   `/deepthink` reviews.
