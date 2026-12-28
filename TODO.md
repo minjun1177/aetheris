@@ -180,7 +180,7 @@ From the audit of 2026-12-23
 * [ ] With `SANDBOX` on, `git_ops.refusal` starts one more git for each git call (1.4 ms on one machine, 47 on another). Left on purpose: a kept answer and a check without git were both tried on 2026-12-24, and each let a sandboxed command out (`tests/test_sandbox.py`, "What git says can be bent")
 * [x] A sandboxed command still running could change the repository between `git_ops.refusal` and git itself; git is tied to the one that was looked at
 * [x] A sandboxed command still running could write `.git/config` once git outside had replaced it; the whole of `.git` is read-only in there
-* [ ] Windows: nothing in `.git` can be written in the sandbox, but the folder itself may be renamed and another put in its place (not tried); the harness's git checks its file id, a moment before it runs, and your own does not
+* [x] Windows: a sandboxed command could rename `.git` and put another in its place, whose programs your own git then ran outside the sandbox (tried on 2026-12-28); it is held open, so it stays where it is
 * [x] `/remote on lan` with a door already open on loopback moves it to the network, behind a new link, and says so
 * [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 

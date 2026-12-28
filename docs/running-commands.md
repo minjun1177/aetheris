@@ -210,8 +210,10 @@ run outside the sandbox**, with your full access.
 The harness's own git (auto-commit, `git_status`, the status line) also runs
 outside it, and so does yours. Either would run what a sandboxed command put in
 `.git/config` or `.git/hooks`. So the whole `.git` of the project is read-only
-in the sandbox, and cannot be removed or renamed to put another in its place
-(Linux and macOS). `git status`, `git diff` and `git log` work there;
+in the sandbox, and cannot be removed or renamed to put another in its place.
+On Windows that is because aetheris holds it open, so **there you cannot rename
+or delete `.git` yourself either** until aetheris ends or `/set SANDBOX off`.
+`git status`, `git diff` and `git log` work there;
 **`git add`, `git commit` and the rest that change the repository do not**: the
 model has to ask for `sandbox: false`, and you are asked. Auto-commit goes on
 without a question, as the harness makes those commits. While the sandbox is on,
@@ -227,9 +229,8 @@ config, whose filter or diff driver the harness's git would run. So the first
 time a directory is made writable to the sandbox, the `.git` entries already
 in it are recorded in `~/.aetheris/sandbox-git.json`. While the sandbox is on,
 the harness's git uses no other `.git` there, in this session or a later one.
-This also covers Windows, where `.git` itself is not pinned and could be
-swapped. **If you `git init` such a directory yourself** after the sandbox has
-run there, delete `sandbox-git.json` and start aetheris again.
+**If you `git init` such a directory yourself** after the sandbox has run
+there, delete `sandbox-git.json` and start aetheris again.
 
 A repository further down -
 a submodule, a nested clone - keeps a config that a sandboxed command can write,

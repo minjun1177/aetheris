@@ -123,8 +123,59 @@ def restore_all() -> None:
     """For `/set SANDBOX off`, exit and the next start."""
     try:
         labels().restore()
+        # Last, and only once no directory is low any more: until then this is
+        # all that keeps a `.git` where it is.
+        if not os.path.exists(labels().store):
+            let_go()
     except Exception:
         pass
+
+
+# -- a .git that stays where it is ----------------------------------------------
+
+_held: dict = {}                   # normalised path -> an open handle on it
+_holding = threading.Lock()
+
+
+def hold(paths) -> None:
+    """Keep each of `paths` (a repository's `.git`) from being renamed, moved or
+    deleted for as long as this program runs. Raises OSError when one cannot be.
+
+    A label does not: Windows lets whoever may delete the children of a folder
+    rename one, whatever the child's own label says, and the project's folder is
+    the sandbox's to write. (Nor would taking that right away: the folder is low,
+    so a command could give it back to itself.) A handle that does not share
+    deletion does, against anybody and by whichever call, and so does it for the
+    folders above. What is in `.git` can be written by git outside as before.
+
+    Commands end with this program, by their job, so none is left without it.
+    """
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    with _holding:
+        for path in paths:
+            key = os.path.normcase(os.path.abspath(path))
+            if key in _held:
+                continue
+            # FILE_LIST_DIRECTORY, for sharing is not looked at when only
+            # attributes are asked for; shared to read and write, not to delete;
+            # OPEN_EXISTING; BACKUP_SEMANTICS, which a folder needs, and
+            # OPEN_REPARSE_POINT: a link itself, not what it leads to.
+            handle = kernel.CreateFileW(path, 0x1, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+            if handle in (None, wintypes.HANDLE(-1).value):
+                raise OSError(f"the Windows sandbox could not keep {path} in its place "
+                              f"(error {ctypes.get_last_error()}), so the command was not run")
+            _held[key] = handle
+
+
+def let_go() -> None:
+    with _holding:
+        while _held:
+            _close(_held.popitem()[1])
 
 
 # -- the process ----------------------------------------------------------------
@@ -246,7 +297,8 @@ def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None
           protected=(), **_ignored):
     """Start `command` at Low integrity with the three pipes the harness reads.
 
-    Labels `writable` first, then `protected` back to Medium. `stdin` /
+    Holds `protected` in its place, labels `writable`, then `protected` back to
+    Medium. `stdin` /
     `stdout` / `stderr` are `subprocess.PIPE` or `subprocess.DEVNULL`; anything
     else is treated as DEVNULL.
     """
@@ -255,6 +307,7 @@ def popen(command, writable, env, cwd=None, stdin=None, stdout=None, stderr=None
     import _winapi
     from ctypes import wintypes
 
+    hold(protected)
     labels().apply(writable)
     protect(protected)
 

@@ -277,11 +277,11 @@ def redirected(cwd: str = None) -> bool:
 # -- the .git entries that were there before the sandbox ---------------------
 #
 # A sandboxed command may write anywhere in the project, so it may `git init`
-# there - or in any subdirectory, or swap `.git` on Windows, where it is not
-# pinned - and write that repository's config. The harness's git, unconfined,
-# would then run the config's filter or diff driver. So the first time a
-# directory is made writable to the sandbox, the `.git` entries already in it
-# are recorded, by device and inode, in a file the sandbox cannot write; from
+# there, or in any subdirectory, and write that repository's config. The
+# harness's git, unconfined, would then run the config's filter or diff driver.
+# So the first time a directory is made writable to the sandbox, the `.git`
+# entries already in it are recorded, by device and inode, in a file the sandbox
+# cannot write; from
 # then on, with the sandbox on, the harness's git uses no other `.git` there.
 # Kept across sessions: a repository planted in one is still there in the next.
 

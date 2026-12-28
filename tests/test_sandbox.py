@@ -813,7 +813,7 @@ os.chdir(victim)
 config.AUTO_ALLOW, config.GIT_AUTO_COMMIT = was
 os.rename(os.path.join(kept, ".git"), os.path.join(kept, ".git-old"))
 subprocess.run(["git", "init", "-q", kept], check=True)
-check("one swapped in for it (Windows does not pin .git) is not", git_ops.redirected(kept))
+check("one swapped in for it is not", git_ops.redirected(kept))
 git_ops.expose([os.path.join(kept, "vendor")])
 check("a directory inside one already recorded is not recorded again",
       os.path.join(kept, "vendor") not in json.load(open(git_ops._ledger_file())))
@@ -1086,6 +1086,42 @@ else:
           and not os.path.exists(os.path.join(closed, ".git", "commondir")), result + made_in_it)
     result = tools.safe_run_cmd("echo free > beside.txt")
     check("while the project around it is", os.path.exists(os.path.join(closed, "beside.txt")), result)
+
+    # Nor may the folder itself go: another put in its place names programs that
+    # git runs, and the git a person types has no way to tell. On Windows a label
+    # does not stop it: the folder it is in is the sandbox's to change.
+    def tries(code, command=None):
+        done = sandbox.run(command or [sys.executable, "-c", "import os, shutil, tempfile\n" + code],
+                           writable=[closed], capture_output=True, text=True, errors="replace",
+                           timeout=60, cwd=closed)
+        return str(done.stdout or "") + str(done.stderr or "")
+
+    def in_place():
+        return (os.path.exists(own_config) and open(own_config).read() == before
+                and not os.path.exists(os.path.join(closed, ".gitx")))
+
+    result = tries("os.mkdir('own'); os.rename('own', 'own2')")
+    check("a sandboxed command can rename a folder of its own", os.path.isdir(os.path.join(closed, "own2")), result)
+    result = tries("os.rename('.git', '.gitx')")
+    check("but not .git", in_place(), result)
+    result = tries("os.makedirs('new/.git'); os.replace('.git', 'new/old'); os.replace('new/.git', '.git')")
+    check("nor put another in its place", in_place(), result)
+    result = tries("shutil.rmtree('.git', ignore_errors=True)")
+    check("nor take it away", in_place() and os.path.exists(os.path.join(closed, ".git", "HEAD")), result)
+    result = tries("here = os.getcwd(); os.chdir(tempfile.gettempdir()); shutil.move(here, 'taken')")
+    check("nor carry the project off with it", in_place(), result)
+    if WINDOWS:
+        result = tries("", 'powershell -NoProfile -Command "Rename-Item -Force .git .gitx"')
+        check("nor with PowerShell, which sees a hidden folder", in_place(), result)
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+                           "-m", "outside"], cwd=closed, capture_output=True, text=True, errors="replace")
+    gone = subprocess.run(["git", "gc", "-q"], cwd=closed, capture_output=True, text=True, errors="replace")
+    check("git outside works on in it", done.returncode == gone.returncode == 0, done.stderr + gone.stderr)
+    if WINDOWS:
+        sandbox.release()
+        os.rename(os.path.join(closed, ".git"), os.path.join(closed, ".gitx"))
+        os.rename(os.path.join(closed, ".gitx"), os.path.join(closed, ".git"))
+        check("with the sandbox let go of, it is the person's to move again", os.path.exists(own_config))
     os.chdir(PROJECT)
 
     if not WINDOWS:

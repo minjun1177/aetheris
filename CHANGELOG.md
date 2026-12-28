@@ -34,6 +34,12 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **Windows: a sandboxed command could get out through `.git`.** Nothing in it
+  could be written, but the folder could be renamed and another put in its
+  place, and the next git you typed ran the programs that one named. Aetheris'
+  own git refused it. `.git` is held open now from the first sandboxed command
+  on, so nobody can rename or delete it until aetheris ends or
+  `/set SANDBOX off`.
 - **`/remote on lan` opens a remote that is already on to the network.** It said
   `Remote control is ON` and left it on this machine only. It moves now, behind a
   new link, and says that the old one no longer opens anything.
