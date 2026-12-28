@@ -34,6 +34,9 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **`/remote on lan` opens a remote that is already on to the network.** It said
+  `Remote control is ON` and left it on this machine only. It moves now, behind a
+  new link, and says that the old one no longer opens anything.
 - **A half-typed line is no longer left on screen as if it had been sent.** When
   the prompt was closed for a moment under it - with Attacca, right after Esc,
   by the end of the stopped turn - the line stayed above and came back in the

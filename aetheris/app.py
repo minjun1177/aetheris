@@ -4023,12 +4023,24 @@ def _remote_command(rest: str) -> None:
               f"works; whoever opens it has to be told a new code.{S.R}\n")
         return
 
+    wide = argument in ("lan", "network")
+    # Open on this machine only, and now asked for on the network: it moves, as
+    # it does for `/set REMOTE_PORT`. Not the other way round for a bare
+    # `/remote on`, which is also how the link is asked for again.
+    moving = verb == "on" and wide and remote.running() and remote.status()["scope"] != "lan"
+    if moving:
+        remote.stop()
     if verb == "on" and not remote.running():
         try:
-            remote.start("lan" if argument in ("lan", "network") else "")
+            remote.start("lan" if wide else "")
         except Exception as e:
-            print(f"  {S.ERR}✗ The remote could not be opened: {e}{S.R}\n")
+            config.REMOTE_ENABLED = False
+            print(f"  {S.ERR}✗ The remote could not be opened{' to the network, and is closed now' if moving else ''}"
+                  f": {e}{S.R}\n")
             return
+        if moving:
+            print(f"  {S.INFO}◆ The remote moved, so its link changed. The old "
+                  f"one no longer opens anything.{S.R}")
     elif verb == "off":
         remote.stop()
 

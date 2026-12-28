@@ -101,7 +101,7 @@ More commands:
 | `/agents release <path>` | Take a file back from the agent holding it |
 | `/agents [on/off]` | Whether this session appears on the board at all |
 | `/remote [on/off]` | Whether this session can be driven from a browser. On its own it says which, and reprints the link |
-| `/remote on lan` | Open it to this machine's network rather than to this machine only |
+| `/remote on lan` | Open it to this machine's network rather than to this machine only. One already open here moves there: the link changes, and the old one opens nothing. `/remote off` first to go back |
 | `/remote qr` | The link as a QR code, for pointing a phone at |
 | `/remote forget` | Drop every browser that has paired; the link still works |
 | `/vm` | Show the `run_python` scratch process: whether it is up, what it has run, and the directory it runs in |

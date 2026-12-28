@@ -181,7 +181,7 @@ From the audit of 2026-12-23
 * [x] A sandboxed command still running could change the repository between `git_ops.refusal` and git itself; git is tied to the one that was looked at
 * [x] A sandboxed command still running could write `.git/config` once git outside had replaced it; the whole of `.git` is read-only in there
 * [ ] Windows: nothing in `.git` can be written in the sandbox, but the folder itself may be renamed and another put in its place (not tried); the harness's git checks its file id, a moment before it runs, and your own does not
-* [ ] `/remote on lan` with a door already open on loopback changes nothing and does not say so
+* [x] `/remote on lan` with a door already open on loopback moves it to the network, behind a new link, and says so
 * [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 
 From the push reviews of the 1.5 fixes
