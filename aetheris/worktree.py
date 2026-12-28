@@ -29,7 +29,7 @@ stay apart must not be let loose on the main tree because git said no.
 import os
 import time
 
-from aetheris import git_ops, paths
+from aetheris import git_ops, paths, winsandbox
 
 BRANCH_PREFIX = "aetheris/agent-"
 COMMIT_MESSAGE = "aetheris(spawn_agent): work left uncommitted by the sub-agent"
@@ -118,6 +118,9 @@ def finish(tree: Worktree) -> str:
         stat = git_ops._git("diff", "--stat", f"{tree.base}..{tree.branch}",
                             cwd=tree.root).stdout.rstrip()
 
+    # On Windows a command run in there left its `.git` held, and git could not
+    # delete it. Nothing runs git in it from here on.
+    winsandbox.let_go(tree.path)
     removed = git_ops._git("worktree", "remove", "--force", tree.path, cwd=tree.root)
     if removed.returncode != 0:
         git_ops._git("worktree", "prune", cwd=tree.root)

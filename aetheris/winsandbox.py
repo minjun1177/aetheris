@@ -172,10 +172,12 @@ def hold(paths) -> None:
             _held[key] = handle
 
 
-def let_go() -> None:
+def let_go(folder: str = "") -> None:
+    """Let go of what `hold` keeps: all of it, or what is in `folder` alone."""
+    inside = os.path.join(os.path.normcase(os.path.abspath(folder)), "") if folder else ""
     with _holding:
-        while _held:
-            _close(_held.popitem()[1])
+        for key in [key for key in _held if key.startswith(inside)]:
+            _close(_held.pop(key))
 
 
 # -- the process ----------------------------------------------------------------

@@ -89,6 +89,7 @@ Tools, permissions, checkpoints
 * [ ] A dropped-hunk note points one line above the change (`tools.py`, `group[0][1] + 1`)
 * [ ] `multi_edit` draws a diff but offers no hunk choice (`h`), unlike `edit_file`; the docs say it does
 * [ ] `/sessions <word>` parses every session file per query, on the UI thread
+* [ ] After Ctrl+C in a streaming reply, a line queued meanwhile is printed right behind the progress row (`TPS: 10.2❯ second`)
 
 Sandbox and git
 * [ ] `sandbox.local_sockets()` walks `/run` and globs the home on every wrapped command; cache with a short TTL
@@ -99,9 +100,11 @@ Sandbox and git
 * [ ] Windows: `CreateProcessAsUserW` without a restricted token may fail for non-admins (unverified)
 * [ ] Windows: job handles leak on failure paths; `icacls` failures are recorded as success; label store is not atomic; `/T` without `/L` may follow junctions
 * [ ] Windows: `sandbox.release()` at start-up reverts labels another running instance set
+* [ ] Linux: with a `.git` that is a symlink every sandboxed command fails (`Can't mount on symlink destination`); it fails closed, but does not say why
 * [ ] `git_ops.repo_root` caches "" after a refusal, so autocommit and `/undo` stay off for the session even once the cause is gone
 
 Hooks, plugins, agents
+* [ ] Two unrelated plugins of one name in folders side by side are shown as an update of each other (`plugins.before`); both are still asked about
 * [ ] Aetheris-format hooks use `shell=True`; a timeout kills the shell, not its children (Claude-format hooks kill the group)
 * [ ] `"shell": "bash"` is ignored on POSIX; the hook runs under `/bin/sh`
 * [x] Matchers follow Claude Code's rule: plain names an exact list (`|` or `,`), anything else an unanchored regex
