@@ -44,10 +44,10 @@ own, and out to a package of its own only when someone needs it there.
   board was written without it. It is waited for now, as is a board that another
   agent is reading. A message that could not be written is no longer reported as
   delivered.
-- **Windows: a sandboxed command could get out through `.git`.** Nothing in it
-  could be written, but the folder could be renamed and another put in its
-  place, and the next git you typed ran the programs that one named. Aetheris'
-  own git refused it. `.git` is held open now from the first sandboxed command
+- **Windows: a sandboxed command could get out through `.git`.** The folder
+  could be renamed and another put in its place, whatever in it was read-only,
+  and the next git you typed ran the programs that one named. Aetheris' own git
+  refused it. `.git` is held open now from the first sandboxed command
   on, so nobody can rename or delete it until aetheris ends or
   `/set SANDBOX off`.
 - **macOS and Linux: the same by moving the project itself.** `.git` was kept in
@@ -226,7 +226,12 @@ own, and out to a package of its own only when someone needs it there.
   copy or move writes and not the folder, and about a path without the space
   the model put in front of it. A guard hook is asked about every file of a
   `multi_edit`, and about `copy_file` and `move_file` as a Write. A deny on
-  `Read` covers `search_in_file`, `find_symbol` and `git_diff` too.
+  `Read` covers `search_in_file`, `find_symbol` and `git_diff` too. A hook that
+  allows a `multi_edit` and rewrites one of its files has the call refused, where
+  its rewrite was dropped and its yes kept.
+- **Deny rules hold while the rules are read again**, where a sub-agent's call
+  could fall in between and meet none. The record of what you trust is read
+  past a byte order mark, which made it look empty and be written over.
 - **A command that uses a secret is asked about, in auto mode too.** A call
   with a `.env` value filled in ran like any other. You are asked now, and
   where nobody can answer - `-p`, a background sub-agent - it is not run. The
