@@ -23,6 +23,7 @@ everything as arguments so they can be checked on any OS.
 import atexit
 import glob
 import os
+import posixpath
 import re
 import select
 import shutil
@@ -98,15 +99,15 @@ def _above(writable, protected) -> list:
     None of them may be moved: a project moved as a whole takes its `.git` to a
     place no rule names, where it can be written and moved back, or leaves room
     for another in its own. (On Windows the handle on `.git` sees to that,
-    `winsandbox.hold`.)
+    `winsandbox.hold`; the two builders that ask here have paths with "/".)
     """
     found = set()
     for kind, path in protected:
-        folder = os.path.dirname(path)
-        while kind == "ro" and folder != os.path.dirname(folder) and any(
-                folder == place or folder.startswith(place.rstrip(os.sep) + os.sep) for place in writable):
+        folder = posixpath.dirname(path)
+        while kind == "ro" and folder != posixpath.dirname(folder) and any(
+                folder == place or folder.startswith(place.rstrip("/") + "/") for place in writable):
             found.add(folder)
-            folder = os.path.dirname(folder)
+            folder = posixpath.dirname(folder)
     return sorted(found, key=len)
 
 
