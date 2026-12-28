@@ -87,6 +87,18 @@ denied = profile[profile.rfind("(deny file-write*"):]
 check("macOS denies writing them after the allow",
       profile.rfind("(deny file-write*") > profile.find('(subpath "/w")')
       and '(subpath "/w/.git")' in denied, profile)
+# The folders above it as well: moved as a whole, a project takes its .git to where
+# no rule names it, and leaves room for another one.
+nested = [("ro", "/w/a/p/.git")]
+argv = sandbox.linux_argv("x", ["/w/a/p", "/w"], "/s", network=False, protected=nested)
+binds = [argv[i + 1] for i, a in enumerate(argv) if a in ("--bind", "--ro-bind") and argv[i + 1].startswith("/w")]
+check("every folder from a writable one down to .git is a mount point, the inner ones last",
+      binds[2:] == ["/w", "/w/a", "/w/a/p", "/w/a/p/.git"], str(binds))
+profile = sandbox.sbpl_profile(["/w/a/p", "/w"], "/s", network=False, protected=nested)
+check("macOS denies moving any of them, and nothing else about them",
+      '(deny file-write-unlink (literal "/w") (literal "/w/a") (literal "/w/a/p"))' in profile
+      and profile.rfind("(deny file-write-unlink") > profile.find('(subpath "/w")'), profile)
+check("no .git, nothing to keep in place", "file-write-unlink" not in sandbox.sbpl_profile(["/w"], "/s", network=False))
 repo = tempfile.mkdtemp(prefix="sandbox-repo-")
 os.makedirs(os.path.join(repo, ".git", "hooks"))
 os.makedirs(os.path.join(repo, ".git", "worktrees", "wt"))
@@ -1110,6 +1122,32 @@ else:
     check("nor take it away", in_place() and os.path.exists(os.path.join(closed, ".git", "HEAD")), result)
     result = tries("here = os.getcwd(); os.chdir(tempfile.gettempdir()); shutil.move(here, 'taken')")
     check("nor carry the project off with it", in_place(), result)
+    # With a folder around the project writable too (`/add-dir ..`), the project and
+    # what lies between are no mount of their own unless they are made one.
+    around = os.path.realpath(tempfile.mkdtemp(prefix="sandbox-around-"))
+    within = os.path.join(around, "between", "project")
+    os.makedirs(within)
+    subprocess.run(["git", "init", "-q", within], check=True)
+    config_there = os.path.join(within, ".git", "config")
+    kept_there = open(config_there).read()
+    for what, code in (("the project", f"os.rename({within!r}, {os.path.join(around, 'away')!r})"),
+                       ("a folder above it", f"os.rename({os.path.join(around, 'between')!r}, "
+                                             f"{os.path.join(around, 'other')!r})")):
+        done = sandbox.run([sys.executable, "-c", f"import os\nos.chdir({around!r})\n{code}\n"
+                            f"os.makedirs({os.path.join(within, '.git')!r})\n"
+                            f"open({config_there!r}, 'w').write('planted')"],
+                           writable=[within, around], capture_output=True, text=True, errors="replace",
+                           timeout=60, cwd=around)
+        check(f"nor move {what} from under it when that is writable too",
+              os.path.exists(config_there) and open(config_there).read() == kept_there
+              and sorted(os.listdir(around)) == ["between"], str(done.stderr)[-300:] + str(os.listdir(around)))
+    done = sandbox.run([sys.executable, "-c", "import os\nos.mkdir('x'); os.rename('x', 'y')\n"
+                        "os.utime('.'); os.chmod('.', 0o755)\nopen('../beside.txt', 'w').write('x')"],
+                       writable=[within, around], capture_output=True, text=True, errors="replace",
+                       timeout=60, cwd=within)
+    check("while everything else in there can be made and moved", done.returncode == 0
+          and os.path.isdir(os.path.join(within, "y"))
+          and os.path.exists(os.path.join(around, "between", "beside.txt")), str(done.stderr)[-300:])
     if WINDOWS:
         result = tries("", 'powershell -NoProfile -Command "Rename-Item -Force .git .gitx"')
         check("nor with PowerShell, which sees a hidden folder", in_place(), result)

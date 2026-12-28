@@ -181,6 +181,7 @@ From the audit of 2026-12-23
 * [x] A sandboxed command still running could change the repository between `git_ops.refusal` and git itself; git is tied to the one that was looked at
 * [x] A sandboxed command still running could write `.git/config` once git outside had replaced it; the whole of `.git` is read-only in there
 * [x] Windows: a sandboxed command could rename `.git` and put another in its place, whose programs your own git then ran outside the sandbox (tried on 2026-12-28); it is held open, so it stays where it is
+* [x] macOS, and Linux with `/add-dir` around the project: a sandboxed command could move the project's folder as a whole, `.git` with it (found by macOS CI on 2026-12-28)
 * [x] `/remote on lan` with a door already open on loopback moves it to the network, behind a new link, and says so
 * [x] A socket that goes away just before bwrap mounts over it no longer makes the sandboxed command fail
 

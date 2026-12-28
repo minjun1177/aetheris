@@ -210,7 +210,8 @@ run outside the sandbox**, with your full access.
 The harness's own git (auto-commit, `git_status`, the status line) also runs
 outside it, and so does yours. Either would run what a sandboxed command put in
 `.git/config` or `.git/hooks`. So the whole `.git` of the project is read-only
-in the sandbox, and cannot be removed or renamed to put another in its place.
+in the sandbox, and cannot be removed or renamed to put another in its place;
+nor can the project's folder, or one between it and an `/add-dir` around it.
 On Windows that is because aetheris holds it open, so **there you cannot rename
 or delete `.git` yourself either** until aetheris ends or `/set SANDBOX off`.
 `git status`, `git diff` and `git log` work there;

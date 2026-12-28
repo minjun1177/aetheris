@@ -40,6 +40,10 @@ own, and out to a package of its own only when someone needs it there.
   own git refused it. `.git` is held open now from the first sandboxed command
   on, so nobody can rename or delete it until aetheris ends or
   `/set SANDBOX off`.
+- **macOS and Linux: the same by moving the project itself.** `.git` was kept in
+  place, but the folder it is in could be moved away as a whole, to where no rule
+  names it - on macOS always, on Linux with a folder around the project added by
+  `/add-dir`. None of the folders above `.git` can be moved in the sandbox now.
 - **`/remote on lan` opens a remote that is already on to the network.** It said
   `Remote control is ON` and left it on this machine only. It moves now, behind a
   new link, and says that the old one no longer opens anything.

@@ -91,6 +91,25 @@ def protected_paths(writable) -> list:
     return [("ro", dot) for dot in (os.path.join(directory, ".git") for directory in writable) if os.path.exists(dot)]
 
 
+def _above(writable, protected) -> list:
+    """The folders over each read-only path of `protected`, from the writable dir
+    it is in down to its own, the outer ones first.
+
+    None of them may be moved: a project moved as a whole takes its `.git` to a
+    place no rule names, where it can be written and moved back, or leaves room
+    for another in its own. (On Windows the handle on `.git` sees to that,
+    `winsandbox.hold`.)
+    """
+    found = set()
+    for kind, path in protected:
+        folder = os.path.dirname(path)
+        while kind == "ro" and folder != os.path.dirname(folder) and any(
+                folder == place or folder.startswith(place.rstrip(os.sep) + os.sep) for place in writable):
+            found.add(folder)
+            folder = os.path.dirname(folder)
+    return sorted(found, key=len)
+
+
 # -- local sockets ----------------------------------------------------------
 #
 # A unix socket is not the network: `--unshare-net` and `(deny network*)` stop
@@ -157,7 +176,9 @@ def linux_argv(command, writable, scratch_dir: str, network: bool, protected=())
     """
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--bind", scratch_dir, "/tmp"]
-    for directory in writable:
+    # A mount point cannot be renamed. Bound once more, the outer ones first, for
+    # a writable dir around another hides that one's mount.
+    for directory in [*writable, *_above(writable, protected)]:
         argv += ["--bind", directory, directory]
     for kind, path in protected:
         if kind == "mask":              # a socket: /dev/null over it, nothing to connect to
@@ -185,6 +206,10 @@ def sbpl_profile(writable, scratch_dir: str, network: bool, protected=()) -> str
     read_only = [p for kind, p in protected if kind == "ro"]
     if read_only:
         profile += "(deny file-write* " + " ".join(f"(subpath {_quoted(p)})" for p in read_only) + ")"
+    above = _above(writable, protected)
+    if above:
+        # Which is what a rename is asked for; the folders are written as before.
+        profile += "(deny file-write-unlink " + " ".join(f"(literal {_quoted(p)})" for p in above) + ")"
     if not network:
         profile += "(deny network*)(allow network* (remote unix-socket))(allow network* (local unix-socket))"
     masked = [p for kind, p in protected if kind == "mask"]
