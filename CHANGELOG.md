@@ -34,6 +34,10 @@ own, and out to a package of its own only when someone needs it there.
 
 ## Unreleased
 
+- **An updated plugin is told from a new one.** It is still asked about, since
+  its code is another, but as `plugin claude-mem 17.20.7 → 17.20.9`, with whether
+  it starts the same commands as the version you were asked about before. One that
+  only has the same name, from somewhere else, is not called an update.
 - **Windows: agents in one project no longer lose a message now and then.**
   When two of them wrote at the same moment, "access denied" for a lock that was
   just being let go was taken for a directory that cannot be written, and the

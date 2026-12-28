@@ -962,7 +962,7 @@ def _settle_trust(ask: bool = True) -> None:
         if ask:
             _ask_plugin(plugin)
         else:
-            print(f"  {S.WARN}⚠ plugin {plugin.name} {plugin.version} is not trusted, so it is "
+            print(f"  {S.WARN}⚠ {_named(plugin)[0]} is not trusted, so it is "
                   f"not used. Run aetheris here once without -p to decide.{S.R}")
     for kind, path in pending:
         if not ask:
@@ -1032,6 +1032,32 @@ def _claude_enable_hint(item) -> str:
     return f"/{'mcp' if item.kind == 'mcp' else 'skills'} enable {item.name}"
 
 
+# Rows of `_plugin_rows` that are not something the plugin starts.
+_NOT_STARTED = {"plugin", "folder", "provides", "problem", "not used here"}
+
+
+def _starts(plugin) -> str:
+    """A digest of the commands and servers a plugin starts, wherever it is installed."""
+    import hashlib
+    rows = [f"{label}: {value}".replace(plugin.root, "<plugin>")
+            for label, value in _plugin_rows(plugin) if label not in _NOT_STARTED]
+    return hashlib.sha256("\n".join(rows).encode("utf-8", "replace")).hexdigest()
+
+
+def _named(plugin) -> tuple:
+    """(how the plugin is named when it is asked about, what to say of an update)."""
+    from aetheris import trust
+    version, key, answer = plugins.before(plugin)
+    if not version:
+        return f"plugin {plugin.name} {plugin.version}", ""
+    said = "an update" if answer else f"you said no to {config.visible(version)}"
+    kept = trust.runs(key)
+    if kept:
+        said += (", starts the same commands (their scripts may have changed)" if kept == _starts(plugin)
+                 else ", starts OTHER commands than before")
+    return f"plugin {plugin.name} {config.visible(version)} → {plugin.version}", said
+
+
 def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> bool:
     """Every undecided plugin and project file as one checklist.
 
@@ -1054,10 +1080,13 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
     print()
     print(f"  {S.WARN}⚠  {S.BOLD}Nothing below is used until you check it{S.R}")
     for plugin in newcomers:
-        labels.append(f"plugin {plugin.name} {plugin.version}")
-        notes.append(f"{plugin.source} · provides "
+        label, update = _named(plugin)
+        labels.append(label)
+        notes.append((f"{update} · " if update else "") + f"{plugin.source} · provides "
                      f"{', '.join(plugins.contributes(plugin)) or 'nothing'}")
-        print(f"\n  {S.BOLD}{labels[-1]}{S.R} {S.MUTED}({plugin.source}){S.R}")
+        print(f"\n  {S.BOLD}{label}{S.R} {S.MUTED}({plugin.source}){S.R}")
+        if update:
+            print(f"  {S.WARN if 'OTHER' in update else S.GRAY}{update}{S.R}")
         show(_plugin_rows(plugin)[1:])
     for kind, path in pending:
         labels.append(config.visible(f"{os.path.basename(path)} - this project's {kind}"))
@@ -1087,7 +1116,8 @@ def _trust_checklist(newcomers: list, pending: list, borrowed: list = ()) -> boo
         return True
     problems = []
     for index, plugin in enumerate(newcomers):
-        problems.append(trust.remember_plugin(plugin.key, index in picked))
+        problems.append(trust.remember_plugin(plugin.key, index in picked)
+                        or trust.keep_runs(plugin.key, _starts(plugin)))
     for index, (kind, path) in enumerate(pending, len(newcomers)):
         problems.append(trust.remember(path, index in picked))
     first_borrowed = len(newcomers) + len(pending)
@@ -1137,7 +1167,10 @@ def _ask_plugin(plugin) -> bool:
     """Ask once whether to use a plugin, and keep the answer. True when trusted."""
     from aetheris import trust
     print()
-    print(f"  {S.WARN}⚠  {S.BOLD}Plugin {plugin.name} {plugin.version} ({plugin.source}){S.R}")
+    label, update = _named(plugin)
+    print(f"  {S.WARN}⚠  {S.BOLD}P{label[1:]} ({plugin.source}){S.R}")
+    if update:
+        print(f"  {S.WARN if 'OTHER' in update else S.GRAY}{update}{S.R}")
     rows = _plugin_rows(plugin)
     for label, value in rows:
         print(_trust_row(label, value))
@@ -1152,7 +1185,7 @@ def _ask_plugin(plugin) -> bool:
         print()
         return False
     trusted = (answer or "").strip().lower() in ("y", "yes")
-    problem = trust.remember_plugin(plugin.key, trusted)
+    problem = trust.remember_plugin(plugin.key, trusted) or trust.keep_runs(plugin.key, _starts(plugin))
     print(f"  {S.OK}✓ plugin on{S.R}" if trusted else
           f"  {S.GRAY}✗ plugin off - /plugin enable {plugin.name} turns it on{S.R}")
     if problem:

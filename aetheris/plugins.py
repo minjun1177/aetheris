@@ -264,6 +264,28 @@ def _refused_under_1_3(plugin: Plugin) -> bool:
     return trust.plugin_decision(f"plugin:{plugin.name}@{plugin.version}") is False
 
 
+def before(plugin: Plugin) -> tuple:
+    """(version, key, answer) of the version of this plugin asked about last, or
+    ("", "", None) when there was none.
+
+    The same plugin is one of that name installed in the same place: an update
+    gets a folder beside the old one's, or keeps it. One that only has the name
+    is somebody else's, and is not to pass for an update of what was approved.
+    """
+    def place(root: str) -> str:
+        return os.path.normcase(os.path.realpath(root))
+
+    for key, answer in reversed(trust.plugin_decisions().items()):
+        name, _, rest = key.removeprefix("plugin:").partition("@")
+        version, _, root = rest.partition("@")
+        if (key.startswith("plugin:") and root and name == plugin.name and key != plugin.key
+                and version != plugin.version
+                and (place(root) == place(plugin.root)
+                     or os.path.dirname(place(root)) == os.path.dirname(place(plugin.root)))):
+            return version, key, answer
+    return "", "", None
+
+
 def state(plugin: Plugin) -> str:
     """problem | off | untrusted | on."""
     if plugin.problem:

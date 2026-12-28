@@ -55,15 +55,34 @@ def fingerprint(path: str) -> str:
         return ""
 
 
-def _load() -> dict:
+def _table(name: str) -> dict:
     import json
     try:
         with open(trust_file(), "r", encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except (OSError, ValueError):
         return {}
-    files = data.get("files") if isinstance(data, dict) else None
-    return files if isinstance(files, dict) else {}
+    table = data.get(name) if isinstance(data, dict) else None
+    return table if isinstance(table, dict) else {}
+
+
+def _load() -> dict:
+    return _table("files")
+
+
+def _plugins() -> dict:
+    return _table("plugins")
+
+
+def _write(**changed) -> str:
+    """Save the tables in `changed`, the others as they are. "" or what went wrong."""
+    try:
+        paths.ensure_home()
+        tables = {name: changed.get(name, _table(name)) for name in ("files", "plugins", "runs")}
+        atomic.write_json(trust_file(), tables, private=True)
+    except Exception as error:          # the answer still holds for the session
+        return f"{trust_file()} could not be written ({error})"
+    return ""
 
 
 def decision(path: str):
@@ -110,23 +129,7 @@ def remember(path: str, trusted: bool) -> str:
         files.pop(key)
     else:
         return ""
-    try:
-        paths.ensure_home()
-        atomic.write_json(trust_file(), {"files": files, "plugins": _plugins()}, private=True)
-    except Exception as error:          # the answer still holds for the session
-        return f"{trust_file()} could not be written ({error})"
-    return ""
-
-
-def _plugins() -> dict:
-    import json
-    try:
-        with open(trust_file(), "r", encoding="utf-8-sig") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
-        return {}
-    table = data.get("plugins") if isinstance(data, dict) else None
-    return table if isinstance(table, dict) else {}
+    return _write(files=files)
 
 
 def plugin_decision(key: str):
@@ -142,13 +145,21 @@ def plugin_decision(key: str):
 def remember_plugin(key: str, trusted: bool) -> str:
     """Record the answer for a plugin. "" on success, otherwise what went wrong."""
     table = _plugins()
+    table.pop(key, None)                # to the end: the newest answer is the last one
     table[key] = bool(trusted)
-    try:
-        paths.ensure_home()
-        atomic.write_json(trust_file(), {"files": _load(), "plugins": table}, private=True)
-    except Exception as error:
-        return f"{trust_file()} could not be written ({error})"
-    return ""
+    return _write(plugins=table)
+
+
+def keep_runs(key: str, digest: str) -> str:
+    """Remember what the plugin started when it was asked about, for the next
+    version to be told apart from it. "" on success, otherwise what went wrong."""
+    return _write(runs={**_table("runs"), key: digest})
+
+
+def runs(key: str) -> str:
+    """What `keep_runs` was given for `key`, or ""."""
+    kept = _table("runs").get(key)
+    return kept if isinstance(kept, str) else ""
 
 
 def plugin_decisions() -> dict:
@@ -158,15 +169,11 @@ def plugin_decisions() -> dict:
 
 def forget_plugins(keys: list) -> str:
     """Drop the answers for `keys`. "" on success, otherwise what went wrong."""
-    table = _plugins()
+    table, started = _plugins(), _table("runs")
     for key in keys:
         table.pop(key, None)
-    try:
-        paths.ensure_home()
-        atomic.write_json(trust_file(), {"files": _load(), "plugins": table}, private=True)
-    except Exception as error:
-        return f"{trust_file()} could not be written ({error})"
-    return ""
+        started.pop(key, None)
+    return _write(plugins=table, runs=started)
 
 
 def forget_session() -> None:
